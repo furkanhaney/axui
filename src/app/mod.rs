@@ -1,0 +1,22 @@
+//! Application lifecycle, hosting, preferences, and platform services.
+
+pub mod close_guard;
+#[cfg(feature = "app")]
+pub mod dome;
+pub mod host;
+pub mod identity;
+pub mod oracle;
+pub mod partition_store;
+pub mod prefs;
+#[cfg(feature = "app")]
+pub mod runtime;
+#[cfg(unix)]
+pub mod verbs;
+#[cfg(feature = "app")]
+pub(crate) mod window_identity;
+#[cfg(feature = "app")]
+pub mod windows;
+
+#[cfg(not(unix))]
+#[path = "verbs/stub.rs"]
+pub mod verbs;

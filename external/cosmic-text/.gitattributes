@@ -1,0 +1,2 @@
+*.png -filter -diff -merge -text
+*.ttf -filter -diff -merge -text

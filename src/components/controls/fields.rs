@@ -1,0 +1,304 @@
+// The kit's text-input shells — [`search_field`] (magnifier + clear affordance) and the
+// plain capsule pair [`text_field`] / [`password_field`] over one shared implementation —
+// split from `controls.rs` when `password_field` pushed it over the 1000-line ceiling
+// (2026-08-19). Same module: this file is `include!`d by `controls.rs`, the same shape
+// `kit.rs` uses for `kit_navigation_controls.rs`.
+
+/// A capsule search input with a placeholder and a clear affordance.
+///
+/// The clear button carries its own accessible name because both are announced, and
+/// "Search" twice tells a listener nothing about which control they are on.
+pub fn search_field(
+    ui: &mut egui::Ui,
+    query: &mut String,
+    width: f32,
+    accessible_label: crate::components::labels::A11y<'_>,
+    clear_label: crate::components::labels::ClearLabel<'_>,
+    // Shown in place of the empty field: an empty search bar reads as an unfinished control
+    // rather than an invitation, and the placeholder is what says it is ready.
+    placeholder: crate::components::labels::Placeholder<'_>,
+) -> egui::Response {
+    // Unwrapped once here; the body below is unchanged.
+    let (accessible_label, clear_label, placeholder) =
+        (accessible_label.0, clear_label.0, placeholder.0);
+    const HEIGHT: f32 = BAND_CONTROL_H;
+    const ICON: f32 = 15.0;
+    const LEFT_PAD: f32 = 9.0;
+    const ICON_GAP: f32 = 8.0;
+    const RIGHT_PAD: f32 = 8.0;
+    const CLEAR_W: f32 = 24.0;
+
+    let (rect, shell) = ui.allocate_exact_size(Vec2::new(width.max(0.0), HEIGHT), Sense::hover());
+    let pal = crate::design::palette::current();
+    ui.painter()
+        .rect_filled(rect, HEIGHT / 2.0, crate::design::palette::gray_tier(pal, 0x15));
+
+    let clear_w = if query.is_empty() { 0.0 } else { CLEAR_W };
+    let editor_left = rect.left() + LEFT_PAD + ICON + ICON_GAP;
+    let editor_right = (rect.right() - RIGHT_PAD - clear_w).max(editor_left);
+    // The editor lane is the capsule's FULL height and the text centers inside it
+    // explicitly. A shaved lane plus a fixed top margin anchored the galley to the lane's
+    // top, which left the text riding visibly low in the capsule and let descenders clip
+    // against the lane's bottom (owner crop, 2026-08-18: "Text in textbox not centered
+    // vertically. Same for search").
+    let editor_rect = Rect::from_min_max(
+        Pos2::new(editor_left, rect.top()),
+        Pos2::new(editor_right, rect.bottom()),
+    );
+    let mut edit = crate::text::controls::single_line(
+        ui, query, editor_rect, Token::Body,
+        crate::components::labels::A11y(accessible_label), placeholder, false,
+    );
+
+    let active = edit.has_focus();
+    let hovered = shell.hovered() || edit.hovered();
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+    }
+    // A focus ring is semantic; hover remains a restrained neutral tone.
+    ui.painter().rect_stroke(
+        rect,
+        HEIGHT / 2.0,
+        Stroke::new(1.0, crate::design::palette::gray_tier(pal, if hovered { 0x42 } else { 0x2c })),
+        egui::StrokeKind::Inside,
+    );
+    crate::components::focus_ring_at(ui.painter(), rect, active, HEIGHT / 2.0);
+    crate::design::icons::draw_icon(
+        ui.painter(),
+        Rect::from_center_size(
+            Pos2::new(rect.left() + LEFT_PAD + ICON * 0.5, rect.center().y),
+            Vec2::splat(ICON),
+        ),
+        crate::design::icons::Icon::Search,
+        if active {
+            crate::design::palette::accent()
+        } else {
+            crate::design::palette::gray_tier(pal, 0x8e)
+        },
+    );
+
+    if !query.is_empty() {
+        let clear_rect = Rect::from_center_size(
+            Pos2::new(rect.right() - RIGHT_PAD - CLEAR_W * 0.5, rect.center().y),
+            Vec2::new(CLEAR_W, HEIGHT - 6.0),
+        );
+        let clear = ui.interact(clear_rect, shell.id.with("clear"), Sense::click());
+        if clear.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            ui.painter()
+                .rect_filled(clear_rect, 6.0, crate::design::palette::gray_tier(pal, 0x2b));
+        }
+        let stroke = Stroke::new(1.5, crate::design::palette::gray_tier(pal, 0xa8));
+        let c = clear_rect.center();
+        ui.painter()
+            .line_segment([c + Vec2::new(-3.5, -3.5), c + Vec2::new(3.5, 3.5)], stroke);
+        ui.painter()
+            .line_segment([c + Vec2::new(3.5, -3.5), c + Vec2::new(-3.5, 3.5)], stroke);
+        crate::components::focus_ring(ui.painter(), &clear, 6.0);
+        a11y_label(&clear, clear_label);
+        let clear = clear.on_hover_text(clear_label);
+        if clear.clicked() {
+            query.clear();
+            edit.mark_changed();
+            edit.request_focus();
+        }
+    }
+    // Callers that attach chrome beneath the field need the WHOLE capsule geometry, while the
+    // response's id/focus/interaction still belong to the text editor inside it.
+    let mut response = edit;
+    response.rect = rect;
+    response
+}
+
+/// A plain single-line text input in the band's capsule grammar: [`search_field`]'s shell —
+/// the same 30-point height, fill, and focus ring — without the magnifier or the clear
+/// affordance. This is the form field that can sit beside 30-point controls without
+/// breaking the control line: the New-project form's bare `TextEdit` (hairline padding,
+/// stock well) next to stock egui buttons was three grammars on one row (owner crop,
+/// 2026-08-18: "text with tiny padding that looks bad").
+pub fn text_field(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    width: f32,
+    accessible_label: crate::components::labels::A11y<'_>,
+    placeholder: crate::components::labels::Placeholder<'_>,
+) -> egui::Response {
+    // Unwrapped once here; the body below is unchanged.
+    let (accessible_label, placeholder) = (accessible_label.0, placeholder.0);
+    capsule_text_input(
+        ui,
+        text,
+        width,
+        accessible_label,
+        placeholder,
+        false,
+        Token::Body,
+    )
+}
+
+/// [`text_field`] with the characters masked — same capsule shell, same focus ring, so a
+/// credential row keeps one control grammar instead of dropping to a stock `TextEdit` for
+/// the one field that happens to be secret (owner crop, 2026-08-19: "Ugly textbox next to
+/// beautiful search box").
+pub fn password_field(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    width: f32,
+    accessible_label: crate::components::labels::A11y<'_>,
+    placeholder: crate::components::labels::Placeholder<'_>,
+) -> egui::Response {
+    // Unwrapped once here; the body below is unchanged.
+    let (accessible_label, placeholder) = (accessible_label.0, placeholder.0);
+    capsule_text_input(
+        ui,
+        text,
+        width,
+        accessible_label,
+        placeholder,
+        true,
+        Token::Body,
+    )
+}
+
+/// A single-line code or identifier value, with the shared capsule geometry and
+/// keyboard behavior. Enter finishes editing; Tab moves focus instead of inserting code.
+pub fn monospace_field(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    width: f32,
+    accessible_label: crate::components::labels::A11y<'_>,
+    placeholder: crate::components::labels::Placeholder<'_>,
+) -> egui::Response {
+    capsule_text_input(
+        ui,
+        text,
+        width,
+        accessible_label.0,
+        placeholder.0,
+        false,
+        Token::Mono,
+    )
+}
+
+fn capsule_text_input(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    width: f32,
+    accessible_label: &str,
+    placeholder: &str,
+    password: bool,
+    typography: Token,
+) -> egui::Response {
+    const HEIGHT: f32 = BAND_CONTROL_H;
+    const PAD: f32 = 12.0;
+    let (rect, shell) = ui.allocate_exact_size(Vec2::new(width.max(0.0), HEIGHT), Sense::hover());
+    let pal = crate::design::palette::current();
+    ui.painter()
+        .rect_filled(rect, HEIGHT / 2.0, crate::design::palette::gray_tier(pal, 0x15));
+    // Full-height lane + explicit centering, exactly as on [`search_field`] — a shaved
+    // lane with a top margin pinned the galley high in the lane and low in the capsule.
+    let editor_rect = Rect::from_min_max(
+        Pos2::new(rect.left() + PAD, rect.top()),
+        Pos2::new((rect.right() - PAD).max(rect.left() + PAD), rect.bottom()),
+    );
+    let edit = crate::text::controls::single_line(
+        ui, text, editor_rect, typography,
+        crate::components::labels::A11y(accessible_label), placeholder, password,
+    );
+    let active = edit.has_focus();
+    if shell.hovered() || edit.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+    }
+    // The same correction `search_field` makes, and for the same reason: the response has to
+    // describe the capsule, because the capsule is what was allocated and what is painted.
+    // This function is documented as that one's shell without the magnifier, and it had
+    // everything except this — so it returned the editor lane, 12 pt narrower on each side
+    // than the control, and a caller measuring the field it just placed was told a rect
+    // 24 pt short of the ring it can see.
+    // The focus ring is semantic, exactly as on the search field; hover stays neutral.
+    ui.painter().rect_stroke(
+        rect,
+        HEIGHT / 2.0,
+        Stroke::new(
+            1.0,
+            crate::design::palette::gray_tier(
+                pal,
+                if shell.hovered() || edit.hovered() { 0x42 } else { 0x2c },
+            ),
+        ),
+        egui::StrokeKind::Inside,
+    );
+    crate::components::focus_ring_at(ui.painter(), rect, active, HEIGHT / 2.0);
+    let mut response = edit;
+    response.rect = rect;
+    response
+}
+
+/// A named source-code editor in the kit's inset editor well.
+///
+/// Monospace, literal tabs and multiline editing belong to this role; the caller
+/// supplies the source and minimum visible line count. Text stays within the
+/// well's width; a host can scroll a longer source. The returned response belongs to
+/// the editor; the independent text core owns selection, edits and undo.
+pub fn code_field(
+    ui: &mut egui::Ui,
+    source: &mut String,
+    width: f32,
+    rows: usize,
+    accessible_label: crate::components::labels::A11y<'_>,
+) -> egui::Response {
+    ui.scope(|ui| {
+        ui.set_max_width(width.min(ui.available_width()).max(0.0));
+        let field = crate::components::panel::editor_well().show(ui, |ui| {
+            crate::text::controls::code_editor(
+                ui, source,
+                Vec2::new(ui.available_width(), rows.max(1) as f32 * Token::Mono.spec().line_height),
+                accessible_label,
+            )
+        });
+        crate::components::focus_ring(ui.painter(), &field.inner, crate::design::geometry::Radius::Inset);
+        field.inner
+    }).inner
+}
+
+/// A paragraph editor with Body typography, a placeholder and normal focus traversal.
+/// Enter inserts a line break; Tab advances focus. The shared well owns its focus rim.
+pub fn prose_field(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    width: f32,
+    rows: usize,
+    accessible_label: crate::components::labels::A11y<'_>,
+    placeholder: crate::components::labels::Placeholder<'_>,
+) -> egui::Response {
+    ui.scope(|ui| {
+        ui.set_max_width(width.min(ui.available_width()).max(0.0));
+        let field = crate::components::panel::editor_well().show(ui, |ui| {
+            crate::text::controls::editor(
+                ui, text,
+                Vec2::new(ui.available_width(), rows.max(1) as f32 * Token::Body.spec().line_height),
+                Token::Body, accessible_label, placeholder.0,
+            )
+        });
+        crate::components::focus_ring(ui.painter(), &field.inner, crate::design::geometry::Radius::Inset);
+        field.inner
+    }).inner
+}
+
+/// Edit a title inside space its card or section has already reserved.
+///
+/// This transparent field follows the title's hierarchy (`CardTitle` or
+/// `SectionTitle`) and never advances the parent layout cursor. Its native
+/// response exposes `changed` and `lost_focus` for the host's persistence rule.
+pub fn title_field_at(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    title: &mut String,
+    typography: Token,
+    accessible_label: crate::components::labels::A11y<'_>,
+) -> egui::Response {
+    let mut lane = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    crate::text::controls::single_line(
+        &mut lane, title, rect, typography, accessible_label, "", false,
+    )
+}

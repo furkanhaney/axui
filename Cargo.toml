@@ -1,0 +1,53 @@
+[workspace]
+members = ["text-core"]
+exclude = ["external/cosmic-text"]
+
+[package]
+name = "axui"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/furkanhaney/axui"
+publish = false
+rust-version = "1.89"
+description = "An egui design system with shared controls, typography, Unicode text, and application hosting"
+
+[features]
+default = ["cjk"]
+cjk = []
+
+shaped-text = ["dep:rustybuzz", "dep:fontdue"]
+
+accesskit = ["egui/accesskit", "eframe?/accesskit"]
+
+app = ["dep:serde_json", "dep:eframe", "dep:image", "dep:web-time", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys", "dep:winit", "dep:log", "dep:android_logger"]
+
+wgpu = ["app", "eframe?/wgpu", "dep:wgpu"]
+[dependencies]
+egui = "0.33.3"
+axui-text = { version = "0.1.0", path = "text-core" }
+serde_json = { version = "1", optional = true }
+# Share the shaping engine version with cosmic-text.
+rustybuzz = { version = "0.14", optional = true }
+fontdue = { version = "0.9.3", default-features = false, features = ["std"], optional = true }
+
+eframe = { version = "0.33.3", default-features = false, features = ["glow", "wayland", "x11"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+wgpu = { version = "27", default-features = false, features = ["std", "wgsl", "metal", "vulkan", "gles"], optional = true }
+web-time = { version = "1", optional = true }
+
+[lints.rust]
+unsafe_code = "deny"
+
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.33.3", default-features = false, features = ["glow", "android-native-activity"], optional = true }
+wgpu = { version = "27", default-features = false, features = ["std", "wgsl", "vulkan", "gles"], optional = true }
+winit = { version = "0.30", default-features = false, features = ["android-native-activity"], optional = true }
+log = { version = "0.4", optional = true }
+android_logger = { version = "0.15", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "0.2", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+web-sys = { version = "0.3", features = ["Document", "Element", "HtmlCanvasElement", "Window"], optional = true }

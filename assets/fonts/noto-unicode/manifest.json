@@ -1,0 +1,32 @@
+{
+  "NotoSansArabic-Regular.ttf": {
+    "sha256": "504d7407d86875acf7d04dfaa0fd7524d0b8797723bc4aa18022f29db25b0b6e",
+    "source": "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+    "package": "fonts-noto-core",
+    "version": "20201225-2build1",
+    "license": "OFL-1.1",
+    "license_file": "copyright-core",
+    "license_sha256": "075f91382875da1c4b491f1facf2586f55448705133264d98ce15cab6211b125",
+    "source_archive_file": "usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"
+  },
+  "NotoSansHebrew-Regular.ttf": {
+    "sha256": "436900d5ad77d33e4234247f3076eaecd25b92b9bea0519514f684140e3566a7",
+    "source": "/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf",
+    "package": "fonts-noto-core",
+    "version": "20201225-2build1",
+    "license": "OFL-1.1",
+    "license_file": "copyright-core",
+    "license_sha256": "075f91382875da1c4b491f1facf2586f55448705133264d98ce15cab6211b125",
+    "source_archive_file": "usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf"
+  },
+  "NotoColorEmoji.ttf": {
+    "sha256": "9fd0a3d0ce84d77e3185dfbae77bd1abf3926aa49a032e354d076c4f17151f10",
+    "source": "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+    "package": "fonts-noto-color-emoji",
+    "version": "2.051-1build1",
+    "license": "OFL-1.1",
+    "license_file": "copyright-emoji",
+    "license_sha256": "3720722d2046accb40e1696f096b57c658b0b47d74031b3d114cf7545b840b3c",
+    "source_archive_file": "usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
+  }
+}

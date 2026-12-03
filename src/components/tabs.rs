@@ -1,0 +1,606 @@
+//! Horizontal work tabs: open documents and other peer resources that can be
+//! selected, dirty, and closed. These are not the title bar's page tabs: page
+//! tabs choose a place in an app; work tabs identify live instances.
+
+use std::hash::Hash;
+
+use egui::{Align2, CornerRadius, Rect, Sense, Stroke, Vec2};
+
+use crate::design::icons::{draw_icon, Icon};
+use crate::design::typography::Token;
+
+pub const HORIZONTAL_TAB_RAIL_HEIGHT: f32 = 40.0;
+const TAB_HEIGHT: f32 = HORIZONTAL_TAB_RAIL_HEIGHT;
+const TAB_MIN_WIDTH: f32 = 104.0;
+const TAB_MAX_WIDTH: f32 = 240.0;
+const TAB_PAD: f32 = 12.0;
+const DIRTY_SLOT: f32 = 11.0;
+const MARK_SLOT: f32 = 22.0;
+const MARK_SIZE: f32 = 16.0;
+const CLOSE_SLOT: f32 = 28.0;
+const TOP_ACCENT: f32 = 3.0;
+const CORNERS: CornerRadius = CornerRadius::ZERO;
+
+/// A resource's semantic mark, shared with its file-tree or list representation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabMark<'a> {
+    Icon(Icon),
+    Badge(&'a str),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HorizontalTab<'a> {
+    pub label: &'a str,
+    pub selected: bool,
+    pub dirty: bool,
+    pub closable: bool,
+    pub mark: Option<(TabMark<'a>, egui::Color32)>,
+}
+
+impl<'a> HorizontalTab<'a> {
+    #[must_use]
+    pub const fn new(label: &'a str, selected: bool) -> Self {
+        Self {
+            label,
+            selected,
+            dirty: false,
+            closable: true,
+            mark: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn mark(mut self, mark: TabMark<'a>, color: egui::Color32) -> Self {
+        self.mark = Some((mark, color));
+        self
+    }
+
+    #[must_use]
+    pub const fn dirty(mut self, dirty: bool) -> Self {
+        self.dirty = dirty;
+        self
+    }
+
+    #[must_use]
+    pub const fn closable(mut self, closable: bool) -> Self {
+        self.closable = closable;
+        self
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HorizontalTabAction {
+    Select(usize),
+    Close(usize),
+    Reorder { from: usize, to: usize },
+}
+
+fn insertion_slot(rects: &[Rect], x: f32) -> usize {
+    rects
+        .iter()
+        .position(|rect| x < rect.center().x)
+        .unwrap_or(rects.len())
+}
+
+/// Paint one horizontally scrolling work-tab rail and return its single action.
+///
+/// The selected tab is a surface joined to the content below it, not a filled
+/// text chip. Dirty state has its own dot, the close mark lives inside the tab,
+/// and both selection and close expose separate accessible controls.
+pub fn horizontal_tabs(
+    ui: &mut egui::Ui,
+    id_salt: impl Hash,
+    tabs: &[HorizontalTab<'_>],
+) -> Option<HorizontalTabAction> {
+    horizontal_tabs_with_context(ui, id_salt, tabs, |_, _| {})
+}
+
+/// The same rail with a response hook for app-owned tab context menus.
+/// The hook receives each tab's body response, so a right-click menu can use
+/// [`crate::components::menu::context`] without Kit knowing the app's commands.
+pub fn horizontal_tabs_with_context(
+    ui: &mut egui::Ui,
+    id_salt: impl Hash,
+    tabs: &[HorizontalTab<'_>],
+    mut context: impl FnMut(usize, &egui::Response),
+) -> Option<HorizontalTabAction> {
+    let palette = crate::design::palette::current();
+    let rail = Rect::from_min_size(
+        ui.cursor().min,
+        Vec2::new(ui.available_width(), HORIZONTAL_TAB_RAIL_HEIGHT),
+    );
+    ui.painter().line_segment(
+        [rail.left_bottom(), rail.right_bottom()],
+        Stroke::new(1.0, palette.edge),
+    );
+    let base = ui.make_persistent_id(id_salt);
+    let mut action = None;
+    crate::components::scroll::ScrollArea::horizontal()
+        .id_salt(base.with("scroll"))
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.set_height(HORIZONTAL_TAB_RAIL_HEIGHT);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let mut rects = Vec::with_capacity(tabs.len());
+                let mut dragging = None;
+                let mut dropped = None;
+                for (index, tab) in tabs.iter().enumerate() {
+                    let full_label_w = Token::Control
+                        .layout_no_wrap(ui.painter(), tab.label, palette.fg)
+                        .size()
+                        .x;
+                    let fixed = TAB_PAD * 2.0
+                        + if tab.mark.is_some() { MARK_SLOT } else { 0.0 }
+                        + if tab.dirty { DIRTY_SLOT } else { 0.0 }
+                        + if tab.closable { CLOSE_SLOT } else { 0.0 };
+                    let width = (full_label_w + fixed).clamp(TAB_MIN_WIDTH, TAB_MAX_WIDTH);
+                    let (rect, mut response) = ui
+                        .allocate_exact_size(Vec2::new(width, TAB_HEIGHT), Sense::click_and_drag());
+                    rects.push(rect);
+                    if response.dragged() {
+                        dragging = Some(index);
+                    }
+                    if response.drag_stopped() {
+                        dropped = Some(index);
+                    }
+                    let accessible = if tab.dirty {
+                        format!("{}, modified", tab.label)
+                    } else {
+                        tab.label.to_owned()
+                    };
+                    crate::components::a11y_toggle(&response, &accessible, tab.selected);
+
+                    if tab.selected {
+                        ui.painter().rect_filled(rect, CORNERS, palette.bg);
+                        ui.painter().rect_filled(
+                            Rect::from_min_max(
+                                rect.min,
+                                egui::pos2(rect.right(), rect.top() + TOP_ACCENT),
+                            ),
+                            CORNERS,
+                            palette.accent,
+                        );
+                        ui.painter().line_segment(
+                            [rect.left_top(), rect.left_bottom()],
+                            Stroke::new(1.0, palette.edge),
+                        );
+                        ui.painter().line_segment(
+                            [rect.right_top(), rect.right_bottom()],
+                            Stroke::new(1.0, palette.edge),
+                        );
+                    } else if response.hovered() {
+                        ui.painter().rect_filled(rect, CORNERS, palette.well);
+                    }
+                    crate::components::focus_ring(ui.painter(), &response, CORNERS);
+
+                    let mut x = rect.left() + TAB_PAD;
+                    if let Some((mark, color)) = tab.mark {
+                        let mark_rect = Rect::from_center_size(
+                            egui::pos2(x + MARK_SIZE / 2.0, rect.center().y),
+                            Vec2::splat(MARK_SIZE),
+                        );
+                        match mark {
+                            TabMark::Icon(icon) => draw_icon(ui.painter(), mark_rect, icon, color),
+                            TabMark::Badge(text) if !crate::design::icons::no_icons() => {
+                                Token::Control.paint(
+                                    ui.painter(),
+                                    mark_rect.center(),
+                                    Align2::CENTER_CENTER,
+                                    text,
+                                    color,
+                                );
+                            }
+                            TabMark::Badge(_) => {}
+                        }
+                        x += MARK_SLOT;
+                    }
+                    if tab.dirty {
+                        ui.painter().circle_filled(
+                            egui::pos2(x + 3.0, rect.center().y),
+                            3.0,
+                            palette.accent,
+                        );
+                        x += DIRTY_SLOT;
+                    }
+                    let label_room =
+                        (rect.right() - x - TAB_PAD - if tab.closable { CLOSE_SLOT } else { 0.0 })
+                            .max(0.0);
+                    let (shown, truncated) = crate::components::ellipsize(
+                        ui.painter(),
+                        Token::Control,
+                        tab.label,
+                        label_room,
+                    );
+                    Token::Control.paint(
+                        ui.painter(),
+                        egui::pos2(x, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        shown,
+                        if tab.selected {
+                            palette.fg
+                        } else {
+                            palette.fg_dim
+                        },
+                    );
+                    if truncated {
+                        response = response.on_hover_text(tab.label);
+                    }
+
+                    let close_clicked = if tab.closable {
+                        let close_rect = Rect::from_center_size(
+                            egui::pos2(rect.right() - TAB_PAD - 7.0, rect.center().y),
+                            Vec2::splat(24.0),
+                        );
+                        let close =
+                            ui.interact(close_rect, base.with(("close", index)), Sense::click());
+                        crate::components::a11y_label(&close, &format!("Close {}", tab.label));
+                        if close.hovered() {
+                            ui.painter().rect_filled(
+                                close_rect.shrink(3.0),
+                                crate::design::geometry::pill(close_rect.height() - 6.0),
+                                palette.accent_soft,
+                            );
+                        }
+                        draw_icon(
+                            ui.painter(),
+                            Rect::from_center_size(close_rect.center(), Vec2::splat(14.0)),
+                            Icon::Close,
+                            if close.hovered() || close.has_focus() {
+                                palette.fg
+                            } else {
+                                palette.fg_faint
+                            },
+                        );
+                        crate::components::focus_ring(
+                            ui.painter(),
+                            &close,
+                            crate::design::geometry::pill(close_rect.height() - 6.0),
+                        );
+                        if close.hovered() {
+                            close.clone().on_hover_text(format!("Close {}", tab.label));
+                        }
+                        close.clicked()
+                    } else {
+                        false
+                    };
+
+                    context(index, &response);
+                    if action.is_none() {
+                        if close_clicked {
+                            action = Some(HorizontalTabAction::Close(index));
+                        } else if response.clicked() && !tab.selected {
+                            action = Some(HorizontalTabAction::Select(index));
+                        }
+                    }
+                }
+                let pointer = ui.input(|input| input.pointer.interact_pos());
+                if let Some(pos) = pointer.filter(|pos| ui.clip_rect().contains(*pos)) {
+                    let slot = insertion_slot(&rects, pos.x);
+                    if let Some(from) = dropped {
+                        let to = if slot > from { slot - 1 } else { slot };
+                        if to != from {
+                            action = Some(HorizontalTabAction::Reorder { from, to });
+                        }
+                    } else if dragging.is_some() && !rects.is_empty() {
+                        let x = if slot == rects.len() {
+                            rects.last().unwrap().right()
+                        } else {
+                            rects[slot].left()
+                        };
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(x, rail.top() + 4.0),
+                                egui::pos2(x, rail.bottom() - 4.0),
+                            ],
+                            Stroke::new(2.0, palette.accent),
+                        );
+                    }
+                }
+            });
+        });
+    action
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constructors_keep_dirty_and_close_as_independent_state() {
+        let tab = HorizontalTab::new("README.md", true)
+            .dirty(true)
+            .closable(false);
+        assert!(tab.selected);
+        assert!(tab.dirty);
+        assert!(!tab.closable);
+    }
+
+    #[test]
+    fn file_badges_reserve_room_before_dirty_state_and_truncated_labels() {
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        let color = crate::design::palette::current().danger;
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(500.0, 100.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    horizontal_tabs(
+                        ui,
+                        "marked",
+                        &[HorizontalTab::new(
+                            "a_very_long_source_file_name_that_must_be_truncated.rs",
+                            true,
+                        )
+                        .mark(TabMark::Badge("RS"), color)
+                        .dirty(true)],
+                    );
+                });
+            },
+        );
+        let text = |prefix: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text().starts_with(prefix) => Some(text),
+                    _ => None,
+                })
+                .expect("painted tab text")
+        };
+        let badge = text("RS");
+        let label = text("a_very");
+        assert!(badge
+            .galley
+            .job
+            .sections
+            .iter()
+            .all(|section| section.format.color == color));
+        assert!(badge.pos.x + badge.galley.size().x < label.pos.x);
+        assert!(label.galley.text().ends_with('…'));
+        assert!(label.pos.x + label.galley.size().x <= 8.0 + TAB_MAX_WIDTH - TAB_PAD - CLOSE_SLOT);
+        let dirty_x = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Circle(circle) if circle.radius == 3.0 => Some(circle.center.x),
+                _ => None,
+            })
+            .expect("dirty dot");
+        assert!(dirty_x > badge.pos.x + badge.galley.size().x);
+        assert!(dirty_x < label.pos.x);
+    }
+
+    #[test]
+    fn an_empty_rail_is_inert() {
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        let mut action = Some(HorizontalTabAction::Select(9));
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                action = horizontal_tabs(ui, "empty", &[]);
+            });
+        });
+        assert_eq!(action, None);
+    }
+
+    #[test]
+    fn inactive_tab_right_click_reaches_its_context_hook() {
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        let tabs = [
+            HorizontalTab::new("first.rs", true),
+            HorizontalTab::new("second.rs", false),
+        ];
+        let at = egui::pos2(150.0, 20.0);
+        let event = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let run = |events| {
+            let mut clicked = None;
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(600.0, 100.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        horizontal_tabs_with_context(ui, "context", &tabs, |index, response| {
+                            if response.secondary_clicked() {
+                                clicked = Some(index);
+                            }
+                        });
+                    });
+                },
+            );
+            clicked
+        };
+        run(vec![egui::Event::PointerMoved(at)]);
+        run(vec![event(true)]);
+        assert_eq!(run(vec![event(false)]), Some(1));
+    }
+
+    #[test]
+    fn dragging_a_tab_across_peers_reports_one_reorder_on_release() {
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        let tabs = [
+            HorizontalTab::new("alpha.rs", true),
+            HorizontalTab::new("beta.rs", false),
+            HorizontalTab::new("gamma.rs", false),
+        ];
+        let pos = |x| egui::pos2(x, 20.0);
+        let button = |x, pressed| egui::Event::PointerButton {
+            pos: pos(x),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let run = |time, events| {
+            let mut action = None;
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(600.0, 100.0),
+                    )),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        action = horizontal_tabs(ui, "reorder", &tabs);
+                    });
+                },
+            );
+            action
+        };
+        run(0.0, vec![egui::Event::PointerMoved(pos(50.0))]);
+        assert_eq!(run(0.1, vec![button(50.0, true)]), None);
+        assert_eq!(run(0.2, vec![egui::Event::PointerMoved(pos(290.0))]), None);
+        assert_eq!(
+            run(0.3, vec![button(290.0, false)]),
+            Some(HorizontalTabAction::Reorder { from: 0, to: 2 })
+        );
+        assert_eq!(run(0.4, vec![]), None);
+    }
+
+    /// WCAG 2.2 SC 2.4.7 Focus Visible: the tab's own selected-state ring was hand-rolled at
+    /// 1pt, under the 2pt `focus_ring` requires, and its close button painted no ring at all.
+    /// Both now go through `kit::focus_ring`. Drives real keyboard Tab onto a real
+    /// `horizontal_tabs` row: the tab body first, then its close button.
+    #[cfg(feature = "accesskit")]
+    #[test]
+    fn horizontal_tab_and_its_close_button_paint_the_shared_focus_ring_when_tab_reached() {
+        fn key(key: egui::Key) -> egui::Event {
+            egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }
+        }
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::design::typography::install_fonts(&ctx);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(500.0, 100.0));
+        let run = |events: Vec<egui::Event>| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let _ = horizontal_tabs(
+                            ui,
+                            "wcag",
+                            &[HorizontalTab::new("main.rs", true).closable(true)],
+                        );
+                    });
+                },
+            )
+        };
+        let _ = run(Vec::new());
+        let tab_focused = run(vec![key(egui::Key::Tab)]);
+        let tree = tab_focused
+            .platform_output
+            .accesskit_update
+            .clone()
+            .expect("a real Tab-focused frame produces an AccessKit tree");
+        crate::testing::accessibility::assert_wcag_2_4_7(
+            &tree,
+            crate::testing::accessibility::ExpectedFocus::new(
+                "main.rs",
+                egui::accesskit::Role::Button,
+            ),
+            &tab_focused.shapes,
+            "horizontal_tabs · tab · Tab-focused",
+        );
+
+        let close_focused = run(vec![key(egui::Key::Tab)]);
+        let close_tree = close_focused
+            .platform_output
+            .accesskit_update
+            .expect("a real Tab-focused frame produces an AccessKit tree");
+        crate::testing::accessibility::assert_wcag_2_4_7(
+            &close_tree,
+            crate::testing::accessibility::ExpectedFocus::new(
+                "Close main.rs",
+                egui::accesskit::Role::Button,
+            ),
+            &close_focused.shapes,
+            "horizontal_tabs · close button · Tab-focused",
+        );
+    }
+
+    /// Red witness: the SAME real Tab-focused tab body above, shapes withheld rather than a
+    /// fabricated tree.
+    #[cfg(feature = "accesskit")]
+    #[test]
+    #[should_panic(expected = "WCAG 2.2 SC 2.4.7")]
+    fn horizontal_tab_without_its_painted_shapes_fails_the_focus_visible_contract() {
+        fn key(key: egui::Key) -> egui::Event {
+            egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }
+        }
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::design::typography::install_fonts(&ctx);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(500.0, 100.0));
+        let run = |events: Vec<egui::Event>| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let _ = horizontal_tabs(
+                            ui,
+                            "wcag-red",
+                            &[HorizontalTab::new("main.rs", true).closable(true)],
+                        );
+                    });
+                },
+            )
+        };
+        let _ = run(Vec::new());
+        let tab_focused = run(vec![key(egui::Key::Tab)]);
+        let tree = tab_focused
+            .platform_output
+            .accesskit_update
+            .expect("a real Tab-focused frame produces an AccessKit tree");
+        crate::testing::accessibility::assert_wcag_2_4_7(
+            &tree,
+            crate::testing::accessibility::ExpectedFocus::new(
+                "main.rs",
+                egui::accesskit::Role::Button,
+            ),
+            &[],
+            "horizontal_tabs · shapes withheld (red witness)",
+        );
+    }
+}

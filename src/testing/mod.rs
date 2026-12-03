@@ -1,0 +1,12 @@
+//! Accessibility inspection, interaction witnesses, and acceptance tools.
+
+#[cfg(feature = "app")]
+pub mod acceptance;
+#[cfg(feature = "accesskit")]
+pub mod accessibility;
+#[cfg(feature = "accesskit")]
+pub mod drive;
+pub mod pointer_gestures;
+
+#[cfg(test)]
+pub(crate) static SWITCH_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

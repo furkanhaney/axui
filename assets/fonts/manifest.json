@@ -1,0 +1,280 @@
+{
+  "schema_version": 3,
+  "families": {
+    "primary": {
+      "family": "Inter",
+      "fallback_order": [
+        "Inter",
+        "Noto Sans CJK SC"
+      ],
+      "coverage": {
+        "mode": "ordered-union",
+        "fixtures": "all",
+        "catalogs": [
+          "en-US",
+          "es",
+          "tr",
+          "fr",
+          "zh-Hans"
+        ]
+      }
+    },
+    "monospace": {
+      "family": "JetBrains Mono",
+      "fallback_order": [
+        "JetBrains Mono",
+        "Inter",
+        "Noto Sans CJK SC"
+      ],
+      "coverage": {
+        "mode": "ordered-union",
+        "fixtures": "all",
+        "catalogs": [
+          "en-US",
+          "es",
+          "tr",
+          "fr",
+          "zh-Hans"
+        ]
+      }
+    }
+  },
+  "catalogs": [
+    {
+      "locale": "en-US",
+      "resources": [
+        "crates/atlas-l10n/locales/en-US/studio.ftl",
+        "crates/atlas-l10n/locales/en-US/management.ftl",
+        "crates/atlas-l10n/locales/en-US/keymap.ftl",
+        "crates/atlas-l10n/locales/en-US/operations.ftl",
+        "crates/atlas-l10n/locales/en-US/annotation.ftl"
+      ]
+    },
+    {
+      "locale": "es",
+      "resources": [
+        "crates/atlas-l10n/locales/es/studio.ftl",
+        "crates/atlas-l10n/locales/es/management.ftl",
+        "crates/atlas-l10n/locales/es/keymap.ftl",
+        "crates/atlas-l10n/locales/es/operations.ftl",
+        "crates/atlas-l10n/locales/es/annotation.ftl"
+      ]
+    },
+    {
+      "locale": "tr",
+      "resources": [
+        "crates/atlas-l10n/locales/tr/studio.ftl",
+        "crates/atlas-l10n/locales/tr/management.ftl",
+        "crates/atlas-l10n/locales/tr/keymap.ftl",
+        "crates/atlas-l10n/locales/tr/operations.ftl",
+        "crates/atlas-l10n/locales/tr/annotation.ftl"
+      ]
+    },
+    {
+      "locale": "fr",
+      "resources": [
+        "crates/atlas-l10n/locales/fr/studio.ftl",
+        "crates/atlas-l10n/locales/fr/management.ftl",
+        "crates/atlas-l10n/locales/fr/keymap.ftl",
+        "crates/atlas-l10n/locales/fr/operations.ftl",
+        "crates/atlas-l10n/locales/fr/annotation.ftl"
+      ]
+    },
+    {
+      "locale": "zh-Hans",
+      "resources": [
+        "crates/atlas-l10n/locales/zh-Hans/studio.ftl",
+        "crates/atlas-l10n/locales/zh-Hans/management.ftl",
+        "crates/atlas-l10n/locales/zh-Hans/keymap.ftl",
+        "crates/atlas-l10n/locales/zh-Hans/operations.ftl",
+        "crates/atlas-l10n/locales/zh-Hans/annotation.ftl"
+      ]
+    }
+  ],
+  "coverage_fixtures": {
+    "english": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+    "spanish": "ÁÉÍÓÚÜÑáéíóúüñ¿¡",
+    "turkish": "İIıişğçöüŞĞÇÖÜ",
+    "french": "ÀÂÆÇÉÈÊËÎÏÔŒÙÛÜŸàâæçéèêëîïôœùûüÿ",
+    "simplified_chinese_dynamic_names": "项目任务实体类别场景图像文件标注导出设置名称描述测试中文用户样本北京上海广州深圳张王李赵一二三年月日，。；：‘’“”（）【】！？、",
+    "gate_punctuation_and_symbols": "…–—−‘’“”×°%←↑→↓✓"
+  },
+  "licenses": [
+    {
+      "license": "OFL-1.1",
+      "file": "inter/OFL.txt",
+      "sha256": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+      "source": "https://raw.githubusercontent.com/rsms/inter/e3a3d4c57d5ecc01453a575621882a384c1995a3/LICENSE.txt",
+      "pinned_revision": "e3a3d4c57d5ecc01453a575621882a384c1995a3"
+    },
+    {
+      "license": "OFL-1.1",
+      "file": "jetbrains-mono/OFL.txt",
+      "sha256": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697",
+      "source": "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/OFL.txt",
+      "pinned_revision": "19371302b95d218af43299bce79ddbddd0bc364d"
+    },
+    {
+      "license": "OFL-1.1",
+      "file": "noto-sans-sc/OFL.txt",
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+      "source": "https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/LICENSE",
+      "pinned_revision": "523d033d6cb47f4a80c58a35753646f5c3608a78"
+    },
+    {
+      "license": "OFL-1.1",
+      "file": "noto-indic/OFL.txt",
+      "sha256": "88d97c3ddec0f1be76b344ce597e7a78f30e160e134bf7a16d1d3eee78edca63",
+      "source": "https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto/fonts-noto-core_20201225-2build1_all.deb",
+      "pinned_revision": "fonts-noto-core_20201225-2build1",
+      "source_archive_file": "usr/share/doc/fonts-noto-core/copyright (OFL section only)"
+    }
+  ],
+  "fonts": [
+    {
+      "family": "Inter",
+      "face": "Regular",
+      "weight": 400,
+      "style": "normal",
+      "file": "inter/Inter-Regular.ttf",
+      "sha256": "40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82",
+      "license": "OFL-1.1",
+      "license_file": "inter/OFL.txt",
+      "license_source": "https://raw.githubusercontent.com/rsms/inter/e3a3d4c57d5ecc01453a575621882a384c1995a3/LICENSE.txt",
+      "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+      "source_archive_file": "extras/ttf/Inter-Regular.ttf",
+      "pinned_revision": "e3a3d4c57d5ecc01453a575621882a384c1995a3"
+    },
+    {
+      "family": "Inter",
+      "face": "Medium",
+      "weight": 500,
+      "style": "normal",
+      "file": "inter/Inter-Medium.ttf",
+      "sha256": "97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872",
+      "license": "OFL-1.1",
+      "license_file": "inter/OFL.txt",
+      "license_source": "https://raw.githubusercontent.com/rsms/inter/e3a3d4c57d5ecc01453a575621882a384c1995a3/LICENSE.txt",
+      "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+      "source_archive_file": "extras/ttf/Inter-Medium.ttf",
+      "pinned_revision": "e3a3d4c57d5ecc01453a575621882a384c1995a3"
+    },
+    {
+      "family": "Inter",
+      "face": "SemiBold",
+      "weight": 600,
+      "style": "normal",
+      "file": "inter/Inter-SemiBold.ttf",
+      "sha256": "78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3",
+      "license": "OFL-1.1",
+      "license_file": "inter/OFL.txt",
+      "license_source": "https://raw.githubusercontent.com/rsms/inter/e3a3d4c57d5ecc01453a575621882a384c1995a3/LICENSE.txt",
+      "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+      "source_archive_file": "extras/ttf/Inter-SemiBold.ttf",
+      "pinned_revision": "e3a3d4c57d5ecc01453a575621882a384c1995a3"
+    },
+    {
+      "family": "Inter",
+      "face": "Bold",
+      "weight": 700,
+      "style": "normal",
+      "file": "inter/Inter-Bold.ttf",
+      "sha256": "288316099b1e0a47a4716d159098005eef7c0066921f34e3200393dbdb01947f",
+      "license": "OFL-1.1",
+      "license_file": "inter/OFL.txt",
+      "license_source": "https://raw.githubusercontent.com/rsms/inter/e3a3d4c57d5ecc01453a575621882a384c1995a3/LICENSE.txt",
+      "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+      "source_archive_file": "extras/ttf/Inter-Bold.ttf",
+      "pinned_revision": "e3a3d4c57d5ecc01453a575621882a384c1995a3"
+    },
+    {
+      "family": "JetBrains Mono",
+      "face": "Regular",
+      "weight": 400,
+      "style": "normal",
+      "file": "jetbrains-mono/JetBrainsMono-Regular.ttf",
+      "sha256": "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1",
+      "license": "OFL-1.1",
+      "license_file": "jetbrains-mono/OFL.txt",
+      "license_source": "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/OFL.txt",
+      "source": "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/fonts/ttf/JetBrainsMono-Regular.ttf",
+      "pinned_revision": "19371302b95d218af43299bce79ddbddd0bc364d"
+    },
+    {
+      "family": "Noto Sans CJK SC",
+      "face": "Regular",
+      "weight": 400,
+      "style": "normal",
+      "file": "noto-sans-sc/NotoSansCJKsc-Regular.otf",
+      "sha256": "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b",
+      "license": "OFL-1.1",
+      "license_file": "noto-sans-sc/OFL.txt",
+      "license_source": "https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/LICENSE",
+      "source": "https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf",
+      "source_archive_file": "Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf",
+      "pinned_revision": "523d033d6cb47f4a80c58a35753646f5c3608a78"
+    },
+    {
+      "family": "Noto Sans Devanagari",
+      "face": "Regular",
+      "weight": 400,
+      "style": "normal",
+      "file": "noto-indic/NotoSansDevanagari-Regular.ttf",
+      "sha256": "79a470365ccb210fa3c7d8d8ff2e005ef9d983cfd067f735a0caf7e15070ca9f",
+      "license": "OFL-1.1",
+      "license_file": "noto-indic/OFL.txt",
+      "license_source": "https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto/fonts-noto-core_20201225-2build1_all.deb",
+      "source": "https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto/fonts-noto-core_20201225-2build1_all.deb",
+      "source_archive_file": "usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+      "pinned_revision": "fonts-noto-core_20201225-2build1",
+      "feature": "shaped-text",
+      "rendering": "rustybuzz glyph IDs and fontdue rasterization; not egui character layout"
+    },
+    {
+      "family": "Noto Sans Tamil",
+      "face": "Regular",
+      "weight": 400,
+      "style": "normal",
+      "file": "noto-indic/NotoSansTamil-Regular.ttf",
+      "sha256": "a7bb7f92f165479af2f0556c4fd669b74c5959f464f603e18389b532f4d07a71",
+      "license": "OFL-1.1",
+      "license_file": "noto-indic/OFL.txt",
+      "license_source": "https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto/fonts-noto-core_20201225-2build1_all.deb",
+      "source": "https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto/fonts-noto-core_20201225-2build1_all.deb",
+      "source_archive_file": "usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf",
+      "pinned_revision": "fonts-noto-core_20201225-2build1",
+      "feature": "shaped-text",
+      "rendering": "rustybuzz glyph IDs and fontdue rasterization; not egui character layout"
+    },
+    {
+      "family": "Noto Sans Gurmukhi",
+      "face": "Regular",
+      "weight": 400,
+      "style": "normal",
+      "file": "noto-indic/NotoSansGurmukhi-Regular.ttf",
+      "sha256": "1db960ff6f506a98f5b3ece78f54618388c6187e7edf8ceee5ab63389c0db3ab",
+      "license": "OFL-1.1",
+      "license_file": "noto-indic/OFL.txt",
+      "license_source": "https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto/fonts-noto-core_20201225-2build1_all.deb",
+      "source": "https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto/fonts-noto-core_20201225-2build1_all.deb",
+      "source_archive_file": "usr/share/fonts/truetype/noto/NotoSansGurmukhi-Regular.ttf",
+      "pinned_revision": "fonts-noto-core_20201225-2build1",
+      "feature": "shaped-text",
+      "rendering": "rustybuzz glyph IDs and fontdue rasterization; not egui character layout"
+    }
+  ],
+  "optional_shaping": {
+    "feature": "shaped-text",
+    "scripts": [
+      "Devanagari",
+      "Tamil",
+      "Gurmukhi"
+    ],
+    "fixtures": [
+      "कि क्षमा हिन्दी दोस्ती",
+      "தமிழ் காதல் கி கொ",
+      "ਪੰਜਾਬੀ ਪਿਆਰ ਕਿ"
+    ],
+    "contract": "Original UTF-8 cluster ranges preserved; LTR single-line runs only. Latin segments use bundled Inter. Default fallback chains unchanged."
+  }
+}

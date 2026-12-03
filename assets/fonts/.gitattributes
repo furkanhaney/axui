@@ -1,0 +1,2 @@
+# Preserve upstream license texts byte-for-byte; both OFL files contain one trailing space.
+*/OFL.txt -whitespace

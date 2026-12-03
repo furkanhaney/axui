@@ -1,0 +1,29 @@
+# Scope and third-party material
+
+The MIT license covers this project's original source and documentation.
+Bundled fonts, Unicode test data, vendored source, and dependencies retain their
+own licenses and accompanying notices. See the license files alongside those materials.
+
+The Axui project name and branding are governed separately by the
+[trademark policy](TRADEMARK.md).
+
+## Bundled fonts
+
+Axui bundles the following typefaces under the SIL Open Font License 1.1, each shipping its
+own OFL.txt alongside the font files in assets/fonts/:
+
+  Inter              — Copyright (c) 2016 The Inter Project Authors
+                       https://github.com/rsms/inter
+  JetBrains Mono     — Copyright (c) 2020 The JetBrains Mono Project Authors
+                       https://github.com/JetBrains/JetBrainsMono
+  Noto Sans CJK SC   — Copyright (c) 2014-2021 Adobe (http://www.adobe.com/)
+                       https://github.com/googlefonts/noto-cjk
+
+The OFL permits bundling and redistribution with the license included; it does not
+permit selling the fonts on their own. The MIT terms in LICENSE cover this project's
+own source, not the bundled font binaries.
+
+Additional Indic faces retain the license in `assets/fonts/noto-indic/OFL.txt`.
+Arabic and Hebrew faces retain the notices in
+`assets/fonts/noto-unicode/copyright-core`; emoji assets retain the notices in
+`assets/fonts/noto-unicode/copyright-emoji`.
