@@ -1,4 +1,4 @@
-use crate::{Attrs, Font, FontMatchAttrs, HashMap, ShapeBuffer};
+use crate::text::backend::{Attrs, Font, FontMatchAttrs, HashMap, ShapeBuffer};
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::string::String;
@@ -111,8 +111,8 @@ pub struct FontSystem {
     pub(crate) monospace_fallbacks_buffer: BTreeSet<MonospaceFallbackInfo>,
 
     /// Cache for shaped runs
-    #[cfg(feature = "shape-run-cache")]
-    pub shape_run_cache: crate::ShapeRunCache,
+    #[cfg(any())]
+    pub shape_run_cache: crate::text::backend::ShapeRunCache,
 
     /// List of fallbacks
     pub(crate) dyn_fallback: Box<dyn Fallback>,
@@ -178,7 +178,7 @@ impl FontSystem {
         let mut per_script_monospace_font_ids: HashMap<[u8; 4], BTreeSet<fontdb::ID>> =
             HashMap::default();
 
-        if cfg!(feature = "monospace_fallback") {
+        if cfg!(any()) {
             monospace_font_ids.iter().for_each(|&id| {
                 db.with_face_data(id, |font_data, face_index| {
                     let _ = ttf_parser::Face::parse(font_data, face_index).map(|face| {
@@ -214,8 +214,8 @@ impl FontSystem {
             font_matches_cache: Default::default(),
             font_codepoint_support_info_cache: Default::default(),
             monospace_fallbacks_buffer: BTreeSet::default(),
-            #[cfg(feature = "shape-run-cache")]
-            shape_run_cache: crate::ShapeRunCache::default(),
+            #[cfg(any())]
+            shape_run_cache: crate::text::backend::ShapeRunCache::default(),
             shape_buffer: ShapeBuffer::default(),
             dyn_fallback: Box::new(impl_fallback),
             fallbacks,
@@ -253,10 +253,7 @@ impl FontSystem {
         self.font_cache
             .entry(id)
             .or_insert_with(|| {
-                #[cfg(feature = "std")]
-                unsafe {
-                    self.db.make_shared_face_data(id);
-                }
+                // Axui uses owned in-memory font bytes; file mmap promotion is unnecessary.
                 match Font::new(&self.db, id) {
                     Some(font) => Some(Arc::new(font)),
                     None => {
@@ -317,7 +314,7 @@ impl FontSystem {
             //TODO: do not create AttrsOwned unless entry does not already exist
             .entry(attrs.into())
             .or_insert_with(|| {
-                #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+                #[cfg(all(all(), not(target_arch = "wasm32")))]
                 let now = std::time::Instant::now();
 
                 let mut font_match_keys = self
@@ -334,7 +331,7 @@ impl FontSystem {
                 // Sort so we get the keys with weight_offset=0 first
                 font_match_keys.sort();
 
-                #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+                #[cfg(all(all(), not(target_arch = "wasm32")))]
                 {
                     let elapsed = now.elapsed();
                     log::debug!("font matches for {:?} in {:?}", attrs, elapsed);
@@ -345,7 +342,7 @@ impl FontSystem {
             .clone()
     }
 
-    #[cfg(feature = "std")]
+    #[cfg(all())]
     fn get_locale() -> String {
         sys_locale::get_locale().unwrap_or_else(|| {
             log::warn!("failed to get system locale, falling back to en-US");
@@ -353,12 +350,12 @@ impl FontSystem {
         })
     }
 
-    #[cfg(not(feature = "std"))]
+    #[cfg(not(all()))]
     fn get_locale() -> String {
         String::from("en-US")
     }
 
-    #[cfg(feature = "std")]
+    #[cfg(all())]
     fn load_fonts(db: &mut fontdb::Database, fonts: impl Iterator<Item = fontdb::Source>) {
         #[cfg(not(target_arch = "wasm32"))]
         let now = std::time::Instant::now();
@@ -377,7 +374,7 @@ impl FontSystem {
         );
     }
 
-    #[cfg(not(feature = "std"))]
+    #[cfg(not(all()))]
     fn load_fonts(db: &mut fontdb::Database, fonts: impl Iterator<Item = fontdb::Source>) {
         for source in fonts {
             db.load_font_source(source);

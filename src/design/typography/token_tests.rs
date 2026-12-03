@@ -266,17 +266,9 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing family {family_name}"));
             assert_eq!(mapped.first().map(String::as_str), Some(data_name));
             assert!(definitions.font_data.contains_key(data_name));
-            #[cfg(feature = "cjk")]
-            assert!(mapped
-                .iter()
-                .any(|name| name == NOTO_SANS_CJK_SC_REGULAR_DATA));
             assert!(!mapped.iter().any(|name| name == "Ubuntu-Light"));
         }
 
-        #[cfg(feature = "cjk")]
-        assert!(definitions
-            .font_data
-            .contains_key(NOTO_SANS_CJK_SC_REGULAR_DATA));
 
         assert_eq!(
             definitions
@@ -286,15 +278,6 @@ mod tests {
                 .map(String::as_str),
             Some(INTER_REGULAR_DATA)
         );
-        #[cfg(feature = "cjk")]
-        assert_eq!(
-            definitions
-                .families
-                .get(&FontFamily::Proportional)
-                .and_then(|family| family.get(1))
-                .map(String::as_str),
-            Some(NOTO_SANS_CJK_SC_REGULAR_DATA)
-        );
         assert_eq!(
             definitions
                 .families
@@ -303,23 +286,13 @@ mod tests {
                 .map(String::as_str),
             Some(JETBRAINS_MONO_REGULAR_DATA)
         );
-        #[cfg(feature = "cjk")]
-        assert_eq!(
-            definitions
-                .families
-                .get(&FontFamily::Monospace)
-                .and_then(|family| family.get(2))
-                .map(String::as_str),
-            Some(NOTO_SANS_CJK_SC_REGULAR_DATA)
-        );
     }
 
-    /// The `cjk` feature has to actually REMOVE the face, not merely stop naming it:
+    /// Default fonts omit the large CJK payload:
     /// the whole point is the 16.4 MB it takes off a wasm payload. A build that still
     /// embedded the bytes while dropping them from the family lists would pass every
     /// other test in this file and ship the weight anyway.
     #[test]
-    #[cfg(not(feature = "cjk"))]
     fn without_cjk_the_face_is_absent_from_every_family_and_from_font_data() {
         let definitions = font_definitions();
         assert!(!definitions

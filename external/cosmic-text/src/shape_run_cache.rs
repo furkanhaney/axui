@@ -1,8 +1,8 @@
-#[cfg(not(feature = "std"))]
+#[cfg(not(all()))]
 use alloc::{string::String, vec::Vec};
 use core::ops::Range;
 
-use crate::{AttrsOwned, HashMap, ShapeGlyph};
+use crate::text::backend::{AttrsOwned, HashMap, ShapeGlyph};
 
 /// Key for caching shape runs.
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]

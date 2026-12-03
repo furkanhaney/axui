@@ -60,5 +60,5 @@ mod layout;
 pub use layout::{FittedText, Layout, LayoutOptions, Motion, Raster, TextImage, TextSystem};
 
 /// Default UAX #14 opportunities, shared with the layout engine.
-pub use uax14_linebreak::{BreakOpportunity, linebreaks};
+pub use uax14_linebreak::{linebreaks, BreakOpportunity};
 pub const LINE_BREAK_VERSION: (u8, u8, u8) = uax14_linebreak::UNICODE_VERSION;

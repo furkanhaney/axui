@@ -200,8 +200,9 @@ mod tests {
         let listener = UnixListener::bind(&path).unwrap();
         std::thread::spawn(move || {
             if let Ok((mut stream, _)) = listener.accept() {
-                let mut request = [0u8; 256];
-                let _ = stream.read(&mut request);
+                use std::io::BufRead;
+                let mut request = String::new();
+                let _ = std::io::BufReader::new(&mut stream).read_line(&mut request);
                 let _ = stream.write_all(reply.as_bytes());
             }
         });

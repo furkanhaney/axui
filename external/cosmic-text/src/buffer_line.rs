@@ -1,8 +1,8 @@
-#[cfg(not(feature = "std"))]
+#[cfg(not(all()))]
 use alloc::{string::String, vec::Vec};
 use core::mem;
 
-use crate::{
+use crate::text::backend::{
     Align, Attrs, AttrsList, Cached, FontSystem, LayoutLine, LineEnding, ShapeLine, Shaping, Wrap,
 };
 

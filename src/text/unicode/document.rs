@@ -1,5 +1,5 @@
 //! Exact UTF-8 editing. The renderer supplies byte offsets; this model owns edits.
-use crate::{graphemes, is_boundary, word_segments};
+use crate::text::unicode::{graphemes, is_boundary, word_segments};
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,12 +121,12 @@ impl Document {
     /// Move through visual layout while retaining logical, grapheme-aligned selection.
     pub fn navigate(
         &mut self,
-        layout: &mut crate::Layout,
-        system: &mut crate::TextSystem,
-        motion: crate::Motion,
+        layout: &mut crate::text::unicode::Layout,
+        system: &mut crate::text::unicode::TextSystem,
+        motion: crate::text::unicode::Motion,
         extend: bool,
     ) {
-        use crate::Motion;
+        use crate::text::unicode::Motion;
         let range = self.selection();
         if !extend && !range.is_empty() && matches!(motion, Motion::Left | Motion::Right) {
             let a = layout.caret_rect(range.start);

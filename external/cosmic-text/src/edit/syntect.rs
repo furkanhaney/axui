@@ -1,13 +1,13 @@
-#[cfg(not(feature = "std"))]
+#[cfg(not(all()))]
 use alloc::{string::String, vec::Vec};
-#[cfg(feature = "std")]
+#[cfg(all())]
 use std::{fs, io, path::Path};
 use syntect::highlighting::{
     FontStyle, HighlightState, Highlighter, RangedHighlightIterator, ThemeSet,
 };
 use syntect::parsing::{ParseState, ScopeStack, SyntaxReference, SyntaxSet};
 
-use crate::{
+use crate::text::backend::{
     Action, AttrsList, BorrowedWithFontSystem, BufferRef, Change, Color, Cursor, Edit, Editor,
     FontSystem, Selection, Shaping, Style, Weight,
 };
@@ -104,12 +104,12 @@ impl<'syntax_system, 'buffer> SyntaxEditor<'syntax_system, 'buffer> {
     /// ## Errors
     ///
     /// Returns an [`io::Error`] if reading the file fails
-    #[cfg(feature = "std")]
+    #[cfg(all())]
     pub fn load_text<P: AsRef<Path>>(
         &mut self,
         font_system: &mut FontSystem,
         path: P,
-        mut attrs: crate::Attrs,
+        mut attrs: crate::text::backend::Attrs,
     ) -> io::Result<()> {
         let path = path.as_ref();
 
@@ -212,9 +212,13 @@ impl<'syntax_system, 'buffer> SyntaxEditor<'syntax_system, 'buffer> {
     }
 
     /// Draw the editor
-    #[cfg(feature = "swash")]
-    pub fn draw<F>(&self, font_system: &mut FontSystem, cache: &mut crate::SwashCache, mut f: F)
-    where
+    #[cfg(all())]
+    pub fn draw<F>(
+        &self,
+        font_system: &mut FontSystem,
+        cache: &mut crate::text::backend::SwashCache,
+        mut f: F,
+    ) where
         F: FnMut(i32, i32, u32, u32, Color),
     {
         let size = self.with_buffer(|buffer| buffer.size());
@@ -277,7 +281,7 @@ impl<'buffer> Edit<'buffer> for SyntaxEditor<'_, 'buffer> {
     }
 
     fn shape_as_needed(&mut self, font_system: &mut FontSystem, prune: bool) {
-        #[cfg(feature = "std")]
+        #[cfg(all())]
         let now = std::time::Instant::now();
 
         let cursor = self.cursor();
@@ -393,7 +397,7 @@ impl<'buffer> Edit<'buffer> for SyntaxEditor<'_, 'buffer> {
 
             if highlighted > 0 {
                 buffer.set_redraw(true);
-                #[cfg(feature = "std")]
+                #[cfg(all())]
                 log::debug!(
                     "Syntax highlighted {} lines in {:?}",
                     highlighted,
@@ -448,13 +452,17 @@ impl BorrowedWithFontSystem<'_, SyntaxEditor<'_, '_>> {
     /// ## Errors
     ///
     /// Returns an [`io::Error`] if reading the file fails
-    #[cfg(feature = "std")]
-    pub fn load_text<P: AsRef<Path>>(&mut self, path: P, attrs: crate::Attrs) -> io::Result<()> {
+    #[cfg(all())]
+    pub fn load_text<P: AsRef<Path>>(
+        &mut self,
+        path: P,
+        attrs: crate::text::backend::Attrs,
+    ) -> io::Result<()> {
         self.inner.load_text(self.font_system, path, attrs)
     }
 
-    #[cfg(feature = "swash")]
-    pub fn draw<F>(&mut self, cache: &mut crate::SwashCache, f: F)
+    #[cfg(all())]
+    pub fn draw<F>(&mut self, cache: &mut crate::text::backend::SwashCache, f: F)
     where
         F: FnMut(i32, i32, u32, u32, Color),
     {

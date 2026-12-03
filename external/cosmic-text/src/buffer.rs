@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-#[cfg(not(feature = "std"))]
+#[cfg(not(all()))]
 use alloc::{string::String, vec::Vec};
 use core::{cmp, fmt};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{
+use crate::text::backend::{
     Affinity, Align, Attrs, AttrsList, BidiParagraphs, BorrowedWithFontSystem, BufferLine, Color,
     Cursor, FontSystem, LayoutCursor, LayoutGlyph, LayoutLine, LineEnding, LineIter, Motion,
     Scroll, ShapeLine, Shaping, Wrap,
@@ -282,7 +282,7 @@ impl Buffer {
     }
 
     fn relayout(&mut self, font_system: &mut FontSystem) {
-        #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+        #[cfg(all(all(), not(target_arch = "wasm32")))]
         let instant = std::time::Instant::now();
 
         for line in &mut self.lines {
@@ -301,7 +301,7 @@ impl Buffer {
 
         self.redraw = true;
 
-        #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+        #[cfg(all(all(), not(target_arch = "wasm32")))]
         log::debug!("relayout: {:?}", instant.elapsed());
     }
 
@@ -702,7 +702,7 @@ impl Buffer {
 
     /// Set text of buffer, using an iterator of styled spans (pairs of text and attributes)
     ///
-    /// ```
+    /// ```text
     /// # use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping};
     /// # let mut font_system = FontSystem::new();
     /// let mut buffer = Buffer::new_empty(Metrics::new(32.0, 44.0));
@@ -871,7 +871,7 @@ impl Buffer {
 
     /// Convert x, y position to Cursor (hit detection)
     pub fn hit(&self, x: f32, y: f32) -> Option<Cursor> {
-        #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+        #[cfg(all(all(), not(target_arch = "wasm32")))]
         let instant = std::time::Instant::now();
 
         let mut new_cursor_opt = None;
@@ -962,7 +962,7 @@ impl Buffer {
             }
         }
 
-        #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+        #[cfg(all(all(), not(target_arch = "wasm32")))]
         log::trace!("click({}, {}): {:?}", x, y, instant.elapsed());
 
         new_cursor_opt
@@ -1328,11 +1328,11 @@ impl Buffer {
     }
 
     /// Draw the buffer
-    #[cfg(feature = "swash")]
+    #[cfg(all())]
     pub fn draw<F>(
         &self,
         font_system: &mut FontSystem,
-        cache: &mut crate::SwashCache,
+        cache: &mut crate::text::backend::SwashCache,
         color: Color,
         mut f: F,
     ) where
@@ -1434,7 +1434,7 @@ impl BorrowedWithFontSystem<'_, Buffer> {
 
     /// Set text of buffer, using an iterator of styled spans (pairs of text and attributes)
     ///
-    /// ```
+    /// ```text
     /// # use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping};
     /// # let mut font_system = FontSystem::new();
     /// let mut buffer = Buffer::new_empty(Metrics::new(32.0, 44.0));
@@ -1475,8 +1475,8 @@ impl BorrowedWithFontSystem<'_, Buffer> {
     }
 
     /// Draw the buffer
-    #[cfg(feature = "swash")]
-    pub fn draw<F>(&mut self, cache: &mut crate::SwashCache, color: Color, f: F)
+    #[cfg(all())]
+    pub fn draw<F>(&mut self, cache: &mut crate::text::backend::SwashCache, color: Color, f: F)
     where
         F: FnMut(i32, i32, u32, u32, Color),
     {

@@ -16,8 +16,6 @@ own OFL.txt alongside the font files in assets/fonts/:
                        https://github.com/rsms/inter
   JetBrains Mono     — Copyright (c) 2020 The JetBrains Mono Project Authors
                        https://github.com/JetBrains/JetBrainsMono
-  Noto Sans CJK SC   — Copyright (c) 2014-2021 Adobe (http://www.adobe.com/)
-                       https://github.com/googlefonts/noto-cjk
 
 The OFL permits bundling and redistribution with the license included; it does not
 permit selling the fonts on their own. The MIT terms in LICENSE cover this project's
@@ -27,3 +25,11 @@ Additional Indic faces retain the license in `assets/fonts/noto-indic/OFL.txt`.
 Arabic and Hebrew faces retain the notices in
 `assets/fonts/noto-unicode/copyright-core`; emoji assets retain the notices in
 `assets/fonts/noto-unicode/copyright-emoji`.
+
+The repository additionally contains CJK and color emoji test fixtures with their
+accompanying licenses; those large binaries are excluded from the crate archive.
+
+## Text backend
+
+Adapted cosmic-text 0.14.2 source is included under MIT OR Apache-2.0.
+See external/README.md and external/cosmic-text/LICENSE-MIT and LICENSE-APACHE.

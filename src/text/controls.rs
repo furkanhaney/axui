@@ -1,4 +1,4 @@
-//! egui host adapter. Text semantics and layout live in `axui-text`.
+//! egui host adapter. Text semantics and layout live in `text::unicode`.
 use crate::{
     components::labels::A11y,
     design::typography::Token,
@@ -7,33 +7,39 @@ use crate::{
 use egui::{Color32, Event, Key, Pos2, Rect, Response, Sense, TextureHandle, Vec2};
 use std::sync::{Arc, Mutex};
 
+fn bundled_fonts() -> Vec<Vec<u8>> {
+    let fonts: Vec<Vec<u8>> = [
+        include_bytes!(concat!(env!("OUT_DIR"), "/inter-regular")).as_slice(),
+        include_bytes!(concat!(env!("OUT_DIR"), "/inter-medium")).as_slice(),
+        include_bytes!(concat!(env!("OUT_DIR"), "/inter-semibold")).as_slice(),
+        include_bytes!(concat!(env!("OUT_DIR"), "/inter-bold")).as_slice(),
+        include_bytes!(concat!(env!("OUT_DIR"), "/jetbrains-mono-regular")).as_slice(),
+        include_bytes!(concat!(env!("OUT_DIR"), "/noto-sans-devanagari")).as_slice(),
+        include_bytes!(concat!(env!("OUT_DIR"), "/noto-sans-tamil")).as_slice(),
+        include_bytes!(concat!(env!("OUT_DIR"), "/noto-sans-gurmukhi")).as_slice(),
+        include_bytes!(concat!(env!("OUT_DIR"), "/noto-arabic")).as_slice(),
+        include_bytes!(concat!(env!("OUT_DIR"), "/noto-hebrew")).as_slice(),
+    ]
+    .into_iter()
+    .map(<[u8]>::to_vec)
+    .collect();
+    fonts
+}
+
+pub(crate) fn set_fallback_fonts(ctx: &egui::Context, extra: Vec<Vec<u8>>) {
+    ctx.data_mut(|data| {
+        data.remove::<Arc<Mutex<TextSystem>>>(egui::Id::new("rasat-unicode-fonts"));
+        data.insert_temp(egui::Id::new("axui-fallback-fonts"), Arc::new(extra));
+    });
+}
+
 fn system(ctx: &egui::Context) -> Arc<Mutex<TextSystem>> {
     ctx.data_mut(|data| {
+        let extra = data
+            .get_temp::<Arc<Vec<Vec<u8>>>>(egui::Id::new("axui-fallback-fonts"))
+            .unwrap_or_default();
         data.get_temp_mut_or_insert_with(egui::Id::new("rasat-unicode-fonts"), || {
-            let fonts: Vec<Vec<u8>> = [
-                include_bytes!(concat!(env!("OUT_DIR"), "/inter-regular")).as_slice(),
-                include_bytes!(concat!(env!("OUT_DIR"), "/inter-medium")).as_slice(),
-                include_bytes!(concat!(env!("OUT_DIR"), "/inter-semibold")).as_slice(),
-                include_bytes!(concat!(env!("OUT_DIR"), "/inter-bold")).as_slice(),
-                include_bytes!(concat!(env!("OUT_DIR"), "/jetbrains-mono-regular")).as_slice(),
-                include_bytes!(concat!(env!("OUT_DIR"), "/noto-sans-devanagari")).as_slice(),
-                include_bytes!(concat!(env!("OUT_DIR"), "/noto-sans-tamil")).as_slice(),
-                include_bytes!(concat!(env!("OUT_DIR"), "/noto-sans-gurmukhi")).as_slice(),
-                include_bytes!(concat!(env!("OUT_DIR"), "/noto-arabic")).as_slice(),
-                include_bytes!(concat!(env!("OUT_DIR"), "/noto-hebrew")).as_slice(),
-                include_bytes!(concat!(env!("OUT_DIR"), "/noto-emoji")).as_slice(),
-            ]
-            .into_iter()
-            .map(<[u8]>::to_vec)
-            .collect();
-            #[cfg(feature = "cjk")]
-            let fonts = {
-                let mut fonts = fonts;
-                fonts.push(
-                    include_bytes!(concat!(env!("OUT_DIR"), "/noto-sans-cjk-sc-regular")).to_vec(),
-                );
-                fonts
-            };
+            let fonts = bundled_fonts().into_iter().chain(extra.iter().cloned());
             Arc::new(Mutex::new(TextSystem::new(fonts)))
         })
         .clone()
@@ -52,7 +58,7 @@ struct PaintKey {
 #[derive(Default)]
 struct Surface {
     layout: Option<Layout>,
-    key: Option<(String, LayoutOptions)>,
+    key: Option<(String, LayoutOptions, u64)>,
     texture: Option<TextureHandle>,
     painted: Option<PaintKey>,
     full_size: Option<[f32; 2]>,
@@ -67,12 +73,14 @@ impl Surface {
         if self
             .key
             .as_ref()
-            .is_none_or(|(old, old_options)| old != text || *old_options != options)
+            .is_none_or(|(old, old_options, generation)| {
+                old != text || *old_options != options || *generation != system.generation()
+            })
         {
             self.layout = Some(Layout::new(system, text, options));
             self.painted = None;
             self.full_size = None;
-            self.key = Some((text.into(), options));
+            self.key = Some((text.into(), options, system.generation()));
         }
         self.layout.as_mut().unwrap()
     }
@@ -1001,6 +1009,25 @@ fn accessibility_output(
 #[cfg(test)]
 mod zoom_tests {
     use super::*;
+
+    #[test]
+    fn replacing_fallback_fonts_invalidates_cached_layouts() {
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        let original = system(&ctx);
+        let mut surface = Surface::default();
+        let opts = options(Vec2::new(200.0, 100.0), Token::Body, 1.0, true);
+        surface.layout(&mut original.lock().unwrap(), "hello", opts);
+        let first_generation = surface.key.as_ref().unwrap().2;
+        crate::design::typography::install_fonts_with_fallbacks(
+            &ctx,
+            [include_bytes!(concat!(env!("OUT_DIR"), "/inter-regular")).to_vec()],
+        );
+        let replacement = system(&ctx);
+        assert!(!Arc::ptr_eq(&original, &replacement));
+        surface.layout(&mut replacement.lock().unwrap(), "hello", opts);
+        assert_ne!(surface.key.as_ref().unwrap().2, first_generation);
+    }
 
     #[test]
     fn wheel_resizes_only_hovered_multiline_and_preserves_document() {

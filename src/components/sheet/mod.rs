@@ -32,6 +32,25 @@ pub struct SheetResponse {
     pub how: Option<&'static str>,
 }
 
+/// Show the keyboard shortcuts guide; Command/Ctrl+Shift+/ opens it.
+/// Escape, the close button, and the backdrop use the regular sheet behavior.
+pub fn shortcuts(
+    ctx: &egui::Context,
+    id: impl std::hash::Hash,
+    open: &mut bool,
+    body: impl FnOnce(&mut egui::Ui),
+) -> SheetResponse {
+    if ctx.input_mut(|input| {
+        input.consume_key(
+            egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+            egui::Key::Slash,
+        )
+    }) {
+        *open = true;
+    }
+    show(ctx, id, "Shortcuts", open, body)
+}
+
 /// Show a sheet titled `title` while `open` is true, with `body` inside a
 /// scrolling area. It sits on the page's content, the page's width up to
 /// 560 points, and never taller than the page: a longer body scrolls.
@@ -218,14 +237,6 @@ mod visibility_tests {
         });
     }
 
-    /// Red witness for the pending Axe line "Ctrl+? opens the shortcuts guide, and
-    /// Escape or the close control dismisses it." The dismiss half is real and
-    /// already covered (`esc_closes_it`, `the_close_button_closes_it` in
-    /// sheet_tests.rs) — but the kit itself has no mechanism that OPENS a sheet
-    /// from a keypress at all. Every app's "Ctrl+Shift+/ opens the shortcuts
-    /// guide" binding is wired in that app, not here. This drives kit's own
-    /// `sheet::show` with nothing but a Ctrl+? keypress on a closed sheet and
-    /// shows the flag a real shortcuts guide would use is never flipped by kit.
     #[test]
     fn ctrl_slash_opens_the_shortcuts_guide() {
         let ctx = egui::Context::default();
@@ -242,14 +253,24 @@ mod visibility_tests {
             ..egui::RawInput::default()
         };
         let _ = ctx.run(input, |ctx| {
-            super::show(ctx, "red-shortcuts-guide", "Shortcuts", &mut open, |ui| {
+            super::shortcuts(ctx, "shortcuts-guide", &mut open, |ui| {
                 ui.label("body");
             });
         });
-        assert!(
-            open,
-            "kit has no mechanism of its own that opens a sheet from Ctrl+? — \
-             every consuming app wires that key itself"
-        );
+        assert!(open);
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            super::shortcuts(ctx, "shortcuts-guide", &mut open, |_| {});
+        });
+        assert!(!open);
     }
 }

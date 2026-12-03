@@ -1,11 +1,11 @@
-use axui_text::{Layout, LayoutOptions, Motion, TextSystem};
+use axui::text::unicode::{Layout, LayoutOptions, Motion, TextSystem};
 fn system() -> TextSystem {
     TextSystem::new([
-        include_bytes!("../../assets/fonts/inter/Inter-Regular.ttf").to_vec(),
-        include_bytes!("../../assets/fonts/noto-unicode/NotoSansArabic-Regular.ttf").to_vec(),
-        include_bytes!("../../assets/fonts/noto-unicode/NotoSansHebrew-Regular.ttf").to_vec(),
-        include_bytes!("../../assets/fonts/noto-unicode/NotoColorEmoji.ttf").to_vec(),
-        include_bytes!("../../assets/fonts/noto-indic/NotoSansDevanagari-Regular.ttf").to_vec(),
+        include_bytes!("../assets/fonts/inter/Inter-Regular.ttf").to_vec(),
+        include_bytes!("../assets/fonts/noto-unicode/NotoSansArabic-Regular.ttf").to_vec(),
+        include_bytes!("../assets/fonts/noto-unicode/NotoSansHebrew-Regular.ttf").to_vec(),
+        include_bytes!("../assets/fonts/noto-unicode/NotoColorEmoji.ttf").to_vec(),
+        include_bytes!("../assets/fonts/noto-indic/NotoSansDevanagari-Regular.ttf").to_vec(),
     ])
 }
 fn options() -> LayoutOptions {
@@ -18,7 +18,7 @@ fn options() -> LayoutOptions {
         tracking: 0.,
         monospace: false,
         wrap: true,
-        presentation: axui_text::Presentation::Paragraphs,
+        presentation: axui::text::unicode::Presentation::Paragraphs,
     }
 }
 #[test]
@@ -39,7 +39,7 @@ fn layout_raster_and_hits_share_one_coordinate_system() {
             raster.pixels.chunks_exact(4).filter(|p| p[3] != 0).count() > 20,
             "painted {text}"
         );
-        for range in axui_text::graphemes(text) {
+        for range in axui::text::unicode::graphemes(text) {
             let [x, y, _, _] = layout.caret_rect(range.start).expect("visible caret");
             let hit = layout.hit(x + 0.1, y + 12.).unwrap();
             assert!(text.is_char_boundary(hit), "hit inside UTF-8");
@@ -79,12 +79,10 @@ fn selection_and_text_paint_without_a_gui() {
         [40, 80, 150, 255],
     );
     assert_ne!(plain.pixels, selected.pixels);
-    assert!(
-        selected
-            .pixels
-            .chunks_exact(4)
-            .any(|p| p == [40, 80, 150, 255])
-    );
+    assert!(selected
+        .pixels
+        .chunks_exact(4)
+        .any(|p| p == [40, 80, 150, 255]));
 }
 
 #[test]
@@ -160,7 +158,7 @@ fn all_mandatory_separators_create_lines_without_changing_offsets() {
 
 #[test]
 fn single_line_presentation_preserves_source_offsets_and_scrolls_hits_with_pixels() {
-    use axui_text::Presentation;
+    use axui::text::unicode::Presentation;
     let mut system = system();
     let text = "a\r\ne\u{301}\u{2028}🇹🇷long long long tail";
     let mut opts = options();
@@ -183,7 +181,7 @@ fn single_line_presentation_preserves_source_offsets_and_scrolls_hits_with_pixel
 
 #[test]
 fn passwords_paint_only_grapheme_bullets_and_map_hits_back_to_source() {
-    use axui_text::Presentation;
+    use axui::text::unicode::Presentation;
     let mut system = system();
     let text = "e\u{301}👩🏽‍💻🇹🇷";
     let mut opts = options();
@@ -199,7 +197,7 @@ fn passwords_paint_only_grapheme_bullets_and_map_hits_back_to_source() {
             .raster(&mut system, 0..0, None, [255; 4], [0; 4])
             .pixels
     );
-    for range in axui_text::graphemes(text) {
+    for range in axui::text::unicode::graphemes(text) {
         let [x, y, _, _] = layout.caret_rect(range.start).unwrap();
         assert_eq!(layout.hit(x + 0.1, y + 12.0), Some(range.start));
         assert_eq!(
@@ -261,7 +259,7 @@ fn fitted_labels_keep_clusters_and_bound_all_visual_rows() {
             );
             assert!(fit.layout.row_count() <= rows, "{}", fit.layout.text());
             assert!(fit.layout.content_size()[0] <= 95.01);
-            assert!(axui_text::is_boundary(text, fit.retained_bytes));
+            assert!(axui::text::unicode::is_boundary(text, fit.retained_bytes));
             if fit.truncated {
                 assert_eq!(
                     fit.layout.text(),

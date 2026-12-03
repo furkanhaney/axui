@@ -3,7 +3,7 @@ use core::cmp;
 use modit::{Event, Key, Parser, TextObject, WordIter};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{
+use crate::text::backend::{
     Action, AttrsList, BorrowedWithFontSystem, BufferRef, Change, Color, Cursor, Edit, FontSystem,
     Motion, Selection, SyntaxEditor, SyntaxTheme,
 };
@@ -212,12 +212,12 @@ impl<'syntax_system, 'buffer> ViEditor<'syntax_system, 'buffer> {
     ///
     /// ## Errors
     /// Returns an `io::Error` if reading the file fails
-    #[cfg(feature = "std")]
+    #[cfg(all())]
     pub fn load_text<P: AsRef<std::path::Path>>(
         &mut self,
         font_system: &mut FontSystem,
         path: P,
-        attrs: crate::Attrs,
+        attrs: crate::text::backend::Attrs,
     ) -> std::io::Result<()> {
         self.editor.load_text(font_system, path, attrs)
     }
@@ -302,9 +302,13 @@ impl<'syntax_system, 'buffer> ViEditor<'syntax_system, 'buffer> {
         self.changed = eval_changed(&self.commands, self.save_pivot);
     }
 
-    #[cfg(feature = "swash")]
-    pub fn draw<F>(&self, font_system: &mut FontSystem, cache: &mut crate::SwashCache, mut f: F)
-    where
+    #[cfg(all())]
+    pub fn draw<F>(
+        &self,
+        font_system: &mut FontSystem,
+        cache: &mut crate::text::backend::SwashCache,
+        mut f: F,
+    ) where
         F: FnMut(i32, i32, u32, u32, Color),
     {
         let background_color = self.background_color();
@@ -1154,17 +1158,17 @@ impl BorrowedWithFontSystem<'_, ViEditor<'_, '_>> {
     ///
     /// ## Errors
     /// Returns an `io::Error` if reading the file fails
-    #[cfg(feature = "std")]
+    #[cfg(all())]
     pub fn load_text<P: AsRef<std::path::Path>>(
         &mut self,
         path: P,
-        attrs: crate::Attrs,
+        attrs: crate::text::backend::Attrs,
     ) -> std::io::Result<()> {
         self.inner.load_text(self.font_system, path, attrs)
     }
 
-    #[cfg(feature = "swash")]
-    pub fn draw<F>(&mut self, cache: &mut crate::SwashCache, f: F)
+    #[cfg(all())]
+    pub fn draw<F>(&mut self, cache: &mut crate::text::backend::SwashCache, f: F)
     where
         F: FnMut(i32, i32, u32, u32, Color),
     {

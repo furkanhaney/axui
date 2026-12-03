@@ -2,7 +2,7 @@
 
 #![allow(clippy::too_many_arguments)]
 
-#[cfg(not(feature = "std"))]
+#[cfg(not(all()))]
 use alloc::vec::Vec;
 use core::cmp::{max, min};
 use core::fmt;
@@ -11,8 +11,8 @@ use core::ops::Range;
 use unicode_script::{Script, UnicodeScript};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::fallback::FontFallbackIter;
-use crate::{
+use crate::text::backend::fallback::FontFallbackIter;
+use crate::text::backend::{
     math, Align, AttrsList, CacheKeyFlags, Color, Font, FontSystem, LayoutGlyph, LayoutLine,
     Metrics, Wrap,
 };
@@ -27,7 +27,7 @@ pub enum Shaping {
     ///
     /// You should use this strategy when you have complete control of the text
     /// and the font you are displaying in your application.
-    #[cfg(feature = "swash")]
+    #[cfg(all())]
     Basic,
     /// Advanced text shaping and font fallback.
     ///
@@ -49,9 +49,9 @@ impl Shaping {
         span_rtl: bool,
     ) {
         match self {
-            #[cfg(feature = "swash")]
+            #[cfg(all())]
             Self::Basic => shape_skip(font_system, glyphs, line, attrs_list, start_run, end_run),
-            #[cfg(not(feature = "shape-run-cache"))]
+            #[cfg(not(any()))]
             Self::Advanced => shape_run(
                 glyphs,
                 font_system,
@@ -61,7 +61,7 @@ impl Shaping {
                 end_run,
                 span_rtl,
             ),
-            #[cfg(feature = "shape-run-cache")]
+            #[cfg(any())]
             Self::Advanced => shape_run_cached(
                 glyphs,
                 font_system,
@@ -374,7 +374,7 @@ fn shape_run(
     font_system.shape_buffer.scripts = scripts;
 }
 
-#[cfg(feature = "shape-run-cache")]
+#[cfg(any())]
 fn shape_run_cached(
     glyphs: &mut Vec<ShapeGlyph>,
     font_system: &mut FontSystem,
@@ -384,7 +384,7 @@ fn shape_run_cached(
     end_run: usize,
     span_rtl: bool,
 ) {
-    use crate::{AttrsOwned, ShapeRunKey};
+    use crate::text::backend::{AttrsOwned, ShapeRunKey};
 
     let run_range = start_run..end_run;
     let mut key = ShapeRunKey {
@@ -434,7 +434,7 @@ fn shape_run_cached(
     font_system.shape_run_cache.insert(key, cache_glyphs);
 }
 
-#[cfg(feature = "swash")]
+#[cfg(all())]
 fn shape_skip(
     font_system: &mut FontSystem,
     glyphs: &mut Vec<ShapeGlyph>,
@@ -737,7 +737,7 @@ impl ShapeSpan {
         }
 
         let mut start_word = 0;
-        for (end_lb, _) in unicode_linebreak::linebreaks(span) {
+        for (end_lb, _) in uax14_linebreak::linebreaks(span) {
             let mut start_lb = end_lb;
             for (i, c) in span[start_word..end_lb].char_indices().rev() {
                 // TODO: Not all whitespace characters are linebreakable, e.g. 00A0 (No-break

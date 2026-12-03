@@ -1,14 +1,18 @@
-# Text shaping dependency
+# Internal text backend
 
-`cosmic-text/` contains the published 0.14.2 crate under MIT OR Apache-2.0.
-Its `Cargo.toml` substitutes `uax14-linebreak = 0.1.0` for the upstream
-line-break dependency under the existing alias. Its `.gitattributes` disables
-upstream LFS filters so Git consumers receive the actual asset bytes.
+`cosmic-text/src/` derives from cosmic-text 0.14.2 (MIT OR Apache-2.0).
+Original archive hashes are in `cosmic-text-upstream.json`.
 
-Source archive information and original hashes are recorded in
-`cosmic-text-upstream.json`. The substitution keeps layout and `axui-text`
-on the same line-breaking rules. Replacing it with upstream 0.14.2 fails
-`wraps_use_the_platform_breaker` in `text-core/tests/layout.rs`.
+Axui compiles it as a private module, not a separate Cargo package. Adaptations:
+- Normalize formatting with rustfmt.
+- Redirect crate-root paths to `crate::text::backend`.
+- Fix configuration to the original `std` and `swash` features.
+- Use `uax14-linebreak` 0.1.0 for Unicode 17 line breaks throughout.
+- Omit file mmap promotion: Axui supplies owned in-memory fonts.
+- Disable upstream unit-test modules and render public-crate examples as text.
+  Axui's integration tests exercise Unicode conformance and layout instead.
+- Remove unused upstream assets, scripts, manifests and integration fixtures.
 
-Resolve this path dependency before publishing to crates.io. Preserve the
-upstream license files and notices.
+Preserve upstream license files and source headers. Upstream hashes describe
+original inputs, not the adapted files. The line-break change is covered by
+`tests/unicode_layout.rs::wraps_use_the_platform_breaker`.

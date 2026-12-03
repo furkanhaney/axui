@@ -2,6 +2,8 @@
 //!
 //! Modules follow their responsibilities. Use [`prelude`] for the common component vocabulary.
 
+extern crate alloc;
+
 pub mod app;
 pub mod components;
 pub mod design;

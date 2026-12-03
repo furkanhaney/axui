@@ -1,34 +1,44 @@
-[workspace]
-members = ["text-core"]
-exclude = ["external/cosmic-text"]
-
 [package]
 name = "axui"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/furkanhaney/axui"
-publish = false
+publish = true
 rust-version = "1.89"
+include = ["src/**", "build.rs", "README.md", "LICENSE", "NOTICE", "TRADEMARK.md", "CONTRIBUTING.md", "external/**", "assets/fonts/inter/**", "assets/fonts/jetbrains-mono/**", "assets/fonts/noto-indic/**", "assets/fonts/noto-unicode/NotoSansArabic-Regular.ttf", "assets/fonts/noto-unicode/NotoSansHebrew-Regular.ttf", "assets/fonts/noto-unicode/*.txt", "assets/fonts/noto-unicode/*.md", "assets/fonts/noto-unicode/OFL*", "assets/fonts/noto-unicode/copyright*"]
 description = "An egui design system with shared controls, typography, Unicode text, and application hosting"
 
 [features]
-default = ["cjk"]
-cjk = []
+default = []
 
-shaped-text = ["dep:rustybuzz", "dep:fontdue"]
+shaped-text = ["dep:fontdue"]
 
 accesskit = ["egui/accesskit", "eframe?/accesskit"]
 
-app = ["dep:serde_json", "dep:eframe", "dep:image", "dep:web-time", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys", "dep:winit", "dep:log", "dep:android_logger"]
+app = ["dep:serde_json", "dep:eframe", "dep:image", "dep:web-time", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys", "dep:winit", "dep:android_logger"]
 
 wgpu = ["app", "eframe?/wgpu", "dep:wgpu"]
 [dependencies]
 egui = "0.33.3"
-axui-text = { version = "0.1.0", path = "text-core" }
+unicode-segmentation = "=1.13.3"
+unicode-normalization = "=0.1.24"
+unicode-script = "0.5.5"
+unicode-bidi = "=0.3.18"
+uax14-linebreak = "=0.1.0"
+bitflags = "2.4.1"
+fontdb = { version = "0.16", default-features = false, features = ["memmap", "std"] }
+log = "0.4"
+rangemap = "1.4"
+rustc-hash = { version = "1.1", default-features = false }
+self_cell = "1.0.1"
+smol_str = "0.2.2"
+swash = { version = "0.2", default-features = false, features = ["render", "scale", "std"] }
+sys-locale = "0.3.1"
+ttf-parser = { version = "0.21", default-features = false, features = ["std"] }
 serde_json = { version = "1", optional = true }
 # Share the shaping engine version with cosmic-text.
-rustybuzz = { version = "0.14", optional = true }
+rustybuzz = { version = "0.14", default-features = false, features = ["std", "libm"] }
 fontdue = { version = "0.9.3", default-features = false, features = ["std"], optional = true }
 
 eframe = { version = "0.33.3", default-features = false, features = ["glow", "wayland", "x11"], optional = true }
@@ -44,7 +54,6 @@ unsafe_code = "deny"
 eframe = { version = "0.33.3", default-features = false, features = ["glow", "android-native-activity"], optional = true }
 wgpu = { version = "27", default-features = false, features = ["std", "wgsl", "vulkan", "gles"], optional = true }
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"], optional = true }
-log = { version = "0.4", optional = true }
 android_logger = { version = "0.15", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

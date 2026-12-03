@@ -1,19 +1,19 @@
-#[cfg(not(feature = "std"))]
+#[cfg(not(all()))]
 pub use libm::{floorf, roundf, truncf};
 
-#[cfg(feature = "std")]
+#[cfg(all())]
 #[inline]
 pub fn floorf(x: f32) -> f32 {
     x.floor()
 }
 
-#[cfg(feature = "std")]
+#[cfg(all())]
 #[inline]
 pub fn roundf(x: f32) -> f32 {
     x.round()
 }
 
-#[cfg(feature = "std")]
+#[cfg(all())]
 #[inline]
 pub fn truncf(x: f32) -> f32 {
     x.trunc()

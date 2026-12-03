@@ -122,7 +122,7 @@ mod tests {
             pixels_per_point: 1.0,
             screen: Rect::NOTHING,
         });
-        ctx.run(Default::default(), |ctx| {
+        let _ = ctx.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 crate::design::typography::Token::CardTitle.paint_declared(
                     ui.painter(),

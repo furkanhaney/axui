@@ -8,7 +8,7 @@ use core::{mem, ops::Range};
 use fontdb::Family;
 use unicode_script::Script;
 
-use crate::{BuildHasher, Font, FontMatchKey, FontSystem, HashMap, ShapeBuffer};
+use crate::text::backend::{BuildHasher, Font, FontMatchKey, FontSystem, HashMap, ShapeBuffer};
 
 #[cfg(not(any(all(unix, not(target_os = "android")), target_os = "windows")))]
 #[path = "other.rs"]
@@ -32,7 +32,7 @@ mod platform;
 ///
 /// A default implementation is provided by the [`PlatformFallback`] struct, which encapsulates the target platform's pre-configured fallback lists.
 ///
-/// ```rust
+/// ```text
 /// # use unicode_script::Script;
 /// # use cosmic_text::{Fallback, FontSystem};
 /// struct MyFallback;
@@ -165,9 +165,9 @@ impl Fallbacks {
 
 pub use platform::PlatformFallback;
 
-#[cfg(not(feature = "warn_on_missing_glyphs"))]
+#[cfg(not(any()))]
 use log::debug as missing_warn;
-#[cfg(feature = "warn_on_missing_glyphs")]
+#[cfg(any())]
 use log::warn as missing_warn;
 
 // Match on lowest font_weight_diff, then script_non_matches, then font_weight

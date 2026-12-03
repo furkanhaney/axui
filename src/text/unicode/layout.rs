@@ -1,5 +1,6 @@
 //! Renderer-independent shaping, bidi layout, hit testing and RGBA output.
 //! No installed font discovery: hosts supply the exact font bytes they ship.
+use crate::text::backend as cosmic_text;
 use cosmic_text::{
     Attrs, Buffer, Color, Cursor, Edit, Editor, Family, FontSystem, Metrics, Selection, Shaping,
     SwashCache, Wrap,
@@ -8,10 +9,14 @@ use std::{ops::Range, sync::Arc};
 
 /// Shared font database and bounded-at-frame-boundaries raster cache.
 pub struct TextSystem {
+    generation: u64,
     fonts: FontSystem,
     cache: SwashCache,
 }
 impl TextSystem {
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
     pub fn new(fonts: impl IntoIterator<Item = Vec<u8>>) -> Self {
         let mut db = cosmic_text::fontdb::Database::new();
         for font in fonts {
@@ -19,7 +24,9 @@ impl TextSystem {
         }
         db.set_sans_serif_family("Inter");
         db.set_monospace_family("JetBrains Mono");
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Self {
+            generation: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             fonts: FontSystem::new_with_locale_and_db("en-US".into(), db),
             cache: SwashCache::new(),
         }
@@ -37,7 +44,7 @@ pub struct LayoutOptions {
     pub tracking: f32,
     pub monospace: bool,
     pub wrap: bool,
-    pub presentation: crate::Presentation,
+    pub presentation: crate::text::unicode::Presentation,
 }
 
 /// Visual movement independent of the host's key names.
@@ -60,7 +67,7 @@ pub enum Motion {
 pub struct Layout {
     buffer: Arc<Buffer>,
     text: String,
-    presented: crate::presentation::Presented,
+    presented: crate::text::unicode::presentation::Presented,
     starts: Vec<usize>,
     options: LayoutOptions,
     preferred_x: Option<i32>,
@@ -73,7 +80,8 @@ impl Layout {
         assert!(options.height.is_finite() && options.height > 0.0 && options.height <= 2048.0);
         assert!(options.font_size.is_finite() && options.font_size > 0.0);
         assert!(options.line_height.is_finite() && options.line_height > 0.0);
-        let presented = crate::presentation::Presented::new(text, options.presentation);
+        let presented =
+            crate::text::unicode::presentation::Presented::new(text, options.presentation);
         let source = text;
         let text = presented.text.as_str();
         let mut buffer = Buffer::new(
@@ -83,7 +91,9 @@ impl Layout {
         buffer.set_size(&mut system.fonts, Some(options.width), Some(options.height));
         buffer.set_wrap(
             &mut system.fonts,
-            if options.wrap && options.presentation == crate::Presentation::Paragraphs {
+            if options.wrap
+                && options.presentation == crate::text::unicode::Presentation::Paragraphs
+            {
                 Wrap::WordOrGlyph
             } else {
                 Wrap::None
@@ -104,8 +114,8 @@ impl Layout {
         buffer.lines.clear();
         let mut starts = Vec::new();
         let mut start = 0;
-        for (end, kind) in crate::linebreaks(text) {
-            if kind != crate::BreakOpportunity::Mandatory {
+        for (end, kind) in crate::text::unicode::linebreaks(text) {
+            if kind != crate::text::unicode::BreakOpportunity::Mandatory {
                 continue;
             }
             let paragraph = &text[start..end];
@@ -183,7 +193,7 @@ impl Layout {
             };
         }
         let boundaries: Vec<usize> = std::iter::once(0)
-            .chain(crate::graphemes(text).map(|range| range.end))
+            .chain(crate::text::unicode::graphemes(text).map(|range| range.end))
             .collect();
         let mut low = 0;
         let mut high = boundaries.len();
@@ -326,13 +336,13 @@ impl Layout {
             let end = run.glyphs.iter().map(|g| g.end).max().unwrap_or(0);
             if words && word_line != Some(run.line_i) {
                 word_stops.clear();
-                for range in crate::word_segments(run.text) {
+                for range in crate::text::unicode::word_segments(run.text) {
                     word_stops.insert(range.start);
                     word_stops.insert(range.end);
                 }
                 word_line = Some(run.line_i);
             }
-            for range in crate::graphemes(&run.text[start..end]) {
+            for range in crate::text::unicode::graphemes(&run.text[start..end]) {
                 let offset = start + range.start;
                 if !words || word_stops.contains(&offset) {
                     offsets.insert(self.presented.source_byte(base + offset));

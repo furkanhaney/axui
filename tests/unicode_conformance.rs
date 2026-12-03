@@ -1,4 +1,4 @@
-use axui_text::{BidiInfo, Level, Normalization::*, graphemes, normalize, word_segments};
+use axui::text::unicode::{graphemes, normalize, word_segments, BidiInfo, Level, Normalization::*};
 
 fn rows(data: &str) -> impl Iterator<Item = (usize, &str)> {
     data.lines().enumerate().filter_map(|(n, line)| {
@@ -15,8 +15,11 @@ fn decode(codes: &str) -> String {
 
 #[test]
 fn table_versions_match_the_profile() {
-    assert_eq!(unicode_normalization::UNICODE_VERSION, axui_text::VERSION);
-    let (major, minor, patch) = axui_text::SEGMENTATION_VERSION;
+    assert_eq!(
+        unicode_normalization::UNICODE_VERSION,
+        axui::text::unicode::VERSION
+    );
+    let (major, minor, patch) = axui::text::unicode::SEGMENTATION_VERSION;
     assert_eq!(
         unicode_segmentation::UNICODE_VERSION,
         (major.into(), minor.into(), patch.into())
@@ -27,7 +30,7 @@ fn table_versions_match_the_profile() {
 #[test]
 fn normalization_official_all_forms() {
     let mut count = 0;
-    for (line, row) in rows(include_str!("data/16.0.0/NormalizationTest.txt")) {
+    for (line, row) in rows(include_str!("unicode/data/16.0.0/NormalizationTest.txt")) {
         if row.starts_with('@') {
             continue;
         }
@@ -78,14 +81,17 @@ fn segmentation(data: &str, words: bool) -> usize {
 #[test]
 fn grapheme_break_official() {
     assert_eq!(
-        segmentation(include_str!("data/17.0.0/GraphemeBreakTest.txt"), false),
+        segmentation(
+            include_str!("unicode/data/17.0.0/GraphemeBreakTest.txt"),
+            false
+        ),
         766
     );
 }
 #[test]
 fn word_break_official() {
     assert_eq!(
-        segmentation(include_str!("data/17.0.0/WordBreakTest.txt"), true),
+        segmentation(include_str!("unicode/data/17.0.0/WordBreakTest.txt"), true),
         1944
     );
 }
@@ -142,7 +148,7 @@ fn check_bidi(
 #[test]
 fn bidi_character_official() {
     let mut count = 0;
-    for (line, row) in rows(include_str!("data/16.0.0/BidiCharacterTest.txt")) {
+    for (line, row) in rows(include_str!("unicode/data/16.0.0/BidiCharacterTest.txt")) {
         let c: Vec<_> = row.split(';').collect();
         let direction = match c[1] {
             "0" => Some(Level::ltr()),
@@ -167,7 +173,7 @@ fn bidi_class_official() {
     let mut levels = "";
     let mut order = "";
     let mut count = 0;
-    for (line, row) in rows(include_str!("data/16.0.0/BidiTest.txt")) {
+    for (line, row) in rows(include_str!("unicode/data/16.0.0/BidiTest.txt")) {
         if let Some(s) = row.strip_prefix("@Levels:") {
             levels = s;
             continue;
@@ -222,7 +228,7 @@ fn bidi_class_official() {
 fn normalization_unlisted_scalars_are_identity() {
     let mut listed = std::collections::HashSet::new();
     let mut part_one = false;
-    for (_, row) in rows(include_str!("data/16.0.0/NormalizationTest.txt")) {
+    for (_, row) in rows(include_str!("unicode/data/16.0.0/NormalizationTest.txt")) {
         if row.starts_with('@') {
             part_one = row.starts_with("@Part1");
             continue;
@@ -244,9 +250,9 @@ fn normalization_unlisted_scalars_are_identity() {
 
 #[test]
 fn line_break_official() {
-    assert_eq!(axui_text::LINE_BREAK_VERSION, (17, 0, 0));
+    assert_eq!(axui::text::unicode::LINE_BREAK_VERSION, (17, 0, 0));
     let mut count = 0;
-    for (line, row) in rows(include_str!("data/17.0.0/LineBreakTest.txt")) {
+    for (line, row) in rows(include_str!("unicode/data/17.0.0/LineBreakTest.txt")) {
         let mut text = String::new();
         let mut expected = Vec::new();
         for token in row.split_whitespace() {
@@ -256,7 +262,9 @@ fn line_break_official() {
                 _ => text.push_str(&decode(token)),
             }
         }
-        let actual: Vec<_> = axui_text::linebreaks(&text).map(|(byte, _)| byte).collect();
+        let actual: Vec<_> = axui::text::unicode::linebreaks(&text)
+            .map(|(byte, _)| byte)
+            .collect();
         assert_eq!(actual, expected, "line break line {line}: {text:?}");
         count += 1;
     }
@@ -265,9 +273,9 @@ fn line_break_official() {
 
 #[test]
 fn mandatory_breaks_distinguish_newlines_from_soft_wraps() {
-    use axui_text::{
-        BreakOpportunity::{Allowed, Mandatory},
+    use axui::text::unicode::{
         linebreaks,
+        BreakOpportunity::{Allowed, Mandatory},
     };
     for separator in [
         "\n", "\r", "\r\n", "\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}",

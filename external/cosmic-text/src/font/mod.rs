@@ -3,13 +3,13 @@
 // re-export ttf_parser
 pub use ttf_parser;
 // re-export peniko::Font;
-#[cfg(feature = "peniko")]
+#[cfg(any())]
 pub use peniko::Font as PenikoFont;
 
 use core::fmt;
 
 use alloc::sync::Arc;
-#[cfg(not(feature = "std"))]
+#[cfg(not(all()))]
 use alloc::vec::Vec;
 
 use rustybuzz::Face as RustybuzzFace;
@@ -38,12 +38,12 @@ struct FontMonospaceFallback {
 
 /// A font
 pub struct Font {
-    #[cfg(feature = "swash")]
+    #[cfg(all())]
     swash: (u32, swash::CacheKey),
     rustybuzz: OwnedFace,
-    #[cfg(not(feature = "peniko"))]
+    #[cfg(not(any()))]
     data: Arc<dyn AsRef<[u8]> + Send + Sync>,
-    #[cfg(feature = "peniko")]
+    #[cfg(any())]
     data: peniko::Font,
     id: fontdb::ID,
     monospace_fallback: Option<FontMonospaceFallback>,
@@ -79,11 +79,11 @@ impl Font {
     }
 
     pub fn data(&self) -> &[u8] {
-        #[cfg(not(feature = "peniko"))]
+        #[cfg(not(any()))]
         {
             (*self.data).as_ref()
         }
-        #[cfg(feature = "peniko")]
+        #[cfg(any())]
         {
             self.data.data.data()
         }
@@ -93,12 +93,12 @@ impl Font {
         self.rustybuzz.borrow_dependent()
     }
 
-    #[cfg(feature = "peniko")]
+    #[cfg(any())]
     pub fn as_peniko(&self) -> PenikoFont {
         self.data.clone()
     }
 
-    #[cfg(feature = "swash")]
+    #[cfg(all())]
     pub fn as_swash(&self) -> swash::FontRef<'_> {
         let swash = &self.swash;
         swash::FontRef {
@@ -113,7 +113,7 @@ impl Font {
     pub fn new(db: &fontdb::Database, id: fontdb::ID) -> Option<Self> {
         let info = db.face(id)?;
 
-        let monospace_fallback = if cfg!(feature = "monospace_fallback") {
+        let monospace_fallback = if cfg!(any()) {
             db.with_face_data(id, |font_data, face_index| {
                 let face = ttf_parser::Face::parse(font_data, face_index).ok()?;
                 let monospace_em_width = info
@@ -168,19 +168,19 @@ impl Font {
 
         let data = match &info.source {
             fontdb::Source::Binary(data) => Arc::clone(data),
-            #[cfg(feature = "std")]
+            #[cfg(all())]
             fontdb::Source::File(path) => {
                 log::warn!("Unsupported fontdb Source::File('{}')", path.display());
                 return None;
             }
-            #[cfg(feature = "std")]
+            #[cfg(all())]
             fontdb::Source::SharedFile(_path, data) => Arc::clone(data),
         };
 
         Some(Self {
             id: info.id,
             monospace_fallback,
-            #[cfg(feature = "swash")]
+            #[cfg(all())]
             swash: {
                 let swash = swash::FontRef::from_index((*data).as_ref(), info.index as usize)?;
                 (swash.offset, swash.key)
@@ -189,19 +189,19 @@ impl Font {
                 RustybuzzFace::from_slice((**data).as_ref(), info.index).ok_or(())
             })
             .ok()?,
-            #[cfg(not(feature = "peniko"))]
+            #[cfg(not(any()))]
             data,
-            #[cfg(feature = "peniko")]
+            #[cfg(any())]
             data: peniko::Font::new(peniko::Blob::new(data), info.index),
         })
     }
 }
 
-#[cfg(test)]
+#[cfg(any())]
 mod test {
     #[test]
     fn test_fonts_load_time() {
-        use crate::FontSystem;
+        use crate::text::backend::FontSystem;
         use sys_locale::get_locale;
 
         #[cfg(not(target_arch = "wasm32"))]

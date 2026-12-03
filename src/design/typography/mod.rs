@@ -27,10 +27,8 @@ const INTER_MEDIUM_DATA: &str = "atlas-inter-500-data";
 const INTER_SEMIBOLD_DATA: &str = "atlas-inter-600-data";
 const INTER_BOLD_DATA: &str = "atlas-inter-700-data";
 const JETBRAINS_MONO_REGULAR_DATA: &str = "atlas-jetbrains-mono-400-data";
-#[cfg(feature = "cjk")]
-const NOTO_SANS_CJK_SC_REGULAR_DATA: &str = "atlas-noto-sans-cjk-sc-400-data";
 
-// Staged into OUT_DIR by `build.rs` from `ATLAS_FONT_DIR` (default: the repository's
+// Staged into OUT_DIR by `build.rs` from `AXUI_FONT_DIR` (default: the repository's
 // `assets/fonts`). The indirection is what makes this crate relocatable — see build.rs.
 const INTER_REGULAR_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/inter-regular"));
 const INTER_MEDIUM_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/inter-medium"));
@@ -38,13 +36,6 @@ const INTER_SEMIBOLD_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/in
 const INTER_BOLD_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/inter-bold"));
 const JETBRAINS_MONO_REGULAR_BYTES: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/jetbrains-mono-regular"));
-// 16.4 MB of the crate's 18 MB font payload, and the final text fallback for every
-// family. Desktop wants it. A wasm build ships it over the wire before the first frame
-// paints, so `cjk` is a default feature a web target turns OFF.
-#[cfg(feature = "cjk")]
-const NOTO_SANS_CJK_SC_REGULAR_BYTES: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/noto-sans-cjk-sc-regular"));
-
 /// Honest state of Atlas's bundled font supply.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FontSupplyState {
@@ -254,10 +245,7 @@ mod strip_tests {
 
 const FONT_INSTALL_MARKER: &str = "atlas-studio-fonts-installed";
 
-/// Build the exact runtime font map. Inter owns every proportional weight,
-/// `JetBrains Mono` owns technical text, and the pinned Simplified-Chinese Noto face is
-/// the final text fallback for both. Egui's default text faces are deliberately absent
-/// from these family lists; only its emoji fonts remain after Atlas's bundled faces.
+/// Build the bundled interface font map, retaining egui's small emoji fallbacks.
 pub fn font_definitions() -> FontDefinitions {
     let mut definitions = FontDefinitions::default();
     for (name, bytes) in [
@@ -266,21 +254,7 @@ pub fn font_definitions() -> FontDefinitions {
         (INTER_SEMIBOLD_DATA, INTER_SEMIBOLD_BYTES),
         (INTER_BOLD_DATA, INTER_BOLD_BYTES),
         (JETBRAINS_MONO_REGULAR_DATA, JETBRAINS_MONO_REGULAR_BYTES),
-    ]
-    .into_iter()
-    .chain({
-        #[cfg(feature = "cjk")]
-        {
-            Some((
-                NOTO_SANS_CJK_SC_REGULAR_DATA,
-                NOTO_SANS_CJK_SC_REGULAR_BYTES,
-            ))
-        }
-        #[cfg(not(feature = "cjk"))]
-        {
-            None
-        }
-    }) {
+    ] {
         definitions
             .font_data
             .insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
@@ -291,13 +265,8 @@ pub fn font_definitions() -> FontDefinitions {
         .filter(|name| definitions.font_data.contains_key(*name))
         .map(str::to_owned)
         .collect();
-    // Every family ended with the CJK face and then the emoji faces. Both are universal
-    // final fallbacks, so both are appended here rather than repeated at four call sites —
-    // which is also what lets `cjk` be a feature without touching the family lists.
     let family = |atlas_faces: &[&str]| {
         let mut names: Vec<String> = atlas_faces.iter().map(|name| (*name).to_owned()).collect();
-        #[cfg(feature = "cjk")]
-        names.push(NOTO_SANS_CJK_SC_REGULAR_DATA.to_owned());
         names.extend(emoji_fallbacks.iter().cloned());
         names
     };
@@ -329,7 +298,25 @@ pub fn font_definitions() -> FontDefinitions {
 
 /// Install the bundled font map before the first Atlas frame is laid out.
 pub fn install_fonts(ctx: &egui::Context) {
-    ctx.set_fonts(font_definitions());
+    install_fonts_with_fallbacks(ctx, std::iter::empty());
+}
+
+/// Install bundled fonts plus application-supplied CJK or emoji font bytes.
+/// Call before the first frame. Reinstalling also invalidates Unicode layouts.
+pub fn install_fonts_with_fallbacks(ctx: &egui::Context, fonts: impl IntoIterator<Item = Vec<u8>>) {
+    let fonts: Vec<Vec<u8>> = fonts.into_iter().collect();
+    let mut definitions = font_definitions();
+    for (index, bytes) in fonts.iter().enumerate() {
+        let name = format!("axui-fallback-{index}");
+        definitions
+            .font_data
+            .insert(name.clone(), Arc::new(FontData::from_owned(bytes.clone())));
+        for family in definitions.families.values_mut() {
+            family.insert(1.min(family.len()), name.clone());
+        }
+    }
+    ctx.set_fonts(definitions);
+    crate::text::controls::set_fallback_fonts(ctx, fonts);
     ctx.data_mut(|data| data.insert_temp(egui::Id::new(FONT_INSTALL_MARKER), ()));
 }
 

@@ -1,4 +1,4 @@
-use axui_text::{Document, graphemes};
+use axui::text::unicode::{graphemes, Document};
 
 #[test]
 fn delete_and_navigation_treat_user_characters_as_units() {
@@ -56,7 +56,7 @@ fn hostile_hit_offsets_cannot_split_utf8_or_clusters() {
     for byte in 0..text.len() + 5 {
         let mut doc = Document::new(text);
         doc.set_caret(byte, false);
-        assert!(axui_text::is_boundary(doc.text(), doc.caret()));
+        assert!(axui::text::unicode::is_boundary(doc.text(), doc.caret()));
         doc.insert("!");
         assert!(doc.text().contains("👩🏽‍💻"));
         assert!(doc.text().contains("e\u{301}"));

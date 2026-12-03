@@ -620,7 +620,7 @@ mod tests {
         // raw 3-point linear fit chases every wiggle, while Kalman's filtered level/velocity
         // state rides through it — so Kalman's backtest error comes in lower.
         let noises = [5.0, -2.0, 1.0, -4.0, 3.0];
-        let points: Vec<(f64, f64)> = (0..40)
+        let points: Vec<(f64, f64)> = (0i32..40)
             .map(|i| {
                 (
                     f64::from(i),
@@ -637,7 +637,7 @@ mod tests {
     #[test]
     fn kalman_expert_drives_a_delayed_forecast_past_the_known_window() {
         let noises = [5.0, -2.0, 1.0, -4.0, 3.0];
-        let rows: Vec<(f64, f64)> = (0..40)
+        let rows: Vec<(f64, f64)> = (0i32..40)
             .map(|i| {
                 (
                     f64::from(i),

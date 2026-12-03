@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-#[cfg(not(feature = "std"))]
+#[cfg(not(all()))]
 use alloc::{
     string::{String, ToString},
     vec::Vec,
@@ -8,9 +8,9 @@ use alloc::{
 use core::{cmp, iter::once};
 use unicode_segmentation::UnicodeSegmentation;
 
-#[cfg(feature = "swash")]
-use crate::Color;
-use crate::{
+#[cfg(all())]
+use crate::text::backend::Color;
+use crate::text::backend::{
     Action, Attrs, AttrsList, BorrowedWithFontSystem, BufferLine, BufferRef, Change, ChangeItem,
     Cursor, Edit, FontSystem, LayoutRun, Selection, Shaping,
 };
@@ -108,12 +108,12 @@ impl<'buffer> Editor<'buffer> {
     }
 
     /// Draw the editor
-    #[cfg(feature = "swash")]
+    #[cfg(all())]
     #[allow(clippy::too_many_arguments)]
     pub fn draw<F>(
         &self,
         font_system: &mut FontSystem,
-        cache: &mut crate::SwashCache,
+        cache: &mut crate::text::backend::SwashCache,
         text_color: Color,
         cursor_color: Color,
         selection_color: Color,
@@ -897,10 +897,10 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
 }
 
 impl BorrowedWithFontSystem<'_, Editor<'_>> {
-    #[cfg(feature = "swash")]
+    #[cfg(all())]
     pub fn draw<F>(
         &mut self,
-        cache: &mut crate::SwashCache,
+        cache: &mut crate::text::backend::SwashCache,
         text_color: Color,
         cursor_color: Color,
         selection_color: Color,

@@ -11,7 +11,7 @@
 //! [`Buffer`], provide it with some text, and then inspect the layout it produces. At this
 //! point, you can use the `SwashCache` to rasterize glyphs into either images or pixels.
 //!
-//! ```
+//! ```text
 //! use cosmic_text::{Attrs, Color, FontSystem, SwashCache, Buffer, Metrics, Shaping};
 //!
 //! // A FontSystem provides access to detected system fonts, create one per application
@@ -90,10 +90,10 @@
 #![warn(clippy::semicolon_if_nothing_returned)]
 // Ensure numbers are readable
 #![warn(clippy::unreadable_literal)]
-#![cfg_attr(not(feature = "std"), no_std)]
+#![cfg_attr(not(all()), no_std)]
 extern crate alloc;
 
-#[cfg(not(any(feature = "std", feature = "no_std")))]
+#[cfg(not(any(all(), any())))]
 compile_error!("Either the `std` or `no_std` feature must be enabled");
 
 pub use self::attrs::*;
@@ -135,16 +135,16 @@ mod shape;
 pub use self::shape_run_cache::*;
 mod shape_run_cache;
 
-#[cfg(feature = "swash")]
+#[cfg(all())]
 pub use self::swash::*;
-#[cfg(feature = "swash")]
+#[cfg(all())]
 mod swash;
 
 mod math;
 
 type BuildHasher = core::hash::BuildHasherDefault<rustc_hash::FxHasher>;
 
-#[cfg(feature = "std")]
+#[cfg(all())]
 type HashMap<K, V> = std::collections::HashMap<K, V, BuildHasher>;
-#[cfg(not(feature = "std"))]
+#[cfg(not(all()))]
 type HashMap<K, V> = hashbrown::HashMap<K, V, BuildHasher>;

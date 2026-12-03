@@ -2,10 +2,10 @@
 
 use core::fmt::Display;
 
-#[cfg(not(feature = "std"))]
+#[cfg(not(all()))]
 use alloc::vec::Vec;
 
-use crate::{math, CacheKey, CacheKeyFlags, Color};
+use crate::text::backend::{math, CacheKey, CacheKeyFlags, Color};
 
 /// A laid out glyph
 #[derive(Clone, Debug)]

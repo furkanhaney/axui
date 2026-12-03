@@ -24,7 +24,7 @@ Compilation alone does not verify window behavior or accessibility.
 Keep reusable UI behavior in the library and application-specific policy in
 its consumer. Preserve original Unicode strings, grapheme-safe editing, and
 consistency between measurement, hit testing, and painting. Changes to text
-behavior need the text-core conformance and layout tests.
+behavior need the `tests/unicode_*` conformance and layout tests.
 
 ## Source organization
 

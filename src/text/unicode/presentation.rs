@@ -50,7 +50,7 @@ impl Presented {
         }
         match mode {
             Presentation::Password => {
-                for range in crate::graphemes(source) {
+                for range in crate::text::unicode::graphemes(source) {
                     result.boundaries.push((range.start, result.text.len()));
                     result.text.push('•');
                 }
