@@ -327,6 +327,18 @@ mod tests {
         assert!(ctx.fonts_mut(|fonts| fonts.has_glyphs(&Token::Body.font_id(), "中文设置")));
     }
 
+    /// Hebrew renders through every token without an app installing its own font.
+    #[test]
+    fn hebrew_is_a_bundled_fallback_for_every_token() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        for token in [Token::Body, Token::ScreenTitle, Token::Caption] {
+            assert!(ctx.fonts_mut(|fonts| fonts.has_glyphs(&token.font_id(), "שלום עולם")));
+        }
+        assert!(ctx.fonts_mut(|fonts| fonts.has_glyphs(&egui::FontId::monospace(14.0), "לשון")));
+    }
+
     /// Lay out one probe string through a kit token, returning the width the galley took.
     /// This is the smallest thing that exercises a NAMED family, which is the whole point:
     /// `Token::Body` resolves to `FontFamily::Name("atlas-primary-400")`, and egui binds

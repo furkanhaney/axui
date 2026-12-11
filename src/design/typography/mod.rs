@@ -246,6 +246,11 @@ mod strip_tests {
 const FONT_INSTALL_MARKER: &str = "atlas-studio-fonts-installed";
 
 /// Build the bundled interface font map, retaining egui's small emoji fallbacks.
+/// Hebrew is unshaped by egui but needs no shaping beyond bidi, which callers
+/// own; bundling it as a fallback lets every app render Hebrew text.
+const NOTO_HEBREW_DATA: &str = "noto-sans-hebrew";
+const NOTO_HEBREW_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/noto-hebrew"));
+
 pub fn font_definitions() -> FontDefinitions {
     let mut definitions = FontDefinitions::default();
     for (name, bytes) in [
@@ -254,6 +259,7 @@ pub fn font_definitions() -> FontDefinitions {
         (INTER_SEMIBOLD_DATA, INTER_SEMIBOLD_BYTES),
         (INTER_BOLD_DATA, INTER_BOLD_BYTES),
         (JETBRAINS_MONO_REGULAR_DATA, JETBRAINS_MONO_REGULAR_BYTES),
+        (NOTO_HEBREW_DATA, NOTO_HEBREW_BYTES),
     ] {
         definitions
             .font_data
@@ -267,6 +273,7 @@ pub fn font_definitions() -> FontDefinitions {
         .collect();
     let family = |atlas_faces: &[&str]| {
         let mut names: Vec<String> = atlas_faces.iter().map(|name| (*name).to_owned()).collect();
+        names.push(NOTO_HEBREW_DATA.to_owned());
         names.extend(emoji_fallbacks.iter().cloned());
         names
     };
