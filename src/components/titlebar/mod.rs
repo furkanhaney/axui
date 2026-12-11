@@ -33,9 +33,9 @@ pub use layout::LayoutState;
 
 /// The bar's height. Apps that size a window or a harness shot against the chrome read
 /// this rather than restating it.
-pub const HEIGHT: f32 = 46.0;
+pub const HEIGHT: f32 = 32.0;
 /// Width of one window control (minimize, maximize-restore, close); three sit flush right.
-pub const WINDOW_CONTROL_W: f32 = 44.0;
+pub const WINDOW_CONTROL_W: f32 = 36.0;
 /// Width of the three window controls together — the right edge of everything else.
 #[cfg(not(target_arch = "wasm32"))]
 pub const WINDOW_CONTROLS_W: f32 = WINDOW_CONTROL_W * 3.0;
@@ -45,7 +45,7 @@ pub const WINDOW_CONTROLS_W: f32 = WINDOW_CONTROL_W * 3.0;
 pub const WINDOW_CONTROLS_W: f32 = WINDOW_CONTROL_W;
 
 /// The app mark: a square of this side, centred `MARK_CENTER_X` in from the left edge.
-const MARK_SIZE: f32 = 24.0;
+const MARK_SIZE: f32 = 18.0;
 const MARK_CENTER_X: f32 = 24.0;
 /// Mark → title.
 const TITLE_GAP: f32 = 9.0;
@@ -63,7 +63,7 @@ const DIRTY_GAP: f32 = 5.0;
 const DIRTY_DOT: &str = "●";
 const SEARCH_MAX_W: f32 = 460.0;
 const SEARCH_MIN_W: f32 = 120.0;
-const SEARCH_INSET_Y: f32 = 8.0;
+const SEARCH_INSET_Y: f32 = 4.0;
 
 /// What sits in the mark square at the left of the bar.
 #[derive(Default)]
@@ -161,6 +161,8 @@ pub struct Titlebar<'a> {
     /// The app's pages as segmented tabs, after the menus. The runner fills this
     /// from `KitApp::tabs`.
     pub tabs: &'a [crate::components::menu::Tab<'a>],
+    /// A unified window strip: catalogue mark, work tabs and native controls.
+    pub work_tabs: Option<&'a [crate::components::tabs::HorizontalTab<'a>]>,
     /// The app's find field, after menus/tabs and before the drag space.
     pub search: Option<Search<'a>>,
     pub search_federator: Option<&'a crate::components::search::Federator>,
@@ -193,6 +195,7 @@ impl Default for Titlebar<'_> {
             app_switcher: None,
             menus: &[],
             tabs: &[],
+            work_tabs: None,
             search: None,
             search_federator: None,
             search_context: crate::components::search::Context::default(),
@@ -231,6 +234,7 @@ pub struct TitlebarResponse {
     pub close_window: Option<u64>,
     /// The id of the page tab clicked this frame, if any.
     pub tab: Option<String>,
+    pub work_tab: Option<crate::components::tabs::HorizontalTabAction>,
     /// Present when the query changed or Enter submitted it.
     pub search: Option<SearchResponse>,
     pub scope_event: Option<crate::components::shell::ShellEvent>,
@@ -256,6 +260,7 @@ impl Default for TitlebarResponse {
             activate_window: None,
             close_window: None,
             tab: None,
+            work_tab: None,
             search: None,
             scope_event: None,
             drag_started: false,
@@ -278,6 +283,7 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
         menus,
         app_switcher,
         tabs,
+        work_tabs,
         search,
         search_federator,
         search_context,
@@ -287,9 +293,14 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
         window_controls,
         layout,
     } = spec;
+    let unified = work_tabs.is_some();
     let trailing_w = trailing.as_ref().map_or(0.0, |slot| slot.width);
     egui::TopBottomPanel::top("kit-titlebar")
-        .exact_height(HEIGHT)
+        .exact_height(if unified {
+            crate::components::tabs::HORIZONTAL_TAB_RAIL_HEIGHT
+        } else {
+            HEIGHT
+        })
         .frame(
             egui::Frame::NONE
                 .fill(palette.panel)
@@ -356,7 +367,7 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
 
             let mark_rect = Rect::from_center_size(
                 Pos2::new(rect.left() + MARK_CENTER_X, rect.center().y),
-                Vec2::splat(MARK_SIZE),
+                Vec2::splat(if unified { 24.0 } else { MARK_SIZE }),
             );
             if app_switcher.is_none() {
                 if let Some(label) = mark_action {
@@ -589,8 +600,8 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
                 Mark::Custom(paint) => paint(ui.painter(), mark_rect, palette),
             }
             let mut last = mark_rect;
-            if show_title {
-                last = Token::CardTitle.paint(
+            if show_title && !unified {
+                last = Token::Control.paint(
                     ui.painter(),
                     Pos2::new(mark_rect.right() + TITLE_GAP, rect.center().y),
                     Align2::LEFT_CENTER,
@@ -609,7 +620,7 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
             }
 
             let mut band_left = last.right() + BAND_GAP;
-            if !menus.is_empty() {
+            if !unified && !menus.is_empty() {
                 let band = Rect::from_min_max(
                     Pos2::new(last.right() + MENU_GAP, rect.top()),
                     Pos2::new(drag_rect.right(), rect.bottom()),
@@ -623,6 +634,27 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
                 band_left = band.left()
                     + crate::components::menu::width_in(ui, band.width(), menus)
                     + BAND_GAP;
+            }
+            if let Some(work_tabs) = work_tabs {
+                // Leave a guaranteed window-drag target even when tabs overflow.
+                let right = (drag_rect.right() - 72.0).max(band_left);
+                let band = Rect::from_min_max(
+                    Pos2::new(band_left, rect.top()),
+                    Pos2::new(right, rect.bottom()),
+                );
+                if band.width() > 0.0 {
+                    let mut row = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(band)
+                            .layout(egui::Layout::left_to_right(egui::Align::Min)),
+                    );
+                    row.set_clip_rect(band.intersect(ui.clip_rect()));
+                    out.work_tab = crate::components::tabs::window_tabs(
+                        &mut row,
+                        "window-work-tabs",
+                        work_tabs,
+                    );
+                }
             }
             if !tabs.is_empty() {
                 let band = Rect::from_min_max(
@@ -957,7 +989,7 @@ fn window_control(
         );
     }
     crate::components::focus_ring(ui.painter(), &response, 0.0);
-    Token::CardTitle.paint(
+    Token::Control.paint(
         ui.painter(),
         rect.center(),
         Align2::CENTER_CENTER,

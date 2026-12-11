@@ -297,24 +297,75 @@ pub fn font_definitions() -> FontDefinitions {
 }
 
 /// Install the bundled font map before the first Atlas frame is laid out.
+///
+/// With the `cjk` feature, a Simplified Chinese face is taken from the system
+/// fonts (see [`system_cjk_font`]); none is bundled, which keeps the crate
+/// within crates.io's size limit. Without one, Chinese renders as missing glyphs.
 pub fn install_fonts(ctx: &egui::Context) {
+    #[cfg(feature = "cjk")]
+    install_indexed_fallbacks(ctx, system_cjk_font().into_iter().cloned().collect());
+    #[cfg(not(feature = "cjk"))]
     install_fonts_with_fallbacks(ctx, std::iter::empty());
+}
+
+/// Families tried in order for the `cjk` fallback: Linux (Noto, Source Han,
+/// WenQuanYi, Droid), macOS (PingFang) and Windows (Microsoft YaHei).
+#[cfg(feature = "cjk")]
+const CJK_FAMILIES: &[&str] = &[
+    "Noto Sans CJK SC",
+    "Source Han Sans SC",
+    "Noto Sans SC",
+    "PingFang SC",
+    "Microsoft YaHei",
+    "WenQuanYi Micro Hei",
+    "Droid Sans Fallback",
+];
+
+/// The first installed Simplified Chinese sans face as `(bytes, face index)`.
+/// The system is scanned once per process; collections (`.ttc`) keep their index.
+#[cfg(feature = "cjk")]
+pub fn system_cjk_font() -> Option<&'static (Vec<u8>, u32)> {
+    static FONT: std::sync::OnceLock<Option<(Vec<u8>, u32)>> = std::sync::OnceLock::new();
+    FONT.get_or_init(|| {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        CJK_FAMILIES.iter().find_map(|family| {
+            let id = db.query(&fontdb::Query {
+                families: &[fontdb::Family::Name(family)],
+                ..fontdb::Query::default()
+            })?;
+            let (source, index) = db.face_source(id)?;
+            let bytes = match source {
+                fontdb::Source::Binary(data) => (*data).as_ref().to_vec(),
+                fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) => {
+                    std::fs::read(path).ok()?
+                }
+            };
+            Some((bytes, index))
+        })
+    })
+    .as_ref()
 }
 
 /// Install bundled fonts plus application-supplied CJK or emoji font bytes.
 /// Call before the first frame. Reinstalling also invalidates Unicode layouts.
 pub fn install_fonts_with_fallbacks(ctx: &egui::Context, fonts: impl IntoIterator<Item = Vec<u8>>) {
-    let fonts: Vec<Vec<u8>> = fonts.into_iter().collect();
+    install_indexed_fallbacks(ctx, fonts.into_iter().map(|bytes| (bytes, 0)).collect());
+}
+
+/// [`install_fonts_with_fallbacks`] with a face index for each font collection.
+fn install_indexed_fallbacks(ctx: &egui::Context, fonts: Vec<(Vec<u8>, u32)>) {
     let mut definitions = font_definitions();
-    for (index, bytes) in fonts.iter().enumerate() {
+    for (index, (bytes, face)) in fonts.iter().enumerate() {
         let name = format!("axui-fallback-{index}");
-        definitions
-            .font_data
-            .insert(name.clone(), Arc::new(FontData::from_owned(bytes.clone())));
+        let mut data = FontData::from_owned(bytes.clone());
+        data.index = *face;
+        definitions.font_data.insert(name.clone(), Arc::new(data));
         for family in definitions.families.values_mut() {
             family.insert(1.min(family.len()), name.clone());
         }
     }
+    let fonts: Vec<Vec<u8>> = fonts.into_iter().map(|(bytes, _)| bytes).collect();
     ctx.set_fonts(definitions);
     crate::text::controls::set_fallback_fonts(ctx, fonts);
     ctx.data_mut(|data| data.insert_temp(egui::Id::new(FONT_INSTALL_MARKER), ()));

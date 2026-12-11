@@ -81,8 +81,10 @@ fn every_vector_icon_and_orb_state_produces_paint_shapes() {
         Icon::Search,
         Icon::Language,
         Icon::Dice,
+        Icon::Gem,
         Icon::Plus,
         Icon::Keyboard,
+        Icon::Calculator,
         Icon::Undescribed,
     ];
     let ctx = egui::Context::default();
@@ -464,6 +466,7 @@ const ALL_ICONS: &[(Icon, &str)] = &[
     (Icon::Dice, "Dice"),
     (Icon::Plus, "Plus"),
     (Icon::Keyboard, "Keyboard"),
+    (Icon::Calculator, "Calculator"),
     (Icon::Undescribed, "Undescribed"),
     (Icon::Ellipse, "Ellipse"),
     (Icon::Pen, "Pen"),
@@ -696,6 +699,7 @@ const ALL_ICONS_FOR_IDENTITY: &[(Icon, &str)] = &[
     (Icon::Dice, "Dice"),
     (Icon::Plus, "Plus"),
     (Icon::Keyboard, "Keyboard"),
+    (Icon::Calculator, "Calculator"),
     (Icon::Undescribed, "Undescribed"),
 ];
 

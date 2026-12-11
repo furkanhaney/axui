@@ -986,6 +986,35 @@ pub fn run(
 /// bar, its wordmark and its File/View/Help belong to the runner,
 /// and an app that says nothing still wears all four.
 pub trait KitApp: eframe::App {
+    /// Host chrome above the shared title bar (for example application tabs).
+    fn before_titlebar(&mut self, _ctx: &egui::Context) {}
+
+    /// Work tabs integrated into the window strip. Some (including an empty
+    /// list) replaces the app-name/menu row with tabs, catalogue and controls.
+    fn work_tabs(&self) -> Option<Vec<crate::components::tabs::HorizontalTab<'_>>> {
+        None
+    }
+
+    fn on_work_tab(
+        &mut self,
+        _ctx: &egui::Context,
+        _action: crate::components::tabs::HorizontalTabAction,
+    ) {
+    }
+
+    /// An explicit app language; None follows the fleet language.
+    fn language(&self) -> Option<crate::text::strings::Lang> {
+        None
+    }
+
+    /// A host-owned application catalogue behind the mark. `None` uses the
+    /// desktop window switcher; `Some` routes selections to `on_application`.
+    fn applications(&self) -> Option<Vec<crate::components::titlebar::OpenApp<'_>>> {
+        None
+    }
+
+    fn on_application(&mut self, _id: u64) {}
+
     /// The host has brought this retained page to the foreground. Restore any
     /// app-owned theme or presentation state here; construction runs only once.
     fn on_activate(&mut self, _ctx: &egui::Context) {}
@@ -1333,9 +1362,27 @@ impl Shelled {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         let _ = self.fleet.poll_throttled(crate::app::prefs::POLL_INTERVAL);
-        self.switcher.poll(ctx, self.app_id);
-        let open_apps = self.switcher.entries();
-        let menus = merge_menus(kit_menus(), self.inner.menus());
+        ctx.request_repaint_after(crate::app::prefs::POLL_INTERVAL);
+        self.inner.before_titlebar(ctx);
+        let language = self
+            .inner
+            .language()
+            .or_else(|| crate::app::preferences::language(&self.fleet))
+            .unwrap_or_else(crate::text::strings::Lang::from_environment);
+        crate::text::strings::set_lang(language);
+        let catalogue = self.inner.applications();
+        let hosted_catalogue = catalogue.is_some();
+        if !hosted_catalogue {
+            self.switcher.poll(ctx, self.app_id);
+        }
+        let open_apps = catalogue.unwrap_or_else(|| self.switcher.entries());
+        let work_tabs = self.inner.work_tabs();
+        let unified = work_tabs.is_some();
+        let menus = if unified {
+            Vec::new()
+        } else {
+            merge_menus(kit_menus(), self.inner.menus())
+        };
         let tabs = self.inner.tabs();
         let search = self.inner.titlebar_search();
         let controls_width = self.inner.titlebar_controls_width();
@@ -1347,16 +1394,21 @@ impl Shelled {
             ctx,
             crate::components::titlebar::Titlebar {
                 title: self.name,
-                show_title: crate::components::chrome::show_app_name(&self.fleet),
+                show_title: !unified && crate::components::chrome::show_app_name(&self.fleet),
                 dirty: self.inner.dirty(),
                 mark: self.inner.mark(),
                 app_switcher: Some(crate::components::titlebar::AppSwitcher {
                     entries: &open_apps,
-                    status: self.switcher.status(),
-                    closable: crate::app::dome::inside(),
+                    status: if hosted_catalogue {
+                        None
+                    } else {
+                        self.switcher.status()
+                    },
+                    closable: !hosted_catalogue && crate::app::dome::inside(),
                 }),
                 menus: &menus,
                 tabs: &tabs,
+                work_tabs: work_tabs.as_deref(),
                 search,
                 search_federator: self.inner.titlebar_federator(),
                 search_context: self.inner.titlebar_search_context(),
@@ -1370,13 +1422,23 @@ impl Shelled {
             },
         );
         drop(open_apps);
-        self.switcher
-            .respond(ctx, response.switcher_open, response.activate_window);
-        if let Some(id) = response.close_window {
-            self.switcher.close(ctx, id);
-        }
         drop(menus);
         drop(tabs);
+        drop(work_tabs);
+        if let Some(action) = response.work_tab {
+            self.inner.on_work_tab(ctx, action);
+        }
+        if hosted_catalogue {
+            if let Some(id) = response.activate_window {
+                self.inner.on_application(id);
+            }
+        } else {
+            self.switcher
+                .respond(ctx, response.switcher_open, response.activate_window);
+            if let Some(id) = response.close_window {
+                self.switcher.close(ctx, id);
+            }
+        }
         if let Some(layout) = response.layout {
             self.inner.on_titlebar_layout(layout);
         }

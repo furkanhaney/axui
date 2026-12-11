@@ -15,12 +15,14 @@ axui = "0.1"
 Enable `app` for the desktop and browser application runner:
 
 ```toml
-axui = { version = "0.1", features = ["app"] }
+axui = { version = "0.2", features = ["app"] }
 ```
 
 ## Features
 
 - `app`: application runner, window hosting, and screenshot harness.
+- `cjk`: Simplified Chinese fallback from the system fonts (Noto Sans CJK, Source Han
+  Sans, PingFang or Microsoft YaHei) for interfaces offering that language.
 - `accesskit`: accessibility integration.
 - `shaped-text`: additional Indic shaping support.
 - `wgpu`: the application's optional wgpu rendering backend; enables `app`.

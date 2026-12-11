@@ -1,5 +1,6 @@
 //! Application lifecycle, hosting, preferences, and platform services.
 
+pub mod catalogue;
 pub mod close_guard;
 #[cfg(feature = "app")]
 pub mod dome;
@@ -7,6 +8,7 @@ pub mod host;
 pub mod identity;
 pub mod oracle;
 pub mod partition_store;
+pub mod preferences;
 pub mod prefs;
 #[cfg(feature = "app")]
 pub mod runtime;

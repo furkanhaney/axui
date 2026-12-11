@@ -202,6 +202,12 @@ pub const CONFIG_DIR_ENV: &str = "RASAT_CONFIG_DIR";
 /// not incidental).
 #[must_use]
 pub fn config_dir(app: &str) -> PathBuf {
+    #[cfg(windows)]
+    if std::env::var_os(CONFIG_DIR_ENV).is_none() {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            return PathBuf::from(appdata).join("rasat").join(app);
+        }
+    }
     resolve_config_dir(
         app,
         std::env::var_os(CONFIG_DIR_ENV),
@@ -315,6 +321,12 @@ pub fn values_file_exists(dir: &Path) -> bool {
     dir.join(VALUES_FILE).is_file()
 }
 
+thread_local! {
+    // Same-thread writes bypass the poll timer for other handles on that file.
+    // Other processes are still picked up by the normal bounded poll interval.
+    static WRITES: std::cell::RefCell<std::collections::BTreeMap<PathBuf, u64>> = Default::default();
+}
+
 /// A live handle onto one app's `settings.toml`: the schema that defines it, and the current
 /// values (always exactly one entry per [`PrefDef`] in the schema — seeded from defaults,
 /// never partial).
@@ -328,6 +340,7 @@ pub struct Store {
     /// When [`Store::poll_throttled`] last actually polled — `None` until its first call, so
     /// the first call always polls. Untouched by [`Store::poll`], which stays raw on purpose.
     last_throttled_poll: Option<Instant>,
+    last_write: u64,
 }
 
 impl Store {
@@ -388,6 +401,7 @@ impl Store {
                 values_path: None,
                 values,
                 last_throttled_poll: None,
+                last_write: 0,
             };
         }
 
@@ -428,6 +442,7 @@ impl Store {
             values_path: Some(path),
             values,
             last_throttled_poll: None,
+            last_write: 0,
         }
     }
 
@@ -442,6 +457,7 @@ impl Store {
             values_path: None,
             values,
             last_throttled_poll: None,
+            last_write: 0,
         }
     }
 
@@ -543,9 +559,13 @@ impl Store {
             return Vec::new();
         }
         let now = Instant::now();
-        if inside_throttle(self.last_throttled_poll, now, interval) {
+        let revision = self.values_path.as_ref().map_or(0, |path| {
+            WRITES.with(|writes| writes.borrow().get(path).copied().unwrap_or(0))
+        });
+        if revision == self.last_write && inside_throttle(self.last_throttled_poll, now, interval) {
             return Vec::new();
         }
+        self.last_write = revision;
         self.last_throttled_poll = Some(now);
         self.poll()
     }
@@ -571,6 +591,11 @@ impl Store {
                     self.schema.app,
                     path.display()
                 );
+            } else {
+                WRITES.with(|writes| {
+                    let mut writes = writes.borrow_mut();
+                    *writes.entry(path.clone()).or_default() += 1;
+                });
             }
         }
     }

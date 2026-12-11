@@ -623,13 +623,13 @@ fn menu_bar_width_sums_each_chips_padded_label() {
     // Nothing in the crate called `width` before this test — a counterfeit that returns a
     // constant, or that sums the wrong thing, still lets every caller lay out a menu bar
     // that happens to look fine until the label text or the chip count changes. Expectations
-    // come from the same measurement `width` itself uses (`Token::CardTitle.layout_no_wrap`)
+    // come from the same measurement `width` itself uses (`Token::Control.layout_no_wrap`)
     // plus the published `CHIP_PAD` constant — never a literal read off today's output.
     let ctx = ctx();
     let _ = ctx.run(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             let label_width = |label: &str| {
-                Token::CardTitle
+                Token::Control
                     .layout_no_wrap(
                         ui.painter(),
                         label,

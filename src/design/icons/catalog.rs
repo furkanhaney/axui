@@ -162,6 +162,8 @@ pub enum Icon {
     /// Veil: a die. The plugin's whole premise is that WHO you are is rolled, not chosen —
     /// three pips on the diagonal, the face a die shows when it has just landed.
     Dice,
+    /// A faceted gemstone: a clipped crown over a pointed pavilion.
+    Gem,
     /// Add — a bare plus. Exists so "add X" affordances stop borrowing the icon of the
     /// thing they add (a Cloud "Add machine" read as one more remote machine).
     Plus,
@@ -169,6 +171,8 @@ pub enum Icon {
     /// tab hosts keyboard/mouse/controller configuration; a keyboard reads as "input device"
     /// before the label does, the same reason Compute wears a chip and Datasets a stack.
     Keyboard,
+    /// Calculator: a tall body, a display line across the top, a 3×3 grid of keys.
+    Calculator,
     /// A capability this build cannot describe: a question mark. Deliberately the ONE glyph
     /// that names an absence — it labels the badge a plugin earns by requesting an authority
     /// newer than the reader's Atlas, where inventing a friendlier icon would misreport what

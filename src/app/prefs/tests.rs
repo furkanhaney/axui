@@ -801,3 +801,15 @@ fn throttle_boundary_belongs_to_the_next_poll() {
     );
     assert!(!inside_throttle(None, now, Duration::MAX));
 }
+
+#[test]
+fn writes_from_another_handle_on_this_thread_bypass_the_poll_timer() {
+    let dir = Scratch::new("same-thread-notification");
+    let mut reader = Store::open(&dir.0, test_schema());
+    let mut writer = Store::open(&dir.0, test_schema());
+    reader.poll_throttled(Duration::from_secs(3600));
+    writer.set_bool("live_io_rates", false);
+    let changes = reader.poll_throttled(Duration::from_secs(3600));
+    assert!(changes.contains(&"live_io_rates"));
+    assert!(!reader.get_bool("live_io_rates"));
+}

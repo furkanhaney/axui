@@ -163,7 +163,7 @@ pub fn theme_pref() -> PrefDef {
         label: "Theme",
         group: "Appearance",
         kind: PrefKind::Choice {
-            options: std::iter::once(ChoiceOption::new(FLEET_VALUE, "Fleet default"))
+            options: std::iter::once(ChoiceOption::new(FLEET_VALUE, "Follow Mosaic"))
                 .chain(
                     Theme::ALL
                         .iter()
@@ -201,6 +201,7 @@ pub fn fleet_schema() -> crate::app::prefs::PrefSchema {
         app: FLEET_APP,
         prefs: vec![
             fleet_theme_pref(),
+            crate::app::preferences::fleet_language_pref(),
             crate::components::chrome::show_app_name_pref(),
         ],
     }

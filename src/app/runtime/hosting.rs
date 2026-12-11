@@ -199,6 +199,30 @@ impl eframe::App for HostedApp {
 }
 
 impl KitApp for HostedApp {
+    fn before_titlebar(&mut self, ctx: &egui::Context) {
+        self.inner.before_titlebar(ctx);
+    }
+    fn work_tabs(&self) -> Option<Vec<crate::components::tabs::HorizontalTab<'_>>> {
+        self.inner.work_tabs()
+    }
+    fn on_work_tab(
+        &mut self,
+        ctx: &egui::Context,
+        action: crate::components::tabs::HorizontalTabAction,
+    ) {
+        self.inner.on_work_tab(ctx, action);
+    }
+    fn language(&self) -> Option<crate::text::strings::Lang> {
+        self.inner.language()
+    }
+
+    fn applications(&self) -> Option<Vec<crate::components::titlebar::OpenApp<'_>>> {
+        self.inner.applications()
+    }
+    fn on_application(&mut self, id: u64) {
+        self.inner.on_application(id);
+    }
+
     fn on_activate(&mut self, ctx: &egui::Context) {
         self.inner.on_activate(ctx);
     }

@@ -104,6 +104,37 @@ pub fn horizontal_tabs_with_context(
     tabs: &[HorizontalTab<'_>],
     mut context: impl FnMut(usize, &egui::Response),
 ) -> Option<HorizontalTabAction> {
+    tabs_with_scrollbar(
+        ui,
+        id_salt,
+        tabs,
+        &mut context,
+        crate::components::scroll::ScrollBarVisibility::VisibleWhenNeeded,
+    )
+}
+
+/// Tabs in a window strip scroll without introducing a second scrollbar row.
+pub fn window_tabs(
+    ui: &mut egui::Ui,
+    id_salt: impl Hash,
+    tabs: &[HorizontalTab<'_>],
+) -> Option<HorizontalTabAction> {
+    tabs_with_scrollbar(
+        ui,
+        id_salt,
+        tabs,
+        |_, _| {},
+        crate::components::scroll::ScrollBarVisibility::AlwaysHidden,
+    )
+}
+
+fn tabs_with_scrollbar(
+    ui: &mut egui::Ui,
+    id_salt: impl Hash,
+    tabs: &[HorizontalTab<'_>],
+    mut context: impl FnMut(usize, &egui::Response),
+    visibility: crate::components::scroll::ScrollBarVisibility,
+) -> Option<HorizontalTabAction> {
     let palette = crate::design::palette::current();
     let rail = Rect::from_min_size(
         ui.cursor().min,
@@ -117,6 +148,7 @@ pub fn horizontal_tabs_with_context(
     let mut action = None;
     crate::components::scroll::ScrollArea::horizontal()
         .id_salt(base.with("scroll"))
+        .scroll_bar_visibility(visibility)
         .auto_shrink([false, true])
         .show(ui, |ui| {
             ui.set_height(HORIZONTAL_TAB_RAIL_HEIGHT);
@@ -138,6 +170,15 @@ pub fn horizontal_tabs_with_context(
                     let (rect, mut response) = ui
                         .allocate_exact_size(Vec2::new(width, TAB_HEIGHT), Sense::click_and_drag());
                     rects.push(rect);
+                    let previously_selected = ui.ctx().data_mut(|data| {
+                        let key = response.id.with("selected-work-tab");
+                        let previous = data.get_temp::<bool>(key).unwrap_or(false);
+                        data.insert_temp(key, tab.selected);
+                        previous
+                    });
+                    if tab.selected && !previously_selected {
+                        response.scroll_to_me(Some(egui::Align::Center));
+                    }
                     if response.dragged() {
                         dragging = Some(index);
                     }

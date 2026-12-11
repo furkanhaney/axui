@@ -893,6 +893,23 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 false,
             );
         }
+        Icon::Gem => {
+            poly(
+                &[
+                    (7.0, 4.0),
+                    (17.0, 4.0),
+                    (21.0, 10.0),
+                    (12.0, 21.0),
+                    (3.0, 10.0),
+                ],
+                true,
+            );
+            line((3.0, 10.0), (21.0, 10.0));
+            line((7.0, 4.0), (9.0, 10.0));
+            line((17.0, 4.0), (15.0, 10.0));
+            line((9.0, 10.0), (12.0, 21.0));
+            line((15.0, 10.0), (12.0, 21.0));
+        }
         Icon::Dice => {
             // A rounded-ish square face with three pips on the leading diagonal.
             poly(&[(4.0, 4.0), (20.0, 4.0), (20.0, 20.0), (4.0, 20.0)], true);
@@ -930,6 +947,16 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 p.circle_filled(pt(c.0, c.1), sw * 0.7, color);
             }
             line((7.0, 14.5), (17.0, 14.5));
+        }
+        Icon::Calculator => {
+            // Portrait body, the display as one bar, then three rows of three keys.
+            poly(&[(5.0, 3.0), (19.0, 3.0), (19.0, 21.0), (5.0, 21.0)], true);
+            line((8.0, 7.5), (16.0, 7.5));
+            for y in [12.0, 15.0, 18.0] {
+                for x in [8.5, 12.0, 15.5] {
+                    p.circle_filled(pt(x, y), sw * 0.7, color);
+                }
+            }
         }
     }
 }

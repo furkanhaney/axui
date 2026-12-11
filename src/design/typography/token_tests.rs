@@ -304,6 +304,29 @@ mod tests {
         }
     }
 
+    /// With `cjk`, an installed system face makes Chinese render through every token,
+    /// keeping its face index inside a font collection.
+    #[cfg(feature = "cjk")]
+    #[test]
+    fn cjk_uses_the_system_face_when_one_is_installed() {
+        let Some((_, face)) = crate::design::typography::system_cjk_font() else {
+            eprintln!("no system CJK font; skipping");
+            return;
+        };
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let index = ctx.fonts(|fonts| {
+            fonts
+                .definitions()
+                .font_data
+                .get("axui-fallback-0")
+                .map(|data| data.index)
+        });
+        assert_eq!(index, Some(*face));
+        assert!(ctx.fonts_mut(|fonts| fonts.has_glyphs(&Token::Body.font_id(), "中文设置")));
+    }
+
     /// Lay out one probe string through a kit token, returning the width the galley took.
     /// This is the smallest thing that exercises a NAMED family, which is the whole point:
     /// `Token::Body` resolves to `FontFamily::Name("atlas-primary-400")`, and egui binds

@@ -82,13 +82,13 @@ impl<'a> Item<'a> {
 const CHIP_PAD: egui::Vec2 = egui::vec2(8.0, 3.0);
 const CHIP_ROUNDING: u8 = 5;
 /// Height of a titlebar menu row, including custom native menu content.
-pub const CHIP_H: f32 = 32.0;
+pub const CHIP_H: f32 = 26.0;
 
 /// Menus inherit host colors before egui constructs the popup frame.
 pub fn popup_style(style: &mut egui::Style) {
     egui::containers::menu::menu_style(style);
     let p = crate::design::palette::current();
-    style.override_font_id = Some(Token::CardTitle.font_id());
+    style.override_font_id = Some(Token::Control.font_id());
     let v = &mut style.visuals;
     v.override_text_color = Some(p.fg);
     v.weak_text_color = Some(p.fg_dim);
@@ -283,7 +283,7 @@ pub fn bar(ui: &mut Ui, band: Rect, menus: &[Menu<'_>]) -> Option<String> {
                 .config(egui::containers::menu::MenuConfig::new().style(popup_style))
                 .ui(&mut row, |ui| {
                     for (index, menu) in menus.iter().enumerate() {
-                        let label = Token::CardTitle
+                        let label = Token::Control
                             .rich(menu.label, palette)
                             .color(palette.fg_dim);
                         let selected = keyboard.active && keyboard.menu == index;
@@ -321,7 +321,7 @@ pub fn bar(ui: &mut Ui, band: Rect, menus: &[Menu<'_>]) -> Option<String> {
                         |ui| {
                             ui.set_min_width(200.0);
                             for (index, menu) in menus.iter().enumerate() {
-                                let label = Token::CardTitle
+                                let label = Token::Control
                                     .rich(menu.label, palette)
                                     .color(palette.fg_dim);
                                 // inside a menu, `menu_button` is a SUBMENU button: the
@@ -398,7 +398,7 @@ fn keyboard_rows(
     keyboard: Option<&keyboard::Keyboard>,
 ) {
     ui.set_min_width(200.0);
-    ui.style_mut().override_font_id = Some(Token::CardTitle.font_id());
+    ui.style_mut().override_font_id = Some(Token::Control.font_id());
     for (index, item) in items.iter().enumerate() {
         match item {
             Item::Separator => {
@@ -549,14 +549,14 @@ pub fn tabs(ui: &mut Ui, band: Rect, tabs: &[Tab<'_>]) -> Option<String> {
 mod menu_tests;
 
 /// How much room the chips take, so a caller can lay something out after them.
-/// Measured the way they are drawn: each label at `Token::CardTitle` inside its
+/// Measured the way they are drawn: each label at `Token::Control` inside its
 /// own padding, with the chips butted together.
 #[must_use]
 pub fn width(ui: &Ui, menus: &[Menu<'_>]) -> f32 {
     menus
         .iter()
         .map(|menu| {
-            Token::CardTitle
+            Token::Control
                 .layout_no_wrap(
                     ui.painter(),
                     menu.label,
