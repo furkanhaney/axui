@@ -965,6 +965,7 @@ pub fn run(
         persist_window,
         persistence_path,
         renderer: backend(&spec)?,
+        vsync: crate::app::preferences::launch_vsync(spec.schema, harness.is_harness),
         ..Default::default()
     };
     eframe::run_native(
