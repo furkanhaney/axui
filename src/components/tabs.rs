@@ -9,11 +9,12 @@ use egui::{Align2, CornerRadius, Rect, Sense, Stroke, Vec2};
 use crate::design::icons::{draw_icon, Icon};
 use crate::design::typography::Token;
 
+/// The work-tab rail's height; the selected tab joins the content below at this edge.
 pub const HORIZONTAL_TAB_RAIL_HEIGHT: f32 = 40.0;
 const TAB_HEIGHT: f32 = HORIZONTAL_TAB_RAIL_HEIGHT;
 const TAB_MIN_WIDTH: f32 = 104.0;
 const TAB_MAX_WIDTH: f32 = 240.0;
-const TAB_PAD: f32 = 12.0;
+const TAB_PAD: f32 = crate::design::geometry::Pad::Panel.pt() as f32;
 const DIRTY_SLOT: f32 = 11.0;
 const MARK_SLOT: f32 = 22.0;
 const MARK_SIZE: f32 = 16.0;
@@ -24,20 +25,28 @@ const CORNERS: CornerRadius = CornerRadius::ZERO;
 /// A resource's semantic mark, shared with its file-tree or list representation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabMark<'a> {
+    /// A drawn icon, for a kind of resource (a document, a folder).
     Icon(Icon),
+    /// A short text badge, for a kind an icon can't say (a file extension).
     Badge(&'a str),
 }
 
+/// One work tab: start with [`HorizontalTab::new`] and add what applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HorizontalTab<'a> {
+    /// The visible name, and the tab's accessible name.
     pub label: &'a str,
     pub selected: bool,
+    /// Unsaved work: draws a dot and adds ", modified" to the accessible name.
     pub dirty: bool,
+    /// Whether the tab has a close mark (on by default).
     pub closable: bool,
+    /// What kind of resource it is, and the mark's color.
     pub mark: Option<(TabMark<'a>, egui::Color32)>,
 }
 
 impl<'a> HorizontalTab<'a> {
+    /// A closable, clean tab with no mark.
     #[must_use]
     pub const fn new(label: &'a str, selected: bool) -> Self {
         Self {
@@ -68,10 +77,15 @@ impl<'a> HorizontalTab<'a> {
     }
 }
 
+/// What the person did to the rail this frame. Indices are into the slice you passed;
+/// the rail changes nothing itself, so apply the action to your own list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HorizontalTabAction {
+    /// The tab was clicked (or chosen by keyboard).
     Select(usize),
+    /// Its close mark was pressed.
     Close(usize),
+    /// It was dragged to a new position: remove at `from`, insert at `to`.
     Reorder { from: usize, to: usize },
 }
 
@@ -210,8 +224,12 @@ fn tabs_with_scrollbar(
                             [rect.right_top(), rect.right_bottom()],
                             Stroke::new(1.0, palette.edge),
                         );
-                    } else if response.hovered() {
-                        ui.painter().rect_filled(rect, CORNERS, palette.well);
+                    } else {
+                        let t = crate::components::hover_t(ui, &response);
+                        if t > 0.0 {
+                            ui.painter()
+                                .rect_filled(rect, CORNERS, palette.well.gamma_multiply(t));
+                        }
                     }
                     crate::components::focus_ring(ui.painter(), &response, CORNERS);
 
@@ -265,7 +283,7 @@ fn tabs_with_scrollbar(
                         },
                     );
                     if truncated {
-                        response = response.on_hover_text(tab.label);
+                        response = crate::components::tooltip(response, tab.label);
                     }
 
                     let close_clicked = if tab.closable {
@@ -276,11 +294,12 @@ fn tabs_with_scrollbar(
                         let close =
                             ui.interact(close_rect, base.with(("close", index)), Sense::click());
                         crate::components::a11y_label(&close, &format!("Close {}", tab.label));
-                        if close.hovered() {
+                        let close_t = crate::components::hover_t(ui, &close);
+                        if close_t > 0.0 {
                             ui.painter().rect_filled(
                                 close_rect.shrink(3.0),
                                 crate::design::geometry::pill(close_rect.height() - 6.0),
-                                palette.accent_soft,
+                                palette.accent_soft.gamma_multiply(close_t),
                             );
                         }
                         draw_icon(
@@ -298,9 +317,7 @@ fn tabs_with_scrollbar(
                             &close,
                             crate::design::geometry::pill(close_rect.height() - 6.0),
                         );
-                        if close.hovered() {
-                            close.clone().on_hover_text(format!("Close {}", tab.label));
-                        }
+                        crate::components::tooltip(close.clone(), &format!("Close {}", tab.label));
                         close.clicked()
                     } else {
                         false

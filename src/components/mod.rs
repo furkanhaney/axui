@@ -232,7 +232,7 @@ pub fn label_value_row_at(
                     if cut {
                         // The tail is one layer down rather than gone: a cut this row chose
                         // owes the reader the whole string somewhere.
-                        shown.on_hover_text(value);
+                        tooltip(shown, value);
                     }
                 }
             }
@@ -244,12 +244,13 @@ pub fn label_value_row_at(
 /// The glass card fill + border, palette-driven. `hover` brightens both a step.
 pub fn card_bg(painter: &egui::Painter, rect: Rect, hover: bool) {
     let pal = crate::design::palette::current();
-    let fill = crate::design::palette::gray_tier(pal, if hover { 0x1b } else { 0x15 });
-    painter.rect_filled(rect, 10.0, fill);
-    let border = crate::design::palette::gray_tier(pal, if hover { 0x3a } else { 0x26 });
+    let fill = if hover { pal.hover_ground() } else { pal.panel };
+    let radius = crate::design::geometry::Radius::Surface.pt();
+    painter.rect_filled(rect, radius, fill);
+    let border = if hover { pal.hover_edge() } else { pal.edge };
     painter.rect_stroke(
         rect,
-        10.0,
+        radius,
         Stroke::new(1.0, border),
         egui::StrokeKind::Middle,
     );
@@ -301,17 +302,26 @@ pub fn one_level_panel<R>(
 ) -> egui::InnerResponse<R> {
     let pal = crate::design::palette::current();
     egui::Frame::NONE
-        .fill(crate::design::palette::gray_tier(pal, 0x15))
-        .stroke(Stroke::new(
-            1.0,
-            crate::design::palette::gray_tier(pal, 0x26),
-        ))
-        .corner_radius(10.0)
-        .inner_margin(egui::Margin::same(14))
+        .fill(pal.panel)
+        .stroke(Stroke::new(1.0, pal.edge))
+        .corner_radius(crate::design::geometry::Radius::Surface.pt())
+        .inner_margin(crate::design::geometry::Pad::Card.all())
         .show(ui, add_contents)
 }
 
-/// Interactive card registered against the same page-local depth budget.
+/// [`card`] registered against the page's [`PanelBudget`]. The budget is not used for
+/// painting: asking for it is the rule. A panel's body already holds the budget
+/// mutably, so a card inside a panel does not compile:
+///
+/// ```compile_fail
+/// # use axui::components::{one_level_card, one_level_panel, PanelBudget};
+/// # fn nested(ui: &mut egui::Ui) {
+/// let mut panels = PanelBudget::new();
+/// one_level_panel(ui, &mut panels, |ui| {
+///     one_level_card(ui, &mut panels, egui::vec2(200.0, 120.0));
+/// });
+/// # }
+/// ```
 pub fn one_level_card(ui: &mut egui::Ui, _budget: &mut PanelBudget, size: Vec2) -> Card {
     card(ui, size)
 }
@@ -333,21 +343,22 @@ pub fn card(ui: &mut egui::Ui, size: Vec2) -> Card {
         {
             p.rect_filled(
                 lift.expand(5.0),
-                16.0,
+                crate::design::geometry::Radius::Surface.pt() + 5.0,
                 Color32::from_black_alpha((26.0 * t) as u8),
             );
             p.rect_filled(
                 lift.expand(2.0),
-                14.0,
+                crate::design::geometry::Radius::Surface.pt() + 2.0,
                 Color32::from_black_alpha((36.0 * t) as u8),
             );
         }
     }
     card_bg(p, lift, resp.hovered());
+    focus_ring(p, &resp, crate::design::geometry::Radius::Surface);
     if t > 0.0 {
         p.rect_stroke(
             lift,
-            10.0,
+            crate::design::geometry::Radius::Surface.pt(),
             Stroke::new(
                 1.0,
                 crate::design::palette::accent().gamma_multiply(0.55 * t),
@@ -425,7 +436,7 @@ pub fn dashboard_create_card_with_height(ui: &mut egui::Ui, size: Vec2, label: &
     let ink = if card.resp.hovered() {
         crate::design::palette::fg()
     } else {
-        crate::design::palette::gray_tier(crate::design::palette::current(), 0xa6)
+        crate::design::palette::current().fg_dim
     };
     // An accent ring and an accent "+": in plain glass this tile read as an EMPTY SLOT
     // among real cards — the one thing on the page that offers to create something looked
@@ -437,7 +448,7 @@ pub fn dashboard_create_card_with_height(ui: &mut egui::Ui, size: Vec2, label: &
     });
     ui.painter().rect_stroke(
         card.rect,
-        10.0,
+        crate::design::geometry::Radius::Surface.pt(),
         Stroke::new(1.0, ring),
         egui::StrokeKind::Middle,
     );
@@ -483,10 +494,14 @@ pub fn choice_card(
     let pal = crate::design::palette::current();
     let painter = ui.painter();
     if selected {
-        painter.rect_filled(card.rect, 10.0, pal.accent_soft);
+        painter.rect_filled(
+            card.rect,
+            crate::design::geometry::Radius::Surface.pt(),
+            pal.accent_soft,
+        );
         painter.rect_stroke(
             card.rect,
-            10.0,
+            crate::design::geometry::Radius::Surface.pt(),
             Stroke::new(1.8, crate::design::palette::accent()),
             egui::StrokeKind::Middle,
         );
@@ -523,7 +538,7 @@ pub fn choice_card(
             Pos2::new(card.rect.center().x, y),
             Align2::CENTER_CENTER,
             line,
-            crate::design::palette::gray_tier(pal, 0x9a),
+            pal.fg_dim,
         );
     }
     a11y_toggle(&card.resp, title, selected);
@@ -548,7 +563,7 @@ pub fn page_header(ui: &mut egui::Ui, title: &str) {
 /// a page is not a panel and does not fold.
 ///
 /// The triangle is painted rather than typed: the ▸/▾ glyphs are absent from the bundled
-/// font and render as tofu. `a11y_toggle` therefore carries the whole affordance for
+/// font and render as tofu. `a11y_disclosure` therefore carries the whole affordance for
 /// assistive tech and for kittest — the painted title is decoration, the widget info is the
 /// truth, and both say `title`.
 pub fn fold_header(
@@ -562,7 +577,7 @@ pub fn fold_header(
 
 /// [`fold_header`] with an explicit row height — the ONE painting implementation behind
 /// both fold grammars: floating panels keep the dense 18 pt row, while Settings'
-/// `settings_kit::fold_row` asks for a roomier one. Same triangle, same `a11y_toggle`.
+/// `settings_kit::fold_row` asks for a roomier one. Same triangle, same `a11y_disclosure`.
 pub fn fold_header_sized(
     ui: &mut egui::Ui,
     open: &mut bool,
@@ -573,17 +588,21 @@ pub fn fold_header_sized(
     let full_w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(full_w, height), Sense::click());
     let p = ui.painter();
-    if resp.hovered() {
+    let t = hover_t(ui, &resp);
+    if t > 0.0 {
         p.rect_filled(
             rect,
             crate::design::geometry::Radius::Inset.pt(),
-            Color32::from_white_alpha(6),
+            crate::design::palette::current()
+                .hover_ground()
+                .gamma_multiply(t),
         );
     }
+    focus_ring(p, &resp, crate::design::geometry::Radius::Inset);
     let col = if resp.hovered() {
-        crate::design::palette::gray_tier(crate::design::palette::current(), 0x9a)
+        crate::design::palette::current().fg_dim
     } else {
-        crate::design::palette::gray_tier(crate::design::palette::current(), 0x66)
+        crate::design::palette::current().fg_faint
     };
     let c = Pos2::new(rect.left() + 6.0, rect.center().y);
     let s = 3.5;
@@ -614,10 +633,10 @@ pub fn fold_header_sized(
             Pos2::new(rect.right() - 2.0, rect.center().y),
             Align2::RIGHT_CENTER,
             &s,
-            crate::design::palette::gray_tier(crate::design::palette::current(), 0x88),
+            crate::design::palette::current().fg_faint,
         );
     }
-    a11y_toggle(&resp, title, *open);
+    a11y_disclosure(&resp, title, *open);
     if resp.clicked() {
         *open = !*open;
     }
@@ -638,7 +657,7 @@ pub fn fold_section(
     status: Option<String>,
 ) -> bool {
     let id = id.0;
-    let key = egui::Id::new(("panel_fold", id));
+    let key = ui.make_persistent_id(("fold_section", id));
     let mut open = ui.ctx().data_mut(|d| *d.get_persisted_mut_or(key, true));
     let shown = fold_header(ui, &mut open, title, status);
     ui.ctx().data_mut(|d| d.insert_persisted(key, open));
@@ -689,10 +708,14 @@ pub fn thumb_tile(
     let tex = if no_thumbnails() { None } else { tex };
     match tex {
         Some(id) => {
-            paint_rounded_image(p, rect, id, 10.0);
+            paint_rounded_image(p, rect, id, crate::design::geometry::Radius::Surface.pt());
         }
         None => {
-            p.rect_filled(rect, 10.0, crate::design::palette::current().accent_soft);
+            p.rect_filled(
+                rect,
+                crate::design::geometry::Radius::Surface.pt(),
+                crate::design::palette::current().accent_soft,
+            );
             if !no_thumbnails() {
                 Token::SectionTitle.paint(
                     p,
@@ -707,9 +730,14 @@ pub fn thumb_tile(
     let ring = if ring_t > 0.0 {
         crate::design::palette::accent().gamma_multiply(0.35 + 0.65 * ring_t)
     } else {
-        crate::design::palette::gray_tier(crate::design::palette::current(), 0x30)
+        crate::design::palette::current().edge
     };
-    p.rect_stroke(rect, 10.0, Stroke::new(1.0, ring), egui::StrokeKind::Middle);
+    p.rect_stroke(
+        rect,
+        crate::design::geometry::Radius::Surface.pt(),
+        Stroke::new(1.0, ring),
+        egui::StrokeKind::Middle,
+    );
 }
 
 /// Paint a texture as actual rounded geometry. A rounded stroke over a square image is not
@@ -807,8 +835,8 @@ pub fn stat_value(
 ) {
     let value = value.0;
     let pal = crate::design::palette::current();
-    let value_ink = crate::design::palette::gray_tier(pal, if active { 0xe2 } else { 0x72 });
-    let label_ink = crate::design::palette::gray_tier(pal, if active { 0x88 } else { 0x58 });
+    let value_ink = if active { pal.fg } else { pal.fg_faint };
+    let label_ink = pal.fg_faint;
     // HORIZONTAL clip only. The cell's job is to stop a figure running into its neighbour,
     // which is a left/right concern — nothing sits above or below it for a vertical cut to
     // protect. The vertical half was cutting 1.5 px off the bottom of EVERY label in the app
@@ -911,7 +939,15 @@ pub fn band_chip_named(
     let accessible_label = accessible_label.0;
     crate::components::labels::assert_visible_label_in_name(label, accessible_label);
     const H: f32 = crate::components::controls::BAND_CONTROL_H;
-    choice_pill_impl(ui, label, selected, H / 2.0, H, 26.0, accessible_label)
+    choice_pill_impl(
+        ui,
+        label,
+        selected,
+        crate::design::geometry::pill(H),
+        H,
+        26.0,
+        accessible_label,
+    )
 }
 
 /// The gap between a counted chip's name and its tally, shared by paint and measurement.
@@ -965,7 +1001,7 @@ pub fn band_chip_counted(
     } else {
         lerp_color(glass_btn(), glass_btn_hover(), t)
     };
-    p.rect_filled(rect, H / 2.0, fill);
+    p.rect_filled(rect, crate::design::geometry::pill(H), fill);
     p.rect_stroke(
         rect,
         H / 2.0,
@@ -983,13 +1019,9 @@ pub fn band_chip_counted(
         ),
         egui::StrokeKind::Middle,
     );
-    focus_ring(p, &resp, H / 2.0);
-    let fg = if selected {
-        pal.fg
-    } else {
-        crate::design::palette::gray_tier(pal, 0xa8)
-    };
-    let dim = crate::design::palette::gray_tier(pal, if selected { 0xc0 } else { 0x80 });
+    focus_ring(p, &resp, crate::design::geometry::pill(H));
+    let fg = if selected { pal.fg } else { pal.fg_dim };
+    let dim = if selected { pal.fg_dim } else { pal.fg_faint };
     let left = rect.center().x - text_w / 2.0;
     Token::Control.paint(
         p,
@@ -1068,11 +1100,7 @@ fn choice_pill_impl(
         egui::StrokeKind::Middle,
     );
     focus_ring(p, &resp, rounding);
-    let fg = if selected {
-        pal.fg
-    } else {
-        crate::design::palette::gray_tier(pal, 0xa8)
-    };
+    let fg = if selected { pal.fg } else { pal.fg_dim };
     Token::Control.paint(p, rect.center(), Align2::CENTER_CENTER, label, fg);
     a11y_toggle(&resp, accessible_label, selected);
     resp.clicked()

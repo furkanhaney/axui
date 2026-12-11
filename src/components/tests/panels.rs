@@ -346,8 +346,10 @@ fn fold_section_defaults_open_and_remembers_per_id() {
     let ctx = egui::Context::default();
     crate::design::typography::install_fonts(&ctx);
     let seen = std::cell::Cell::new((false, false));
+    let actions_key = std::cell::Cell::new(egui::Id::NULL);
     let _ = ctx.run(raw_input(400.0, 200.0), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
+            actions_key.set(ui.make_persistent_id(("fold_section", "actions")));
             seen.set((
                 fold_section(
                     ui,
@@ -366,7 +368,7 @@ fn fold_section_defaults_open_and_remembers_per_id() {
     });
     assert_eq!(seen.get(), (true, true), "an unwritten fold key opens");
 
-    ctx.data_mut(|d| d.insert_persisted(egui::Id::new(("panel_fold", "actions")), false));
+    ctx.data_mut(|d| d.insert_persisted(actions_key.get(), false));
     let _ = ctx.run(raw_input(400.0, 200.0), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             seen.set((

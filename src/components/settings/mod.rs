@@ -64,7 +64,7 @@ pub fn section_card<R>(
             if cut {
                 // `ellipsize`'s own contract: a cut owes a tooltip carrying the full text,
                 // or the reader is told a name continues and never told what it continues to.
-                header.on_hover_text(title);
+                crate::components::tooltip(header, title);
             }
         });
         ui.add_space(10.0);
@@ -76,7 +76,7 @@ pub fn section_card<R>(
 /// [`seg_pick`]'s fixed row height — public so a caller wrapping it in a fixed-height lane
 /// (`kit::control_row`, `PanelBudget` rows) can size that lane from the same constant instead
 /// of a copied magic number that can silently drift out of sync.
-pub const SEG_PICK_HEIGHT: f32 = 32.0;
+pub const SEG_PICK_HEIGHT: f32 = crate::design::geometry::Height::Control.pt();
 
 /// How far the selected capsule sits inside its segment. One value, so the thumb is
 /// symmetric on all four sides at every position in the strip.
@@ -141,11 +141,7 @@ pub fn seg_pick(ui: &mut egui::Ui, options: &[(&str, bool)]) -> Option<usize> {
             } else {
                 p.rect_filled(rect, corners, lerp_color(glass_btn(), glass_btn_hover(), t));
             }
-            let fg = if selected {
-                pal.accent
-            } else {
-                crate::design::palette::gray_tier(pal, 0xa8)
-            };
+            let fg = if selected { pal.accent } else { pal.fg_dim };
             Token::Control.paint(p, rect.center(), Align2::CENTER_CENTER, *label, fg);
             crate::components::focus_ring(p, &resp, corners);
             a11y_toggle(&resp, label, selected);
@@ -229,10 +225,10 @@ pub fn toggle_chip(ui: &mut egui::Ui, label: &str, on: bool) -> bool {
         lerp_color(glass_btn(), glass_btn_hover(), t)
     };
     let p = ui.painter();
-    p.rect_filled(rect, HEIGHT / 2.0, fill);
+    p.rect_filled(rect, crate::design::geometry::pill(HEIGHT), fill);
     p.rect_stroke(
         rect,
-        HEIGHT / 2.0,
+        crate::design::geometry::pill(HEIGHT),
         Stroke::new(
             if on { 1.4 } else { 1.0 },
             if on {
@@ -257,11 +253,7 @@ pub fn toggle_chip(ui: &mut egui::Ui, label: &str, on: bool) -> bool {
             pal.fg_faint
         },
     );
-    let fg = if on {
-        pal.fg
-    } else {
-        crate::design::palette::gray_tier(pal, 0xa8)
-    };
+    let fg = if on { pal.fg } else { pal.fg_dim };
     Token::Control.paint(
         p,
         Pos2::new(rect.left() + H_PAD + DOT + GAP, rect.center().y),
@@ -269,8 +261,8 @@ pub fn toggle_chip(ui: &mut egui::Ui, label: &str, on: bool) -> bool {
         label,
         fg,
     );
-    crate::components::focus_ring(p, &resp, HEIGHT / 2.0);
-    a11y_toggle(&resp, label, on);
+    crate::components::focus_ring(p, &resp, crate::design::geometry::pill(HEIGHT));
+    crate::components::a11y_switch(&resp, label, on);
     resp.clicked()
 }
 

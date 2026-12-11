@@ -20,7 +20,7 @@ pub enum PillGlyph {
 /// A small stat pill anchored by its RIGHT-CENTER point: optional pictograph + a legible
 /// control-sized value on a quiet well. Returns the pill rect (for hover regions).
 pub fn count_pill(p: &egui::Painter, right_center: Pos2, glyph: &PillGlyph, text: &str) -> Rect {
-    let ink = crate::design::palette::gray_tier(crate::design::palette::current(), 0xcf);
+    let ink = crate::design::palette::current().fg_dim;
     pill_impl(p, right_center, glyph, &[(text, ink)], None)
 }
 
@@ -86,7 +86,7 @@ pub fn info_meter(
         over_fill,
         over_well,
     } = ink;
-    const RADIUS: f32 = 5.0;
+    const RADIUS: f32 = crate::design::geometry::Radius::Inset.pt();
     p.rect_filled(bar, RADIUS, well_color);
     let Some(fraction) = fraction else {
         token.paint(p, bar.center(), Align2::CENTER_CENTER, text, over_well);
@@ -164,7 +164,7 @@ pub fn meter_pill(
     total: usize,
 ) -> Rect {
     let pal = crate::design::palette::current();
-    let dim = crate::design::palette::gray_tier(pal, 0xcf);
+    let dim = pal.fg_dim;
     if done == 0 || total == 0 {
         return pill_impl(p, right_center, glyph, &[(&total.to_string(), dim)], None);
     }
@@ -178,7 +178,7 @@ pub fn meter_pill(
     } else {
         crate::design::palette::fg()
     };
-    let quiet = crate::design::palette::gray_tier(pal, 0x9a);
+    let quiet = pal.fg_dim;
     pill_impl(
         p,
         right_center,
@@ -207,7 +207,7 @@ pub fn score_pill(
 /// The width a [`count_pill`] would occupy for `text` — for callers that must decide
 /// whether a badge still fits before committing it to the paint list.
 pub fn count_pill_width(p: &egui::Painter, glyph: &PillGlyph, text: &str) -> f32 {
-    let ink = crate::design::palette::gray_tier(crate::design::palette::current(), 0xcf);
+    let ink = crate::design::palette::current().fg_dim;
     pill_width(p, glyph, &[(text, ink)])
 }
 
@@ -233,13 +233,15 @@ fn pill_impl(
     fill: Option<f32>,
 ) -> Rect {
     let pal = crate::design::palette::current();
-    let ink = crate::design::palette::gray_tier(pal, 0xcf);
+    let ink = pal.fg_dim;
     let pw = pill_width(p, glyph, runs);
+    let h = crate::design::geometry::Height::Chip.pt();
+    let radius = crate::design::geometry::pill(h);
     let pill = Rect::from_min_size(
-        Pos2::new(right_center.x - pw, right_center.y - 12.0),
-        Vec2::new(pw, 24.0),
+        Pos2::new(right_center.x - pw, right_center.y - h / 2.0),
+        Vec2::new(pw, h),
     );
-    p.rect_filled(pill, 12.0, crate::design::palette::gray_tier(pal, 0x22));
+    p.rect_filled(pill, radius, pal.panel);
     if let Some(frac) = fill {
         let frac = frac.clamp(0.0, 1.0);
         if frac > 0.0 {
@@ -259,7 +261,7 @@ fn pill_impl(
                     pill.bottom(),
                 ),
             );
-            p.with_clip_rect(window).rect_filled(pill, 12.0, done_col);
+            p.with_clip_rect(window).rect_filled(pill, radius, done_col);
         }
     }
     let mut x = pill.left() + 9.0;

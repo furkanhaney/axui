@@ -76,7 +76,10 @@ pub fn context() -> egui::Context {
     #[cfg(feature = "app")]
     crate::app::runtime::install(&crate::app::runtime::AppSpec::default(), &ctx);
     #[cfg(not(feature = "app"))]
-    crate::design::typography::install_fonts(&ctx);
+    {
+        crate::design::typography::install_fonts(&ctx);
+        crate::components::scroll::install_style(&ctx);
+    }
     ctx
 }
 

@@ -222,7 +222,16 @@ fn paint_ring(
             center + tick * (radius - stroke * 0.9),
             center + tick * (radius + stroke * 0.9),
         ],
-        Stroke::new(1.4, if hot { p.danger } else { p.fg_dim }),
+        // The redline belongs to the scale, so it stays with no reading, but faint:
+        // an empty dial should not draw the eye to a mark that measures nothing.
+        Stroke::new(
+            1.4,
+            match fraction {
+                _ if hot => p.danger,
+                Some(f) if f != 0.0 => p.fg_dim,
+                _ => p.fg_faint,
+            },
+        ),
     );
 
     if let Some(fraction) = fraction {

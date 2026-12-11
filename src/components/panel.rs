@@ -30,7 +30,7 @@ fn overstage_visuals(theme: u8) -> egui::Visuals {
 pub fn danger_banner() -> Frame {
     Frame::NONE
         .fill(crate::design::palette::current().danger_fill)
-        .inner_margin(Margin::symmetric(8, 4))
+        .inner_margin(Pad::by(Pad::Snug, Pad::Tight))
 }
 
 /// The timeline strip floating above image pixels.
@@ -59,10 +59,7 @@ pub fn preview_canvas() -> Frame {
 /// gutter, and the snug viewport-side and bottom gutters.
 pub fn scene_builder_observations_dock(top_clearance: i8) -> Frame {
     Frame::NONE
-        .fill(crate::design::palette::gray_tier(
-            crate::design::palette::current(),
-            0x0f,
-        ))
+        .fill(crate::design::palette::current().well)
         .inner_margin(Margin {
             left: Pad::Panel.pt(),
             right: Pad::Snug.pt(),
@@ -75,10 +72,7 @@ pub fn scene_builder_observations_dock(top_clearance: i8) -> Frame {
 /// [`scene_builder_observations_dock`] without the shell-control clearance.
 pub fn scene_builder_body_editor_dock() -> Frame {
     Frame::NONE
-        .fill(crate::design::palette::gray_tier(
-            crate::design::palette::current(),
-            0x0f,
-        ))
+        .fill(crate::design::palette::current().well)
         .inner_margin(Margin {
             left: Pad::Snug.pt(),
             right: Pad::Panel.pt(),
@@ -134,26 +128,20 @@ pub fn transparent() -> Frame {
 pub fn feedback_strip() -> Frame {
     let palette = crate::design::palette::current();
     Frame::NONE
-        .fill(crate::design::palette::gray_tier(palette, 0x18))
+        .fill(palette.panel)
         .corner_radius(Radius::Surface)
-        .stroke(Stroke::new(
-            1.0,
-            crate::design::palette::gray_tier(palette, 0x2c),
-        ))
-        .inner_margin(Margin::same(9))
+        .stroke(Stroke::new(1.0, palette.edge))
+        .inner_margin(Pad::Panel.all())
 }
 
 /// The selected object's editor card.
 pub fn editor_card() -> Frame {
     let palette = crate::design::palette::current();
     Frame::NONE
-        .fill(crate::design::palette::gray_tier(palette, 0x14))
+        .fill(palette.panel)
         .corner_radius(Radius::Surface)
-        .stroke(Stroke::new(
-            1.0,
-            crate::design::palette::gray_tier(palette, 0x28),
-        ))
-        .inner_margin(Margin::same(13))
+        .stroke(Stroke::new(1.0, palette.edge))
+        .inner_margin(Pad::Card.all())
 }
 
 /// A compact settings card painted over image or 3-D content.
@@ -162,7 +150,7 @@ pub fn overstage_popup() -> Frame {
         .fill(crate::design::palette::overstage_glass(0xF2))
         .corner_radius(Radius::Surface)
         .stroke(Stroke::new(1.0, crate::design::palette::overstage_ring()))
-        .inner_margin(Margin::same(12))
+        .inner_margin(Pad::Panel.all())
 }
 
 /// A centered modal dialog card over a dimmed application scrim.
@@ -171,7 +159,7 @@ pub fn modal_dialog() -> Frame {
         .fill(crate::design::palette::current().panel)
         .corner_radius(Radius::Overlay)
         .stroke(Stroke::new(1.0, crate::components::glass_ring()))
-        .inner_margin(Margin::same(22))
+        .inner_margin(Pad::Dialog.all())
         .shadow(egui::epaint::Shadow {
             offset: [0, 18],
             blur: 48,
@@ -293,7 +281,7 @@ pub fn notification_toast(error: bool) -> Frame {
         .fill(fill)
         .corner_radius(Radius::Surface)
         .stroke(Stroke::new(1.0, ring))
-        .inner_margin(Margin::symmetric(12, 9))
+        .inner_margin(Pad::by(Pad::Panel, Pad::Snug))
         .shadow(egui::epaint::Shadow {
             offset: [0, 6],
             blur: 18,
@@ -308,7 +296,7 @@ pub fn new_project_form() -> Frame {
         .fill(crate::design::palette::current().panel)
         .corner_radius(Radius::Surface)
         .stroke(Stroke::new(1.0, crate::components::glass_ring()))
-        .inner_margin(Margin::same(14))
+        .inner_margin(Pad::Card.all())
 }
 
 /// A raised dashboard section or resource card with compact vertical padding.
@@ -323,7 +311,7 @@ pub fn raised_panel() -> Frame {
         .fill(palette.panel)
         .stroke(Stroke::new(1.0, palette.edge))
         .corner_radius(Radius::Surface)
-        .inner_margin(Margin::symmetric(14, 12))
+        .inner_margin(Pad::by(Pad::Card, Pad::Panel))
 }
 
 /// A structural dashboard card whose ring marks whether it is the current item.
@@ -334,20 +322,21 @@ pub fn raised_panel() -> Frame {
 pub fn selectable_card(selected: bool) -> Frame {
     let palette = crate::design::palette::current();
     Frame::NONE
-        .fill(crate::design::palette::gray_tier(
-            palette,
-            if selected { 0x1a } else { 0x15 },
-        ))
+        .fill(if selected {
+            palette.selected_ground()
+        } else {
+            palette.panel
+        })
         .corner_radius(Radius::Surface)
         .stroke(Stroke::new(
             1.0,
             if selected {
                 crate::design::palette::accent().gamma_multiply(0.6)
             } else {
-                crate::design::palette::gray_tier(palette, 0x26)
+                palette.edge
             },
         ))
-        .inner_margin(Margin::same(16))
+        .inner_margin(Pad::Card.all())
 }
 
 /// A raised card mounted the way cards sit in a column: filling the available
@@ -384,7 +373,7 @@ pub fn raised_surface<R>(
 /// margin is spacing nothing. Naming it here means the next fleet-adjacent surface quotes the
 /// same decision instead of typing its own number.
 pub fn fleet_machine_panel() -> Frame {
-    raised_panel().inner_margin(Margin::symmetric(14, 2))
+    raised_panel().inner_margin(Margin::symmetric(Pad::Card.pt(), 2))
 }
 
 /// Equalize a side-by-side pair whose natural outer heights differ by no more than three
@@ -422,18 +411,18 @@ pub fn editor_well() -> Frame {
     Frame::new()
         .fill(palette.well)
         .stroke(Stroke::new(1.0, palette.edge))
-        .corner_radius(Radius::Inset)
-        .inner_margin(Margin::same(14))
+        .corner_radius(Radius::Surface)
+        .inner_margin(Pad::Card.all())
 }
 
 /// A compact inset well for one editable key/value pair.
 pub fn compact_editor_well() -> Frame {
     let palette = crate::design::palette::current();
     Frame::new()
-        .fill(crate::design::palette::gray_tier(palette, 0x16))
+        .fill(palette.well)
         .stroke(Stroke::new(1.0, palette.edge))
-        .corner_radius(Radius::Inset)
-        .inner_margin(Margin::symmetric(6, 4))
+        .corner_radius(Radius::Surface)
+        .inner_margin(Pad::by(Pad::Snug, Pad::Tight))
 }
 
 /// A full-width single-line command field inside a modal dialog.
@@ -446,7 +435,7 @@ pub fn command_field_well() -> Frame {
         .fill(palette.well)
         .stroke(Stroke::new(1.0, palette.edge))
         .corner_radius(Radius::Surface)
-        .inner_margin(Margin::symmetric(12, 8))
+        .inner_margin(Pad::by(Pad::Panel, Pad::Snug))
 }
 
 /// A compact caution notice inside a dashboard or editor page: the ordinary well ground
@@ -471,8 +460,8 @@ pub fn caution_well() -> Frame {
     Frame::new()
         .fill(palette.well)
         .stroke(Stroke::new(1.0, palette.warn))
-        .corner_radius(Radius::Inset)
-        .inner_margin(Margin::same(10))
+        .corner_radius(Radius::Surface)
+        .inner_margin(Pad::Panel.all())
 }
 
 /// A compact danger notice inside a dashboard or editor page: the danger wash as ground,
@@ -487,8 +476,8 @@ pub fn danger_well() -> Frame {
     Frame::new()
         .fill(palette.danger_wash)
         .stroke(Stroke::new(1.0, palette.danger_edge))
-        .corner_radius(Radius::Inset)
-        .inner_margin(Margin::same(10))
+        .corner_radius(Radius::Surface)
+        .inner_margin(Pad::Panel.all())
 }
 
 /// A small caller-coloured detail chip (Campaign's per-frame medal breakdown). Distinct
@@ -500,7 +489,7 @@ pub fn medal_detail_pill(color: Color32) -> Frame {
         .fill(color.gamma_multiply(0.18))
         .corner_radius(Radius::Surface)
         .stroke(Stroke::new(1.0, color.gamma_multiply(0.7)))
-        .inner_margin(Margin::symmetric(7, 3))
+        .inner_margin(Pad::by(Pad::Snug, Pad::Tight))
 }
 
 /// Campaign's medal-threshold chip and its text ink.
@@ -513,18 +502,14 @@ pub fn campaign_medal_threshold_pill(color: Color32, lit: bool) -> (Frame, Color
     let (fill, ring, text) = if lit {
         (color.gamma_multiply(0.28), color, color)
     } else {
-        (
-            crate::design::palette::gray_tier(palette, 0x1a),
-            crate::design::palette::gray_tier(palette, 0x2a),
-            crate::design::palette::gray_tier(palette, 0x5a),
-        )
+        (palette.panel, palette.edge, palette.fg_faint)
     };
     (
         Frame::NONE
             .fill(fill)
             .corner_radius(Radius::Surface)
             .stroke(Stroke::new(1.0, ring))
-            .inner_margin(Margin::symmetric(10, 5)),
+            .inner_margin(Pad::by(Pad::Panel, Pad::Tight)),
         text,
     )
 }
@@ -538,6 +523,7 @@ pub fn campaign_card_frame() -> Frame {
         .fill(crate::design::palette::current().panel)
         .corner_radius(Radius::Overlay)
         .stroke(Stroke::new(1.0, crate::components::glass_ring()))
+        // Deliberately roomier than `Pad::Dialog`: a whole-screen briefing, one step past a modal.
         .inner_margin(Margin::same(30))
         .shadow(egui::epaint::Shadow {
             offset: [0, 24],
@@ -592,17 +578,20 @@ pub fn help_sheet() -> Frame {
 /// owns the nav's chrome" should still have one answer even though its shape is conditional.
 pub fn nav_panel(collapsed: bool) -> Frame {
     let palette = crate::design::palette::current();
-    Frame::NONE
-        .fill(crate::design::palette::gray_tier(palette, 0x0f))
-        .inner_margin(Margin {
-            left: if collapsed { 7 } else { 18 },
-            right: if collapsed { 7 } else { 14 },
-            // 8, not 10: the scope selector's top then sits exactly where the reserved
-            // band seats its 30 pt controls ((46 - 30) / 2), so the two align across the
-            // sidebar seam instead of drifting 2 pt apart.
-            top: if cfg!(target_os = "macos") { 22 } else { 8 },
-            bottom: 18,
-        })
+    Frame::NONE.fill(palette.well).inner_margin(Margin {
+        // 7 collapsed: the icon rail's own gutter, narrower than any `Pad` tier.
+        left: if collapsed { 7 } else { Pad::Dialog.pt() },
+        right: if collapsed { 7 } else { Pad::Card.pt() },
+        // 8, not 10: the scope selector's top then sits exactly where the reserved
+        // band seats its 30 pt controls ((46 - 30) / 2), so the two align across the
+        // sidebar seam instead of drifting 2 pt apart.
+        top: if cfg!(target_os = "macos") {
+            22
+        } else {
+            Pad::Snug.pt()
+        },
+        bottom: Pad::Dialog.pt(),
+    })
 }
 
 /// Continue the navigation/content boundary from the top of a central body downward.
@@ -631,7 +620,7 @@ mod tests {
     fn danger_banner_fills_with_the_danger_ground_and_pads_symmetrically() {
         let frame = danger_banner();
         assert_eq!(frame.fill, crate::design::palette::current().danger_fill);
-        assert_eq!(frame.inner_margin, Margin::symmetric(8, 4));
+        assert_eq!(frame.inner_margin, Pad::by(Pad::Snug, Pad::Tight));
     }
 
     #[test]
@@ -680,7 +669,7 @@ mod tests {
     fn scene_builder_docks_preserve_their_asymmetric_gutters_and_shell_clearance() {
         let left = scene_builder_observations_dock(62);
         let right = scene_builder_body_editor_dock();
-        let ground = crate::design::palette::gray_tier(crate::design::palette::current(), 0x0f);
+        let ground = crate::design::palette::current().well;
 
         assert_eq!(left.fill, ground);
         assert_eq!(right.fill, ground);
@@ -738,32 +727,27 @@ mod tests {
     }
 
     #[test]
-    fn feedback_strip_matches_its_gray_tier_fill_stroke_and_radius() {
+    fn feedback_strip_matches_its_card_fill_stroke_and_radius() {
         let palette = crate::design::palette::current();
         let frame = feedback_strip();
-        assert_eq!(frame.fill, crate::design::palette::gray_tier(palette, 0x18));
+        assert_eq!(frame.fill, palette.panel);
         assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Surface));
         assert_eq!(frame.stroke.width, 1.0);
-        assert_eq!(
-            frame.stroke.color,
-            crate::design::palette::gray_tier(palette, 0x2c)
-        );
-        assert_eq!(frame.inner_margin, Margin::same(9));
+        assert_eq!(frame.stroke.color, palette.edge);
+        assert_eq!(frame.inner_margin, Pad::Panel.all());
     }
 
     #[test]
-    fn editor_card_is_a_deeper_well_with_a_wider_radius_and_margin_than_feedback() {
+    fn editor_card_shares_the_card_ground_and_edge_with_a_wider_margin_than_feedback() {
         let palette = crate::design::palette::current();
         let card = editor_card();
-        assert_eq!(card.fill, crate::design::palette::gray_tier(palette, 0x14));
+        assert_eq!(card.fill, palette.panel);
         assert_eq!(card.corner_radius, CornerRadius::from(Radius::Surface));
-        assert_eq!(
-            card.stroke.color,
-            crate::design::palette::gray_tier(palette, 0x28)
-        );
-        assert_eq!(card.inner_margin, Margin::same(13));
-        // The selected object's card reads as visually deeper than a transient strip.
-        assert_ne!(card.fill, feedback_strip().fill);
+        assert_eq!(card.stroke.color, palette.edge);
+        assert_eq!(card.inner_margin, Pad::Card.all());
+        // One card ground and edge; only the margin tells the editor card from a strip.
+        assert_eq!(card.fill, feedback_strip().fill);
+        assert!(card.inner_margin.left > feedback_strip().inner_margin.left);
     }
 
     #[test]
@@ -774,22 +758,17 @@ mod tests {
             let idle = selectable_card(false);
             let selected = selectable_card(true);
 
-            assert_eq!(idle.fill, crate::design::palette::gray_tier(palette, 0x15));
-            assert_eq!(
-                idle.stroke,
-                Stroke::new(1.0, crate::design::palette::gray_tier(palette, 0x26))
-            );
-            assert_eq!(
-                selected.fill,
-                crate::design::palette::gray_tier(palette, 0x1a)
-            );
+            assert_eq!(idle.fill, palette.panel);
+            assert_eq!(idle.stroke, Stroke::new(1.0, palette.edge));
+            assert_eq!(selected.fill, palette.selected_ground());
+            assert_ne!(selected.fill, idle.fill);
             assert_eq!(
                 selected.stroke,
                 Stroke::new(1.0, crate::design::palette::accent().gamma_multiply(0.6))
             );
             for frame in [idle, selected] {
                 assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Surface));
-                assert_eq!(frame.inner_margin, Margin::same(16));
+                assert_eq!(frame.inner_margin, Pad::Card.all());
             }
         }
         crate::design::palette::set_current_theme(0);
@@ -801,7 +780,7 @@ mod tests {
         assert_eq!(frame.fill, crate::design::palette::overstage_glass(0xF2));
         assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Surface));
         assert_eq!(frame.stroke.color, crate::design::palette::overstage_ring());
-        assert_eq!(frame.inner_margin, Margin::same(12));
+        assert_eq!(frame.inner_margin, Pad::Panel.all());
     }
 
     #[test]
@@ -813,7 +792,7 @@ mod tests {
             frame.stroke,
             Stroke::new(1.0, crate::components::glass_ring())
         );
-        assert_eq!(frame.inner_margin, Margin::same(22));
+        assert_eq!(frame.inner_margin, Pad::Dialog.all());
         assert_eq!(
             frame.shadow,
             egui::epaint::Shadow {
@@ -1079,7 +1058,7 @@ mod tests {
         assert_eq!(error.stroke, Stroke::new(1.0, palette.danger_edge));
         for frame in [info, error] {
             assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Surface));
-            assert_eq!(frame.inner_margin, Margin::symmetric(12, 9));
+            assert_eq!(frame.inner_margin, Pad::by(Pad::Panel, Pad::Snug));
             assert_eq!(
                 frame.shadow,
                 egui::epaint::Shadow {
@@ -1153,7 +1132,7 @@ mod tests {
         assert_eq!(frame.fill, palette.panel);
         assert_eq!(frame.stroke, Stroke::new(1.0, palette.edge));
         assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Surface));
-        assert_eq!(frame.inner_margin, Margin::symmetric(14, 12));
+        assert_eq!(frame.inner_margin, Pad::by(Pad::Card, Pad::Panel));
     }
 
     /// The mirror of the case above: when the FIRST panel is the taller one, the second
@@ -1307,21 +1286,14 @@ mod tests {
         let well = editor_well();
         assert_eq!(well.fill, palette.well);
         assert_eq!(well.stroke.color, palette.edge);
-        assert_eq!(well.corner_radius, CornerRadius::from(Radius::Inset));
-        assert_eq!(well.inner_margin, Margin::same(14));
+        assert_eq!(well.corner_radius, CornerRadius::from(Radius::Surface));
+        assert_eq!(well.inner_margin, Pad::Card.all());
 
         let compact = compact_editor_well();
-        assert_eq!(
-            compact.fill,
-            crate::design::palette::gray_tier(palette, 0x16)
-        );
+        assert_eq!(compact.fill, palette.well);
         assert_eq!(compact.stroke.color, palette.edge);
-        assert_eq!(compact.corner_radius, CornerRadius::from(Radius::Inset));
-        assert_eq!(compact.inner_margin, Margin::symmetric(6, 4));
-        assert_ne!(
-            well.fill, compact.fill,
-            "the full well and the compact key/value well must not collapse to one tone"
-        );
+        assert_eq!(compact.corner_radius, CornerRadius::from(Radius::Surface));
+        assert_eq!(compact.inner_margin, Pad::by(Pad::Snug, Pad::Tight));
         assert!(
             well.inner_margin.left > compact.inner_margin.left,
             "the full-width well must pad wider than the compact one"
@@ -1335,7 +1307,7 @@ mod tests {
         assert_eq!(frame.fill, palette.well);
         assert_eq!(frame.stroke, Stroke::new(1.0, palette.edge));
         assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Surface));
-        assert_eq!(frame.inner_margin, Margin::symmetric(12, 8));
+        assert_eq!(frame.inner_margin, Pad::by(Pad::Panel, Pad::Snug));
     }
 
     #[test]
@@ -1344,8 +1316,8 @@ mod tests {
         let frame = caution_well();
         assert_eq!(frame.fill, palette.well);
         assert_eq!(frame.stroke, Stroke::new(1.0, palette.warn));
-        assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Inset));
-        assert_eq!(frame.inner_margin, Margin::same(10));
+        assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Surface));
+        assert_eq!(frame.inner_margin, Pad::Panel.all());
     }
 
     #[test]
@@ -1354,8 +1326,8 @@ mod tests {
         let frame = danger_well();
         assert_eq!(frame.fill, palette.danger_wash);
         assert_eq!(frame.stroke, Stroke::new(1.0, palette.danger_edge));
-        assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Inset));
-        assert_eq!(frame.inner_margin, Margin::same(10));
+        assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Surface));
+        assert_eq!(frame.inner_margin, Pad::Panel.all());
     }
 
     #[test]
@@ -1365,7 +1337,7 @@ mod tests {
         assert_eq!(frame.fill, color.gamma_multiply(0.18));
         assert_eq!(frame.stroke, Stroke::new(1.0, color.gamma_multiply(0.7)));
         assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Surface));
-        assert_eq!(frame.inner_margin, Margin::symmetric(7, 3));
+        assert_eq!(frame.inner_margin, Pad::by(Pad::Snug, Pad::Tight));
         // A different caller colour must still land on the same geometry — only the
         // colour-derived fill/stroke are allowed to move.
         let other = medal_detail_pill(Color32::from_rgb(0x99, 0x00, 0x44));
@@ -1381,18 +1353,15 @@ mod tests {
         let (idle, idle_text) = campaign_medal_threshold_pill(color, false);
         let (lit, lit_text) = campaign_medal_threshold_pill(color, true);
 
-        assert_eq!(idle.fill, crate::design::palette::gray_tier(palette, 0x1a));
-        assert_eq!(
-            idle.stroke,
-            Stroke::new(1.0, crate::design::palette::gray_tier(palette, 0x2a))
-        );
-        assert_eq!(idle_text, crate::design::palette::gray_tier(palette, 0x5a));
+        assert_eq!(idle.fill, palette.panel);
+        assert_eq!(idle.stroke, Stroke::new(1.0, palette.edge));
+        assert_eq!(idle_text, palette.fg_faint);
         assert_eq!(lit.fill, color.gamma_multiply(0.28));
         assert_eq!(lit.stroke, Stroke::new(1.0, color));
         assert_eq!(lit_text, color);
         for frame in [idle, lit] {
             assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Surface));
-            assert_eq!(frame.inner_margin, Margin::symmetric(10, 5));
+            assert_eq!(frame.inner_margin, Pad::by(Pad::Panel, Pad::Tight));
         }
     }
 
@@ -1440,10 +1409,10 @@ mod tests {
         let palette = crate::design::palette::current();
         let open = nav_panel(false);
         let collapsed = nav_panel(true);
-        assert_eq!(open.fill, crate::design::palette::gray_tier(palette, 0x0f));
+        assert_eq!(open.fill, palette.well);
         assert_eq!(collapsed.fill, open.fill);
-        assert_eq!(open.inner_margin.left, 18);
-        assert_eq!(open.inner_margin.right, 14);
+        assert_eq!(open.inner_margin.left, Pad::Dialog.pt());
+        assert_eq!(open.inner_margin.right, Pad::Card.pt());
         assert_eq!(collapsed.inner_margin.left, 7);
         assert_eq!(collapsed.inner_margin.right, 7);
         assert_eq!(open.inner_margin.bottom, 18);

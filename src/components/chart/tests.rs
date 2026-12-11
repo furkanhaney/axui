@@ -126,6 +126,22 @@ fn nice_ticks_lands_on_round_steps_and_covers_the_max() {
     );
 }
 
+/// A tick above the data's peak used to be clamped to the top edge and printed over
+/// the tick below it (data peaking at 48: "50" drawn on "40").
+#[test]
+fn every_y_tick_gets_its_own_height() {
+    for peak in [48.0, 9.5, 101.0, 77_997_868.0, 1.0] {
+        let (top, ticks) = y_scale(peak, 6);
+        assert!(top >= peak);
+        let fracs: Vec<f64> = ticks.iter().map(|t| t / top).collect();
+        assert!(
+            fracs.iter().all(|f| (0.0..=1.0).contains(f)),
+            "{peak}: {fracs:?}"
+        );
+        assert!(fracs.windows(2).all(|w| w[1] > w[0]), "{peak}: {fracs:?}");
+    }
+}
+
 #[test]
 fn nice_ticks_handles_a_zero_max() {
     assert_eq!(nice_ticks(0.0, 6), vec![0.0]);

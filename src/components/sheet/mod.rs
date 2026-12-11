@@ -12,13 +12,17 @@
 
 use egui::{Align2, Id, Pos2, Rect, Sense, Stroke, Vec2};
 
+use crate::design::geometry::{Height, Pad, Radius};
 use crate::design::icons::{draw_icon, Icon};
 use crate::design::typography::Token;
 
 /// The title bar's height, and the close button's square.
 pub const HEADER_H: f32 = 44.0;
-const CLOSE: f32 = 32.0;
-const MARGIN: f32 = 12.0;
+const CLOSE: f32 = Height::Control.pt();
+/// The gap between the sheet and the page edge.
+const MARGIN: f32 = Pad::Panel.pt() as f32;
+/// The inset of the title and of the body: the dialog tier.
+const INSET: f32 = Pad::Dialog.pt() as f32;
 const MAX_W: f32 = 560.0;
 
 /// What the sheet reported this frame.
@@ -86,7 +90,7 @@ pub fn show(
         .show(ctx, |ui| {
             let (rect, resp) = ui.allocate_exact_size(page.size(), Sense::click());
             ui.painter()
-                .rect_filled(rect, 0.0, egui::Color32::from_black_alpha(90));
+                .rect_filled(rect, 0.0, crate::design::palette::modal_scrim());
             // WCAG 2.2 SC 4.1.2: this dismiss-on-click backdrop is real, page-covering
             // click-sensed surface — and so a real, keyboard-focusable Tab stop — that
             // painted no accessible name at all before this. Naming it also makes it a
@@ -111,7 +115,7 @@ pub fn show(
             egui::Frame::NONE
                 .fill(pal.panel)
                 .stroke(Stroke::new(1.0, pal.edge))
-                .corner_radius(12.0)
+                .corner_radius(Radius::Overlay)
                 .show(ui, |ui| {
                     ui.set_width(w - 2.0);
                     // the title bar: the title, and Close at its right
@@ -120,7 +124,7 @@ pub fn show(
                     let name = Token::CardTitle.layout_no_wrap(ui.painter(), title, pal.fg);
                     ui.painter().galley(
                         Align2::LEFT_CENTER
-                            .anchor_size(Pos2::new(bar.left() + 16.0, bar.center().y), name.size())
+                            .anchor_size(Pos2::new(bar.left() + INSET, bar.center().y), name.size())
                             .min,
                         name,
                         pal.fg,
@@ -130,13 +134,16 @@ pub fn show(
                         Vec2::splat(CLOSE),
                     );
                     let close = ui.interact(close_rect, id.with("close"), Sense::click());
-                    close.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Close")
-                    });
-                    if close.hovered() {
-                        ui.painter().rect_filled(close_rect, 8.0, pal.well);
+                    crate::components::a11y_label(&close, "Close");
+                    let t = crate::components::hover_t(ui, &close);
+                    if t > 0.0 {
+                        ui.painter().rect_filled(
+                            close_rect,
+                            Radius::Surface,
+                            pal.well.gamma_multiply(t),
+                        );
                     }
-                    crate::components::focus_ring(ui.painter(), &close, 8.0);
+                    crate::components::focus_ring(ui.painter(), &close, Radius::Surface);
                     draw_icon(ui.painter(), close_rect.shrink(8.0), Icon::Close, pal.fg);
                     if close.clicked() {
                         closed = true;
@@ -152,8 +159,8 @@ pub fn show(
                         .max_height(max_h - HEADER_H - 2.0)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
-                            egui::Frame::NONE.inner_margin(16.0).show(ui, |ui| {
-                                ui.set_width(w - 34.0);
+                            egui::Frame::NONE.inner_margin(INSET as i8).show(ui, |ui| {
+                                ui.set_width(w - 2.0 - 2.0 * INSET);
                                 body(ui);
                             });
                         });
@@ -163,7 +170,7 @@ pub fn show(
     // Keep the sheet directly above it across reopenings without raising either
     // above independent foreground popups belonging to the sheet.
     ctx.set_sublayer(backdrop.response.layer_id, sheet.response.layer_id);
-    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+    let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     // a tap outside: the backdrop's own click, which the sheet's widgets
     // (above it) never share
     let outside = backdrop.inner.clicked()

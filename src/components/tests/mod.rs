@@ -341,7 +341,7 @@ fn meter_pill_reads_progress_and_falls_back_when_untouched() {
                 barely.width() > plain.width(),
                 "done/total reads wider than a bare count"
             );
-            assert!(done.height() == 24.0 && mid.height() == 24.0);
+            assert!(done.height() == 26.0 && mid.height() == 26.0);
 
             // The width predictor agrees with the rect the pill actually paints.
             let predicted = count_pill_width(p, &PillGlyph::Image, "12");
@@ -1245,8 +1245,7 @@ fn thumb_tile_ring_color_matches_hand_computed_accent_blend() {
             thumb_tile(ui.painter(), rect, None, 'a', 0.0);
         });
     });
-    let expected_untouched_ring =
-        crate::design::palette::gray_tier(crate::design::palette::current(), 0x30);
+    let expected_untouched_ring = crate::design::palette::current().edge;
     assert!(
         untouched.shapes.iter().any(|cs| matches!(
             &cs.shape,
@@ -1351,8 +1350,8 @@ fn stat_value_paints_value_and_label_at_hand_computed_pixel_positions() {
     });
 
     let pal = crate::design::palette::current();
-    let value_ink = crate::design::palette::gray_tier(pal, 0xe2);
-    let label_ink = crate::design::palette::gray_tier(pal, 0x88);
+    let value_ink = pal.fg;
+    let label_ink = pal.fg_faint;
 
     let mut value_shape = None;
     let mut label_shape = None;
@@ -1559,7 +1558,7 @@ fn card_hover_geometry_matches_hand_computed_shadow_and_ring() {
         "an unhovered first frame must report t == 0.0"
     );
     let has_shadow_at_zero = initial.shapes.iter().any(|cs| {
-        matches!(&cs.shape, egui::epaint::Shape::Rect(r) if r.corner_radius.nw == 16 || r.corner_radius.nw == 14)
+        matches!(&cs.shape, egui::epaint::Shape::Rect(r) if r.corner_radius.nw == 15 || r.corner_radius.nw == 12)
     });
     assert!(
         !has_shadow_at_zero,
@@ -1595,10 +1594,10 @@ fn card_hover_geometry_matches_hand_computed_shadow_and_ring() {
     let mut ring_found = false;
     for cs in &output.shapes {
         if let egui::epaint::Shape::Rect(r) = &cs.shape {
-            if r.corner_radius.nw == 16 {
+            if r.corner_radius.nw == 15 {
                 shadow_outer_alpha = Some(r.fill.a());
             }
-            if r.corner_radius.nw == 14 {
+            if r.corner_radius.nw == 12 {
                 shadow_inner_alpha = Some(r.fill.a());
             }
             if r.corner_radius.nw == 10 {
@@ -1644,7 +1643,7 @@ fn create_card_plus_and_label_sit_at_hand_computed_x_offsets() {
     let output = ctx.run(raw_input(400.0, 300.0), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             top.set(ui.next_widget_position());
-            let ink = crate::design::palette::gray_tier(crate::design::palette::current(), 0xa6);
+            let ink = crate::design::palette::current().fg_dim;
             plus_w.set(
                 Token::CardTitle
                     .layout_no_wrap(ui.painter(), "+   ", ink)

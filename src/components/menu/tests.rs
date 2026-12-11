@@ -649,7 +649,7 @@ fn menu_bar_width_sums_each_chips_padded_label() {
             let file_and_view = vec![Menu::new("File", vec![]), Menu::new("View", vec![])];
             assert_eq!(
                 width(ui, &file_and_view),
-                label_width("File") + label_width("View") + 5.0,
+                label_width("File") + label_width("View") + 4.0,
                 "two chips sum, they do not share or overwrite one another's width"
             );
         });

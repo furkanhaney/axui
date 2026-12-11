@@ -24,6 +24,7 @@
 
 use egui::{Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, Vec2};
 
+use crate::design::geometry::Radius;
 use crate::design::icons::{draw_icon, Icon};
 use crate::design::palette::Palette;
 use crate::design::typography::Token;
@@ -377,15 +378,15 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
                         Sense::click(),
                     );
                     crate::components::a11y_label(&response, label);
-                    crate::components::focus_ring(ui.painter(), &response, 5.0);
-                    out.mark_clicked = response.on_hover_text(label).clicked();
+                    crate::components::focus_ring(ui.painter(), &response, Radius::Inset);
+                    out.mark_clicked = crate::components::tooltip(response, label).clicked();
                 }
             }
             if let Some(switcher) = app_switcher {
                 let hit_rect = mark_rect.expand(8.0);
                 let response = ui.interact(hit_rect, ui.id().with("app-switcher"), Sense::click());
                 crate::components::a11y_label(&response, "Switch app");
-                let response = response.on_hover_text("Switch app");
+                let response = crate::components::tooltip(response, "Switch app");
                 let open =
                     egui::Popup::is_id_open(ctx, egui::Popup::default_response_id(&response));
                 let hover = ctx.animate_bool(response.id.with("hover"), response.hovered() || open);
@@ -397,8 +398,8 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
                     ui.painter().rect_filled(
                         attached,
                         egui::CornerRadius {
-                            nw: 5,
-                            ne: 5,
+                            nw: Radius::Inset.pt() as u8,
+                            ne: Radius::Inset.pt() as u8,
                             sw: 0,
                             se: 0,
                         },
@@ -407,11 +408,16 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
                 } else if hover > 0.0 {
                     ui.painter().rect_filled(
                         hit_rect,
-                        5.0,
+                        Radius::Inset,
                         palette.accent_soft.gamma_multiply(hover),
                     );
                 }
-                crate::components::focus_ring_at(ui.painter(), hit_rect, response.has_focus(), 5.0);
+                crate::components::focus_ring_at(
+                    ui.painter(),
+                    hit_rect,
+                    response.has_focus(),
+                    Radius::Inset,
+                );
                 // Flush with the mark: no margin and no edge, so the open menu and
                 // the mark it hangs from read as one surface (owner, 2026-09-22).
                 let popup_frame = crate::components::menu::popup_frame()
@@ -522,7 +528,7 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
                                     ink,
                                 );
                                 if response.hovered() {
-                                    response.clone().on_hover_text(app.window_title);
+                                    crate::components::tooltip(response.clone(), app.window_title);
                                 }
                                 let closed = switcher.closable && {
                                     let x_rect = Rect::from_min_max(
@@ -774,7 +780,7 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
                         Pos2::new(window_left, rect.bottom()),
                     ),
                     state,
-                    &palette,
+                    palette,
                 );
             }
             if window_controls {
@@ -977,7 +983,8 @@ fn window_control(
     );
     let response = ui.interact(rect, ui.id().with(accessible), Sense::click());
     crate::components::a11y_label(&response, accessible);
-    if response.hovered() {
+    let t = crate::components::hover_t(ui, &response);
+    if t > 0.0 {
         ui.painter().rect_filled(
             rect,
             0.0,
@@ -985,7 +992,8 @@ fn window_control(
                 palette.danger_wash
             } else {
                 palette.accent_soft
-            },
+            }
+            .gamma_multiply(t),
         );
     }
     crate::components::focus_ring(ui.painter(), &response, 0.0);

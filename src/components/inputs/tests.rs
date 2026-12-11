@@ -14,7 +14,7 @@ fn frame(ctx: &egui::Context, events: Vec<egui::Event>, mut show: impl FnMut(&mu
 
 #[test]
 fn displaying_imported_values_does_not_repair_them() {
-    let ctx = egui::Context::default();
+    let ctx = crate::testing::drive::context();
     let mut number = -2.0;
     let mut choice = 99;
     let mut rgba = [193, 71, 29, 0];
@@ -46,7 +46,7 @@ fn displaying_imported_values_does_not_repair_them() {
 
 #[test]
 fn opening_transparent_colour_preserves_hidden_channels() {
-    let ctx = egui::Context::default();
+    let ctx = crate::testing::drive::context();
     let mut rgba = [193, 71, 29, 0];
     let mut center = egui::Pos2::ZERO;
     frame(&ctx, vec![], |ui| {
@@ -88,7 +88,7 @@ fn opening_transparent_colour_preserves_hidden_channels() {
 
 #[test]
 fn numeric_text_rejects_nonfinite_and_clamps_valid_edits() {
-    let ctx = egui::Context::default();
+    let ctx = crate::testing::drive::context();
     let mut value = 2.0;
     let mut id = egui::Id::NULL;
     let mut changed = false;
@@ -155,7 +155,7 @@ fn numeric_text_rejects_nonfinite_and_clamps_valid_edits() {
 #[cfg(feature = "accesskit")]
 #[test]
 fn numeric_accessibility_actions_obey_same_domain_contract() {
-    let ctx = egui::Context::default();
+    let ctx = crate::testing::drive::context();
     ctx.enable_accesskit();
     let mut value = 2.0;
     let mut id = egui::Id::NULL;
@@ -233,7 +233,7 @@ fn editors_expose_named_roles_and_current_values() {
 #[cfg(feature = "accesskit")]
 #[test]
 fn nonfinite_accessibility_input_cannot_cast_to_an_integer() {
-    let ctx = egui::Context::default();
+    let ctx = crate::testing::drive::context();
     ctx.enable_accesskit();
     let mut value = 1920_u32;
     let mut id = egui::Id::NULL;
@@ -266,7 +266,7 @@ fn nonfinite_accessibility_input_cannot_cast_to_an_integer() {
 
 #[test]
 fn a_large_choice_filter_hides_nonmatches_without_changing_selection() {
-    let ctx = egui::Context::default();
+    let ctx = crate::testing::drive::context();
     let names: Vec<_> = (0..20).map(|i| format!("Option {i}")).collect();
     let mut choice = 7;
     let mut combo = egui::Id::NULL;
@@ -323,7 +323,7 @@ fn a_large_choice_filter_hides_nonmatches_without_changing_selection() {
 
 #[test]
 fn clicking_the_filter_keeps_a_large_choice_popup_open() {
-    let ctx = egui::Context::default();
+    let ctx = crate::testing::drive::context();
     let names: Vec<_> = (0..20).map(|i| format!("Option {i}")).collect();
     let mut choice = 7;
     let mut rect = egui::Rect::NOTHING;
@@ -342,7 +342,6 @@ fn clicking_the_filter_keeps_a_large_choice_popup_open() {
     };
     frame(&ctx, vec![], &mut show);
     // Open the same popup the pointer would open, then let it settle its bounds.
-    drop(show);
     egui::Popup::open_id(&ctx, combo.with("popup"));
     for _ in 0..3 {
         frame(&ctx, vec![], |ui| {
@@ -381,6 +380,6 @@ fn clicking_the_filter_keeps_a_large_choice_popup_open() {
             },
         );
     }
-    assert!(egui::ComboBox::is_open(&ctx, combo));
+    assert!(egui::Popup::is_id_open(&ctx, combo.with("popup")));
     assert_eq!(choice, 7);
 }

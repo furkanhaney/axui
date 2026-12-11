@@ -18,7 +18,11 @@
 use egui::{Color32, Rect, Sense, Stroke, StrokeKind, Vec2};
 
 use crate::design::palette;
+use crate::design::palette::lerp_color;
 use crate::design::typography::Token;
+
+/// Swatch corner: a small fill inside a ring, so the inset tier.
+const R: crate::design::geometry::Radius = crate::design::geometry::Radius::Inset;
 
 /// The standard chip. Two of them plus the gap fit the same lane as one control.
 pub const SWATCH: f32 = 20.0;
@@ -84,7 +88,7 @@ pub fn color_field(
         info.current_text_value = Some(to_hex(*rgba));
         info
     });
-    response.on_hover_text(format!("{} {}", name.0, to_hex(*rgba)))
+    crate::components::tooltip(response, &format!("{} {}", name.0, to_hex(*rgba)))
 }
 
 /// The checkerboard that says "this is see-through".
@@ -93,7 +97,7 @@ pub fn color_field(
 /// two apart until they print.
 fn checker(painter: &egui::Painter, rect: Rect) {
     let theme = palette::current();
-    painter.rect_filled(rect, 3.0, theme.panel);
+    painter.rect_filled(rect, R, theme.panel);
     let dark = palette::at_alpha(theme.fg, 36);
     let mut y = rect.top();
     let mut row = 0;
@@ -133,22 +137,21 @@ pub fn swatch(
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     let theme = palette::current();
+    let hover = crate::components::hover_t(ui, &response);
     let painter = ui.painter();
     if rgba[3] < 255 {
         checker(painter, rect);
     }
-    painter.rect_filled(rect, 3.0, to_color32(rgba));
+    painter.rect_filled(rect, R, to_color32(rgba));
     // The ring is OUTSIDE the fill, so a chip of the accent colour is still legible
     // as selected — an inner ring in the same colour would vanish.
     let ring = if selected {
         Stroke::new(2.0_f32, theme.accent)
-    } else if response.hovered() {
-        Stroke::new(1.0_f32, theme.fg_dim)
     } else {
-        Stroke::new(1.0_f32, theme.edge)
+        Stroke::new(1.0_f32, lerp_color(theme.edge, theme.fg_dim, hover))
     };
-    painter.rect_stroke(rect, 3.0, ring, StrokeKind::Outside);
-    crate::components::focus_ring(painter, &response, 3.0);
+    painter.rect_stroke(rect, R, ring, StrokeKind::Outside);
+    crate::components::focus_ring(painter, &response, R);
     crate::components::a11y_toggle(&response, label, selected);
     response
 }
@@ -161,21 +164,20 @@ pub fn swatch(
 pub fn none_swatch(ui: &mut egui::Ui, size: f32, selected: bool, label: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     let theme = palette::current();
+    let hover = crate::components::hover_t(ui, &response);
     let painter = ui.painter();
-    painter.rect_filled(rect, 3.0, theme.well);
+    painter.rect_filled(rect, R, theme.well);
     painter.line_segment(
         [rect.right_top(), rect.left_bottom()],
         Stroke::new(1.5_f32, theme.danger),
     );
     let ring = if selected {
         Stroke::new(2.0_f32, theme.accent)
-    } else if response.hovered() {
-        Stroke::new(1.0_f32, theme.fg_dim)
     } else {
-        Stroke::new(1.0_f32, theme.edge)
+        Stroke::new(1.0_f32, lerp_color(theme.edge, theme.fg_dim, hover))
     };
-    painter.rect_stroke(rect, 3.0, ring, StrokeKind::Outside);
-    crate::components::focus_ring(painter, &response, 3.0);
+    painter.rect_stroke(rect, R, ring, StrokeKind::Outside);
+    crate::components::focus_ring(painter, &response, R);
     crate::components::a11y_toggle(&response, label, selected);
     response
 }

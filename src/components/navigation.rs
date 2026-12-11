@@ -32,19 +32,18 @@ pub fn nav_item_icon_collapsible(
     nav_item_icon_collapsible_response(ui, label, icon, selected, indent, collapsed).clicked()
 }
 
-/// Response-returning form of [`nav_item_icon_collapsible`]. The ordinary wrapper keeps the
-/// compact click API; application shells use this form when hover has useful intent semantics,
-/// such as asynchronously warming a destination's data before activation.
+/// A navigation row's label size relative to the body text.
 pub const NAV_LABEL_SCALE: f32 = 1.10;
 /// Navigation rows are one contiguous sequence. Kept as a public zero for the application
 /// shells that still call `add_space(NAV_ROW_GAP)` after each row.
 pub const NAV_ROW_GAP: f32 = 0.0;
 
-const NAV_ROW_HEIGHT: f32 = 38.0;
+const NAV_ROW_HEIGHT: f32 = crate::design::geometry::Height::Row.pt();
 const NAV_CONTENT_INSET: f32 = 10.0;
 
 /// [`nav_item_icon_collapsible`] returning the full [`Response`](egui::Response) rather
-/// than a click flag, for callers that need hover, context menus, or drag state.
+/// than a click flag, for callers that need hover, context menus, or drag state (an app
+/// shell can warm a destination's data on hover, before the click).
 ///
 /// Neutralizes egui's inter-widget gap for its own allocation, so consecutive rows share an
 /// exact edge and the selected row can own that edge instead of floating between two
@@ -145,9 +144,9 @@ fn row(
     let pal = crate::design::palette::current();
     let p = ui.painter();
     let fill = if selected {
-        crate::design::palette::gray_tier(pal, 0x20)
+        pal.panel
     } else {
-        crate::design::palette::gray_tier(pal, 0x19).gamma_multiply(t)
+        pal.panel.gamma_multiply(t)
     };
     p.rect_filled(slot, 0.0, fill);
     // Inactive rows contribute only their trailing separator. The active row replaces that
@@ -156,7 +155,7 @@ fn row(
     let divider_strength = if selected { 0.42 } else { 0.16 + 0.42 * t };
     let divider = Stroke::new(
         1.0,
-        crate::design::palette::gray_tier(pal, 0x70).gamma_multiply(divider_strength),
+        pal.fg_faint.gamma_multiply(divider_strength),
     );
     if selected {
         p.rect_stroke(slot, 0.0, divider, egui::StrokeKind::Inside);
@@ -174,8 +173,8 @@ fn row(
         pal.fg
     } else {
         lerp_color(
-            crate::design::palette::gray_tier(pal, 0x90),
-            crate::design::palette::gray_tier(pal, 0xc8),
+            pal.fg_faint,
+            pal.fg_dim,
             t,
         )
     };
@@ -191,8 +190,8 @@ fn row(
                 pal.fg
             } else {
                 lerp_color(
-                    crate::design::palette::gray_tier(pal, 0x72),
-                    crate::design::palette::gray_tier(pal, 0xa8),
+                    pal.fg_faint,
+                    pal.fg_dim,
                     t,
                 )
             };
@@ -204,7 +203,7 @@ fn row(
             );
         }
         a11y_toggle(&resp, label, selected);
-        return resp.on_hover_text(label);
+        return crate::components::tooltip(resp, label);
     }
     if let Some(icon) = icon {
         const ICON_SIZE: f32 = 16.0;
@@ -213,8 +212,8 @@ fn row(
             pal.fg
         } else {
             lerp_color(
-                crate::design::palette::gray_tier(pal, 0x72),
-                crate::design::palette::gray_tier(pal, 0xa8),
+                pal.fg_faint,
+                pal.fg_dim,
                 t,
             )
         };
@@ -247,12 +246,15 @@ fn row(
     );
     a11y_toggle(&resp, label, selected);
     if cut {
-        resp.on_hover_text(label)
+        crate::components::tooltip(resp, label)
     } else {
         resp
     }
 }
 
+/// Every `a11y_*` helper reports the control as enabled or not from the response
+/// (`ui.add_enabled_ui(false, …)` reaches assistive tech, not only the paint).
+///
 /// Register an accessible label + role for a hand-painted click-target. Atlas paints its own
 /// widget text via `painter.text(..)`, so egui never learns the label from a `Button`/`Label`
 /// widget — without telling it here, the control is an unnamed click box to a screen reader
@@ -262,14 +264,19 @@ fn row(
 /// exactly like the visual kit does. Use [`a11y_toggle`] instead when the control has an
 /// on/off/selected state (nav rows, tool/type pickers, layer visibility eyes).
 pub fn a11y_label(resp: &egui::Response, label: &str) {
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, resp.enabled(), label));
 }
 
 /// Like [`a11y_label`] but for a toggle/selectable control, carrying its selected state so a
 /// screen reader announces "selected"/"not selected".
 pub fn a11y_toggle(resp: &egui::Response, label: &str, selected: bool) {
     resp.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label)
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            resp.enabled(),
+            selected,
+            label,
+        )
     });
 }
 
@@ -279,7 +286,7 @@ pub fn a11y_toggle(resp: &egui::Response, label: &str, selected: bool) {
 /// lets the a11y tree (and kittest) tell a plugin's switch row from a nav row that happens
 /// to share its name ("Scenes" the sidebar tab vs "Scenes" the plugin).
 pub fn a11y_switch(resp: &egui::Response, label: &str, on: bool) {
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, label));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, resp.enabled(), on, label));
 }
 
 /// Name a DROPDOWN for assistive tech, keeping combo semantics.
@@ -289,7 +296,7 @@ pub fn a11y_switch(resp: &egui::Response, label: &str, on: bool) {
 /// (`kittest_every_interactive_node_is_named`) rejects it. Pass the stable purpose
 /// ("Seed mode", "Active entity"); the current value is already painted and announced.
 pub fn a11y_combo(resp: &egui::Response, label: &str) {
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, resp.enabled(), label));
 }
 
 /// Name a TEXT FIELD for assistive tech and expose its programmatic setter.
@@ -304,7 +311,7 @@ pub fn a11y_text_field(
     label: &str,
     value: &mut String,
 ) {
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, resp.enabled(), label));
     #[cfg(not(feature = "accesskit"))]
     let _ = (ui, value);
     #[cfg(feature = "accesskit")]
@@ -328,12 +335,25 @@ pub fn a11y_text_field(
     }
 }
 
+/// Name a DISCLOSURE (a fold header) and report whether it is expanded, so a screen
+/// reader says "Layers, expanded" instead of calling an open section "selected".
+pub fn a11y_disclosure(resp: &egui::Response, label: &str, expanded: bool) {
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::CollapsingHeader, resp.enabled(), label)
+    });
+    #[cfg(feature = "accesskit")]
+    resp.ctx
+        .accesskit_node_builder(resp.id, |node| node.set_expanded(expanded));
+    #[cfg(not(feature = "accesskit"))]
+    let _ = expanded;
+}
+
 /// Like [`a11y_label`] but for a hand-painted scrub/seek control, carrying its current value
 /// so a screen reader announces "Timeline, slider, 3" rather than an unnamed click box —
 /// and so `egui_kittest` can read the position back (`Role::Slider` + numeric value in the
 /// accessibility tree). Metadata only, exactly like its two siblings.
 pub fn a11y_slider(resp: &egui::Response, label: &str, value: f64) {
-    resp.widget_info(|| egui::WidgetInfo::slider(true, value, label));
+    resp.widget_info(|| egui::WidgetInfo::slider(resp.enabled(), value, label));
 }
 
 /// Attach hover help to a control — THE one hook for tooltips, for the same reason
@@ -485,7 +505,7 @@ pub fn gate_widget(
     if resp.clicked() || resp.has_focus() {
         resp.show_tooltip_text(help.clone());
     }
-    resp.clone().on_hover_text(help);
+    crate::components::tooltip(resp.clone(), &help);
     false
 }
 
@@ -519,7 +539,7 @@ pub fn dialog_footer(
         primary_clicked: false,
         secondary_clicked: false,
     };
-    ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 40.0),
+    ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), crate::design::geometry::Height::Button.pt()),
         egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let pw = derive_w(ui, primary);
         if button_primary(ui, pw, primary).clicked() {
@@ -544,7 +564,7 @@ pub fn dialog_footer(
 /// [`dialog_footer`] where both appear together: it owns the order, which differs by
 /// platform and is not a call site's decision.
 pub fn button_primary(ui: &mut egui::Ui, w: f32, label: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, crate::design::geometry::Height::Button.pt()), Sense::click());
     let t = hover_t(ui, &resp);
     let pal = crate::design::palette::current();
     let p = ui.painter();
@@ -568,7 +588,7 @@ pub fn button_primary(ui: &mut egui::Ui, w: f32, label: &str) -> egui::Response 
 
 /// The neutral secondary button (dialog "Cancel"/"Revert" tier).
 pub fn button_secondary(ui: &mut egui::Ui, w: f32, label: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, crate::design::geometry::Height::Button.pt()), Sense::click());
     let t = hover_t(ui, &resp);
     let pal = crate::design::palette::current();
     let p = ui.painter();
@@ -668,7 +688,7 @@ pub fn toolbar_menu_item(
     label: &str,
     selected: bool,
 ) -> egui::Response {
-    const HEIGHT: f32 = 30.0;
+    const HEIGHT: f32 = crate::design::geometry::Height::Control.pt();
     const PAD: f32 = 12.0;
     const ICON: f32 = 15.0;
     const GAP: f32 = 10.0;
@@ -677,20 +697,21 @@ pub fn toolbar_menu_item(
         Sense::click(),
     );
     let pal = crate::design::palette::current();
-    if selected || resp.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            6.0,
-            crate::design::palette::gray_tier(pal, if selected { 0x34 } else { 0x26 }),
-        );
+    let t = hover_t(ui, &resp);
+    let radius = crate::design::geometry::Radius::Inset;
+    if selected {
+        ui.painter().rect_filled(rect, radius, pal.selected_ground());
+    } else if t > 0.0 {
+        ui.painter()
+            .rect_filled(rect, radius, pal.hover_ground().gamma_multiply(t));
     }
-    crate::components::focus_ring(ui.painter(), &resp, 6.0);
+    crate::components::focus_ring(ui.painter(), &resp, radius);
     let icon_center = Pos2::new(rect.left() + PAD + ICON * 0.5, rect.center().y);
     crate::design::icons::draw_icon(
         ui.painter(),
         Rect::from_center_size(icon_center, Vec2::splat(ICON)),
         icon,
-        crate::design::palette::gray_tier(pal, 0xb8),
+        pal.fg_dim,
     );
     Token::Control.paint(
         ui.painter(),
@@ -802,7 +823,7 @@ fn compact_state_button_style(
         CompactStateButtonKind::Accent(true) => (
             palette.accent_soft,
             Stroke::new(1.0, crate::design::palette::accent()),
-            crate::design::palette::gray_tier(palette, 0xe8),
+            palette.fg,
         ),
         CompactStateButtonKind::Accent(false) => (
             crate::design::palette::overstage_button(),
@@ -853,6 +874,8 @@ pub fn compact_state_button(
             .stroke(stroke)
             .corner_radius(egui::CornerRadius::same(CORNER)),
     );
+    hover_t(ui, &response);
+    crate::components::focus_ring(ui.painter(), &response, CORNER);
     a11y_toggle(&response, accessible_label.0, kind.selected());
     response
 }
@@ -865,7 +888,7 @@ fn toolbar_action_impl(
     kind: ToolbarActionKind,
     min_width: Option<f32>,
 ) -> egui::Response {
-    const HEIGHT: f32 = 30.0;
+    const HEIGHT: f32 = crate::design::geometry::Height::Control.pt();
     const ICON: f32 = 15.0;
     const PAD: f32 = 9.0;
     const GAP: f32 = 7.0;
@@ -884,13 +907,13 @@ fn toolbar_action_impl(
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, HEIGHT), Sense::click());
     let t = hover_t(ui, &resp);
     let pal = crate::design::palette::current();
-    let rest = crate::design::palette::gray_tier(pal, 0x17);
-    let hover = crate::design::palette::gray_tier(pal, 0x2c);
-    let quiet_ink = crate::design::palette::gray_tier(pal, 0xb8);
+    let rest = pal.panel;
+    let hover = pal.edge;
+    let quiet_ink = pal.fg_dim;
     let (fill, ring, ink) = match kind {
         ToolbarActionKind::Neutral => (
             lerp_color(rest, hover, t),
-            lerp_color(glass_ring(), crate::design::palette::gray_tier(pal, 0x48), t),
+            lerp_color(glass_ring(), pal.edge, t),
             lerp_color(quiet_ink, pal.fg, t),
         ),
         ToolbarActionKind::Selected => (
@@ -978,7 +1001,7 @@ pub fn chip_named(
     crate::components::labels::assert_visible_label_in_name(label, accessible_label);
     let galley = Token::Control.layout_no_wrap(ui.painter(), label, Color32::WHITE);
     let (_rect, resp) =
-        ui.allocate_exact_size(Vec2::new(galley.size().x + 22.0, 26.0), Sense::click());
+        ui.allocate_exact_size(Vec2::new(galley.size().x + 22.0, crate::design::geometry::Height::Chip.pt()), Sense::click());
     paint_chip(ui, &resp, label, accessible_label, kind);
     resp
 }
@@ -1014,7 +1037,7 @@ pub fn icon_button_at(
     kind: &IconButtonKind,
 ) -> egui::Response {
     let tooltip = tooltip.0;
-    let rect = Rect::from_min_size(top_left, Vec2::splat(26.0));
+    let rect = Rect::from_min_size(top_left, Vec2::splat(crate::design::geometry::Height::Chip.pt()));
     let resp = ui.interact(rect, ui.id().with(id_source), Sense::click());
     let t = hover_t(ui, &resp);
     let pal = crate::design::palette::current();
@@ -1035,7 +1058,7 @@ pub fn icon_button_at(
                 crate::design::palette::accent().gamma_multiply(0.5),
                 t,
             ),
-            lerp_color(crate::design::palette::gray_tier(pal, 0xc0), pal.fg, t),
+            lerp_color(pal.fg_dim, pal.fg, t),
         ),
     };
     let p = ui.painter();
@@ -1114,7 +1137,7 @@ pub fn chip_at(
     kind: ChipKind,
 ) -> egui::Response {
     let galley = Token::Control.layout_no_wrap(ui.painter(), label, Color32::WHITE);
-    let rect = Rect::from_min_size(pos, Vec2::new(galley.size().x + 22.0, 26.0));
+    let rect = Rect::from_min_size(pos, Vec2::new(galley.size().x + 22.0, crate::design::geometry::Height::Chip.pt()));
     let resp = ui.interact(rect, ui.id().with(id_source), Sense::click());
     paint_chip(ui, &resp, label, label, kind);
     resp
@@ -1130,7 +1153,7 @@ fn paint_chip(
     let rect = resp.rect;
     let t = hover_t(ui, resp);
     let pal = crate::design::palette::current();
-    let rest_ink = crate::design::palette::gray_tier(pal, 0xc0);
+    let rest_ink = pal.fg_dim;
     let (fill, ring, ink) = match kind {
         ChipKind::Neutral => (
             lerp_color(glass_btn(), glass_btn_hover(), t),

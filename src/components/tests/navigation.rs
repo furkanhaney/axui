@@ -29,7 +29,7 @@ fn compact_state_button_owns_both_semantic_state_families_and_exact_footprint() 
         (
             palette.accent_soft,
             Stroke::new(1.0, crate::design::palette::accent()),
-            crate::design::palette::gray_tier(palette, 0xe8),
+            palette.fg,
         )
     );
     assert_eq!(
@@ -863,7 +863,7 @@ fn side_rail_navigation_fills_and_accepts_clicks_through_frame_padding() {
                 });
         });
         assert_eq!(row_rect.x_range(), egui::emath::Rangef::new(0.0, 220.0));
-        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,egui::Shape::Rect(r) if r.rect == row_rect && r.fill == crate::design::palette::gray_tier(crate::design::palette::current(),0x20)) && shape.clip_rect.contains_rect(row_rect)));
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,egui::Shape::Rect(r) if r.rect == row_rect && r.fill == crate::design::palette::current().panel) && shape.clip_rect.contains_rect(row_rect)));
         assert_eq!(clicked, index == 2);
     }
 }
@@ -889,7 +889,7 @@ fn side_rail_navigation_respects_nested_viewport_clip() {
                 );
             });
     });
-    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(r) if r.fill == crate::design::palette::gray_tier(crate::design::palette::current(),0x20) && r.rect.left() == 7.0 && r.rect.right() == 200.0 && shape.clip_rect.contains_rect(r.rect))));
+    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(r) if r.fill == crate::design::palette::current().panel && r.rect.left() == 7.0 && r.rect.right() == 200.0 && shape.clip_rect.contains_rect(r.rect))));
 }
 
 #[test]

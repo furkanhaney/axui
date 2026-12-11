@@ -7,7 +7,7 @@
 
 use std::hash::Hash;
 
-use egui::{CursorIcon, Pos2, Rangef, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo};
+use egui::{CursorIcon, Pos2, Rangef, Rect, Response, Sense, Stroke, Ui, Vec2};
 
 /// The direction in which the boundary moves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -209,9 +209,7 @@ impl Splitter {
         if changed {
             response.mark_changed();
         }
-        response.widget_info(|| {
-            WidgetInfo::slider(ui.is_enabled(), f64::from(*position), accessible_label)
-        });
+        crate::components::a11y_slider(&response, accessible_label, f64::from(*position));
         #[cfg(feature = "accesskit")]
         ui.ctx().accesskit_node_builder(id, |node| {
             use egui::accesskit::Action;

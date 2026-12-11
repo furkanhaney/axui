@@ -958,6 +958,64 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 }
             }
         }
+        Icon::Person => {
+            // Head, then the shoulders as the top half of a wide arc standing on the base.
+            circle((12.0, 8.0), 3.5);
+            arc((12.0, 20.5), 7.0, 180.0, 360.0, color);
+        }
+        Icon::Clock => {
+            // The dial, then the hands at ten past twelve-ish: a short one up, a longer one right.
+            circle((12.0, 12.0), 8.5);
+            line((12.0, 12.0), (12.0, 7.0));
+            line((12.0, 12.0), (15.5, 14.0));
+        }
+        Icon::Heart => {
+            // Two lobes meet at the centre notch; their outer ends run down to the point.
+            arc((8.25, 9.5), 3.75, 150.0, 360.0, color);
+            arc((15.75, 9.5), 3.75, 180.0, 390.0, color);
+            line((5.0, 11.4), (12.0, 19.0));
+            line((19.0, 11.4), (12.0, 19.0));
+        }
+        Icon::Log => {
+            // Three entries: a margin mark, then the entry's text, the middle one shorter.
+            for (y, end) in [(7.0, 20.0), (12.0, 16.0), (17.0, 20.0)] {
+                p.circle_filled(pt(5.0, y), sw * 0.8, color);
+                line((8.5, y), (end, y));
+            }
+        }
+        Icon::Play => {
+            // A filled right-pointing triangle, optically centred (nudged right of 12).
+            p.add(egui::Shape::convex_polygon(
+                vec![pt(8.0, 5.0), pt(19.0, 12.0), pt(8.0, 19.0)],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Pause => {
+            for x in [7.5, 13.5] {
+                // Square bars: a rounded corner tessellates differently per size.
+                p.rect_filled(
+                    Rect::from_min_max(pt(x, 5.5), pt(x + 3.0, 18.5)),
+                    0.0,
+                    color,
+                );
+            }
+        }
+        Icon::Keycap => {
+            // The key's skirt, then its smaller top face set high, as a cap is seen from above.
+            p.rect_stroke(
+                Rect::from_min_max(pt(4.0, 4.0), pt(20.0, 20.0)),
+                2.5 * scale,
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+            p.rect_stroke(
+                Rect::from_min_max(pt(7.5, 6.5), pt(16.5, 15.0)),
+                1.5 * scale,
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+        }
     }
 }
 

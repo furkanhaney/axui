@@ -24,7 +24,7 @@ fn count_pill_accepts_a_mode_glyph_and_agrees_with_its_own_width_prediction() {
             let predicted = count_pill_width(p, &glyph, "Box");
             let pill = count_pill(p, Pos2::new(280.0, 40.0), &glyph, "Box");
             assert!((predicted - pill.width()).abs() < 0.5);
-            assert_eq!(pill.height(), 24.0);
+            assert_eq!(pill.height(), 26.0);
         });
     });
 }
@@ -187,7 +187,7 @@ fn score_pill_fills_by_fraction_and_clamps_out_of_range_input() {
             let over = score_pill(p, Pos2::new(280.0, 90.0), &glyph, 1.7, "1.00");
             let under = score_pill(p, Pos2::new(280.0, 120.0), &glyph, -0.4, "0.00");
             for pill in [zero, mid, over, under] {
-                assert_eq!(pill.height(), 24.0);
+                assert_eq!(pill.height(), 26.0);
                 assert!(pill.width() > 20.0);
             }
         });

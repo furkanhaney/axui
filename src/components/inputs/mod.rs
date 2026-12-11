@@ -5,6 +5,8 @@
 //! numeric input never reaches the model, and `changed` means an accepted edit.
 
 use crate::components::labels::{A11y, Id, Placeholder};
+use crate::design::typography::Token;
+use egui::{Rect, Sense, Stroke, Vec2};
 
 // So an app writes `axui::components::inputs::Key::Tab` instead of naming `egui::Key` itself —
 // the third door in `docs/egui.md`, the smallest of the three: the vocabulary is already
@@ -76,7 +78,9 @@ impl<'a, T: egui::emath::Numeric> NumberField<'a, T> {
 
     /// Draw the named field. Non-finite input and disabled edits are rejected.
     pub fn show(self, ui: &mut egui::Ui) -> egui::Response {
-        ui.push_id(self.name.0, |ui| {
+        // No id from the visible name: it is localised and two fields may share one. The
+        // horizontal's own positional id keys the `DragValue`, as it does for any widget.
+        {
             ui.horizontal(|ui| {
                 ui.label(self.name.0);
                 let previous = *self.value;
@@ -134,8 +138,7 @@ impl<'a, T: egui::emath::Numeric> NumberField<'a, T> {
                 response
             })
             .inner
-        })
-        .inner
+        }
     }
 }
 
@@ -166,12 +169,79 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
     let mut query = ui
         .data(|data| data.get_temp::<String>(filter_id))
         .unwrap_or_default();
-    let popup = egui::ComboBox::from_id_salt(id.0)
-        .selected_text(selected_text(value))
-        .width(ui.available_width().min(240.0))
-        .truncate()
+    // The closed control is the text field's capsule — same height, fill, edge, hover and
+    // focus ring — so a form that mixes typed and chosen values reads as one grammar. Only
+    // the chevron says "this one opens a list".
+    let height = crate::components::controls::BAND_CONTROL_H;
+    let width = ui.available_width().min(240.0);
+    // A persistent id from the caller's `id`, as egui's ComboBox had: the open popup and
+    // the filter are found by it, not by where the field happens to sit this frame.
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let response = ui.interact(rect, ui.make_persistent_id(id.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let pal = crate::design::palette::current();
+        let radius = crate::design::geometry::pill(height);
+        let warm = response.hovered() || response.has_focus();
+        ui.painter().rect_filled(rect, radius, pal.panel);
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.0, if warm { pal.hover_edge() } else { pal.edge }),
+            egui::StrokeKind::Inside,
+        );
+        crate::components::focus_ring_at(ui.painter(), rect, response.has_focus(), radius);
+        // The text field's own inset, so typed and chosen values start on one line.
+        let pad = 12.0;
+        let chevron = egui::pos2(rect.right() - pad - 4.0, rect.center().y);
+        let stroke = Stroke::new(1.5, pal.fg_dim);
+        ui.painter().line_segment(
+            [
+                chevron + Vec2::new(-4.0, -2.0),
+                chevron + Vec2::new(0.0, 2.0),
+            ],
+            stroke,
+        );
+        ui.painter().line_segment(
+            [
+                chevron + Vec2::new(0.0, 2.0),
+                chevron + Vec2::new(4.0, -2.0),
+            ],
+            stroke,
+        );
+        let known = choices.iter().any(|(candidate, _)| candidate == value);
+        let lane = Rect::from_min_max(
+            egui::pos2(rect.left() + pad, rect.top()),
+            egui::pos2(chevron.x - 4.0 - pad / 2.0, rect.bottom()),
+        );
+        let (text, _) = crate::components::ellipsize(
+            ui.painter(),
+            Token::Body,
+            selected_text(value),
+            lane.width().max(0.0),
+        );
+        ui.painter().with_clip_rect(lane).text(
+            egui::pos2(lane.left(), rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            Token::Body.font_id(),
+            if known { pal.fg } else { pal.fg_faint },
+        );
+    }
+    let frame = {
+        let pal = crate::design::palette::current();
+        egui::Frame::popup(ui.style())
+            .fill(pal.well)
+            .stroke(Stroke::new(1.0, pal.edge))
+            .corner_radius(crate::design::geometry::Radius::Surface.pt())
+            .inner_margin(crate::design::geometry::Pad::Tight.pt())
+    };
+    let popup = egui::Popup::menu(&response)
+        .style(crate::components::menu::popup_style)
+        .frame(frame)
+        .gap(4.0)
+        .width(width)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show_ui(ui, |ui| {
+        .show(|ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             if choices.len() > 12 {
                 crate::components::controls::search_field(
@@ -182,31 +252,40 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
                     crate::components::labels::ClearLabel("Clear filter"),
                     Placeholder("Search…"),
                 );
-                ui.separator();
+                ui.add_space(4.0);
             }
-            let needle = query.trim().to_lowercase();
-            let mut matches = 0;
-            for (candidate, label) in &choices {
-                if !label.to_lowercase().contains(&needle) {
-                    continue;
-                }
-                matches += 1;
-                if ui
-                    .selectable_value(value, candidate.clone(), *label)
-                    .clicked()
-                {
-                    ui.close();
-                }
-            }
-            if matches == 0 {
-                ui.label("No matching choices");
-            }
+            egui::ScrollArea::vertical()
+                .max_height(320.0)
+                .show(ui, |ui| {
+                    let needle = query.trim().to_lowercase();
+                    let mut matches = 0;
+                    for (candidate, label) in &choices {
+                        if !label.to_lowercase().contains(&needle) {
+                            continue;
+                        }
+                        matches += 1;
+                        let row = ui.add_sized(
+                            Vec2::new(
+                                ui.available_width(),
+                                crate::design::geometry::Height::Chip.pt(),
+                            ),
+                            egui::Button::selectable(value == candidate, *label),
+                        );
+                        if row.clicked() {
+                            *value = candidate.clone();
+                            ui.close();
+                        }
+                    }
+                    if matches == 0 {
+                        ui.weak("No matching choices");
+                    }
+                });
         });
-    if popup.inner.is_none() {
+    if popup.is_none() {
         query.clear();
     }
     ui.data_mut(|data| data.insert_temp(filter_id, query));
-    let mut response = popup.response;
+    let mut response = response;
     response
         .flags
         .set(egui::response::Flags::CHANGED, *value != previous);
@@ -216,5 +295,5 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
         info.current_text_value = Some(selected_text(value).to_owned());
         info
     });
-    response.on_hover_text(name.0)
+    crate::components::tooltip(response, name.0)
 }

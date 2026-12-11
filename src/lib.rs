@@ -7,6 +7,8 @@ extern crate alloc;
 pub mod app;
 pub mod components;
 pub mod design;
+#[cfg(feature = "gallery")]
+pub mod gallery;
 pub mod prelude;
 pub mod testing;
 pub mod text;

@@ -179,6 +179,12 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
     if y_max <= 0.0 {
         y_max = 1.0;
     }
+    // The scale ends on the last nice tick, not at the data's peak: a tick above the
+    // peak used to be clamped onto the top edge and printed over the one below it
+    // ("50" over "40" for data peaking at 48).
+    let y_tick_count = if spec.compact { 4 } else { 6 };
+    let (top, y_ticks) = y_scale(y_max, y_tick_count);
+    y_max = top;
     let x_at = |x: f64| plot.left() + ((x - x0) / (x1 - x0).max(1e-9)) as f32 * plot.width();
     let y_at = |y: f64| plot.bottom() - (y / y_max) as f32 * plot.height();
 
@@ -221,8 +227,7 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
     // a band is the same defect as a vertical mark, just rotated (owner, 2026-09-22,
     // `desk-kit.png`: "the y gridlines at 200k and 400k cross the filled pink and blue
     // bands"). No vertical gridline anywhere — see the module doc.
-    let y_tick_count = if spec.compact { 4 } else { 6 };
-    for value in nice_ticks(y_max, y_tick_count) {
+    for value in y_ticks {
         let frac = (value / y_max).clamp(0.0, 1.0) as f32;
         let y = plot.bottom() - frac * plot.height();
         painter.line_segment(
@@ -560,6 +565,14 @@ fn nice_ticks(max: f64, target: usize) -> Vec<f64> {
         v += step;
     }
     ticks
+}
+
+/// The y axis's top and its ticks: the top is the last nice tick, so every tick sits
+/// inside the plot at its own height.
+fn y_scale(peak: f64, target: usize) -> (f64, Vec<f64>) {
+    let ticks = nice_ticks(peak, target);
+    let top = ticks.last().copied().unwrap_or(peak).max(peak);
+    (top, ticks)
 }
 
 /// `n` evenly spaced values from `x0` to `x1` inclusive.

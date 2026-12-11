@@ -31,7 +31,7 @@ pub fn search_field(
     let (rect, shell) = ui.allocate_exact_size(Vec2::new(width.max(0.0), HEIGHT), Sense::hover());
     let pal = crate::design::palette::current();
     ui.painter()
-        .rect_filled(rect, HEIGHT / 2.0, crate::design::palette::gray_tier(pal, 0x15));
+        .rect_filled(rect, crate::design::geometry::pill(HEIGHT), pal.panel);
 
     let clear_w = if query.is_empty() { 0.0 } else { CLEAR_W };
     let editor_left = rect.left() + LEFT_PAD + ICON + ICON_GAP;
@@ -58,11 +58,11 @@ pub fn search_field(
     // A focus ring is semantic; hover remains a restrained neutral tone.
     ui.painter().rect_stroke(
         rect,
-        HEIGHT / 2.0,
-        Stroke::new(1.0, crate::design::palette::gray_tier(pal, if hovered { 0x42 } else { 0x2c })),
+        crate::design::geometry::pill(HEIGHT),
+        Stroke::new(1.0, if hovered { pal.hover_edge() } else { pal.edge }),
         egui::StrokeKind::Inside,
     );
-    crate::components::focus_ring_at(ui.painter(), rect, active, HEIGHT / 2.0);
+    crate::components::focus_ring_at(ui.painter(), rect, active, crate::design::geometry::pill(HEIGHT));
     crate::design::icons::draw_icon(
         ui.painter(),
         Rect::from_center_size(
@@ -73,7 +73,7 @@ pub fn search_field(
         if active {
             crate::design::palette::accent()
         } else {
-            crate::design::palette::gray_tier(pal, 0x8e)
+            pal.fg_faint
         },
     );
 
@@ -83,20 +83,23 @@ pub fn search_field(
             Vec2::new(CLEAR_W, HEIGHT - 6.0),
         );
         let clear = ui.interact(clear_rect, shell.id.with("clear"), Sense::click());
-        if clear.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            ui.painter()
-                .rect_filled(clear_rect, 6.0, crate::design::palette::gray_tier(pal, 0x2b));
+        let clear_t = crate::components::hover_t(ui, &clear);
+        if clear_t > 0.0 {
+            ui.painter().rect_filled(
+                clear_rect,
+                crate::design::geometry::Radius::Inset,
+                pal.edge.gamma_multiply(clear_t),
+            );
         }
-        let stroke = Stroke::new(1.5, crate::design::palette::gray_tier(pal, 0xa8));
+        let stroke = Stroke::new(1.5, pal.fg_dim);
         let c = clear_rect.center();
         ui.painter()
             .line_segment([c + Vec2::new(-3.5, -3.5), c + Vec2::new(3.5, 3.5)], stroke);
         ui.painter()
             .line_segment([c + Vec2::new(3.5, -3.5), c + Vec2::new(-3.5, 3.5)], stroke);
-        crate::components::focus_ring(ui.painter(), &clear, 6.0);
+        crate::components::focus_ring(ui.painter(), &clear, crate::design::geometry::Radius::Inset);
         a11y_label(&clear, clear_label);
-        let clear = clear.on_hover_text(clear_label);
+        let clear = crate::components::tooltip(clear, clear_label);
         if clear.clicked() {
             query.clear();
             edit.mark_changed();
@@ -194,7 +197,7 @@ fn capsule_text_input(
     let (rect, shell) = ui.allocate_exact_size(Vec2::new(width.max(0.0), HEIGHT), Sense::hover());
     let pal = crate::design::palette::current();
     ui.painter()
-        .rect_filled(rect, HEIGHT / 2.0, crate::design::palette::gray_tier(pal, 0x15));
+        .rect_filled(rect, crate::design::geometry::pill(HEIGHT), pal.panel);
     // Full-height lane + explicit centering, exactly as on [`search_field`] — a shaved
     // lane with a top margin pinned the galley high in the lane and low in the capsule.
     let editor_rect = Rect::from_min_max(
@@ -218,17 +221,18 @@ fn capsule_text_input(
     // The focus ring is semantic, exactly as on the search field; hover stays neutral.
     ui.painter().rect_stroke(
         rect,
-        HEIGHT / 2.0,
+        crate::design::geometry::pill(HEIGHT),
         Stroke::new(
             1.0,
-            crate::design::palette::gray_tier(
-                pal,
-                if shell.hovered() || edit.hovered() { 0x42 } else { 0x2c },
-            ),
+            if shell.hovered() || edit.hovered() {
+                pal.hover_edge()
+            } else {
+                pal.edge
+            },
         ),
         egui::StrokeKind::Inside,
     );
-    crate::components::focus_ring_at(ui.painter(), rect, active, HEIGHT / 2.0);
+    crate::components::focus_ring_at(ui.painter(), rect, active, crate::design::geometry::pill(HEIGHT));
     let mut response = edit;
     response.rect = rect;
     response

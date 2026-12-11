@@ -1,0 +1,63 @@
+//! The pages, one file each. A file holds its `PAGE` and the example
+//! functions it fences; see the module docs in `gallery`.
+
+use super::Page;
+
+mod buttons;
+mod cards;
+mod charts;
+mod chips;
+mod color_fields;
+mod colors;
+mod dials;
+mod feedback;
+mod headers;
+mod helpers;
+mod icons;
+mod menus;
+mod nav_rows;
+mod page_layout;
+mod panels;
+mod pills;
+mod select;
+mod settings_controls;
+mod sheet;
+mod sliders;
+mod stats;
+mod surfaces;
+mod switches;
+mod tabs;
+mod text_fields;
+mod toolbar;
+mod typography;
+
+/// Sidebar order. Grouping is by [`Page::group`]; within a group, this order.
+pub(super) static ALL: &[Page] = &[
+    colors::PAGE,
+    typography::PAGE,
+    icons::PAGE,
+    helpers::PAGE,
+    cards::PAGE,
+    panels::PAGE,
+    headers::PAGE,
+    page_layout::PAGE,
+    surfaces::PAGE,
+    nav_rows::PAGE,
+    tabs::PAGE,
+    menus::PAGE,
+    buttons::PAGE,
+    chips::PAGE,
+    toolbar::PAGE,
+    text_fields::PAGE,
+    sliders::PAGE,
+    switches::PAGE,
+    color_fields::PAGE,
+    settings_controls::PAGE,
+    select::PAGE,
+    sheet::PAGE,
+    feedback::PAGE,
+    stats::PAGE,
+    pills::PAGE,
+    charts::PAGE,
+    dials::PAGE,
+];

@@ -1586,7 +1586,7 @@ fn stepped_slider_ticks_are_accent_up_to_next_and_the_halo_sits_on_the_active_ti
 
     let pal = crate::design::palette::current();
     let accent = crate::design::palette::accent();
-    let dim = crate::design::palette::gray_tier(pal, 0x58);
+    let dim = pal.edge;
 
     for index in 0..5usize {
         let x = step_x(index);
@@ -1852,7 +1852,7 @@ fn switch_row_impl_stacks_label_description_and_note_from_measured_heights() {
 
 /// At rest (t == 0 on a brand-new, un-hovered row), the framed fill and ring colors reduce
 /// to their base constants: `accent().gamma_multiply(0.07)` filled / `gamma_multiply(0.45)`
-/// ringed when on, `gray_tier(0x17).gamma_multiply(0.6)` filled when off. Any operator that
+/// ringed when on, `panel.gamma_multiply(0.6)` filled when off. Any operator that
 /// turns the hover term into a product with `t` (rather than an additive term) already
 /// shows up at `t == 0`, because a product with zero collapses the whole expression to
 /// zero instead of the base constant.
@@ -1933,7 +1933,7 @@ fn switch_row_impl_framed_colors_reduce_to_base_constants_at_rest() {
 
     let accent = crate::design::palette::accent();
     let pal = crate::design::palette::current();
-    let gray = crate::design::palette::gray_tier(pal, 0x17);
+    let gray = pal.panel;
     assert_eq!(
         fill_on,
         accent.gamma_multiply(0.07),

@@ -35,13 +35,17 @@
 use egui::{Align2, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::components::search::{Context, Federator, Hit, HitKind, Query};
+use crate::design::geometry::{pill as pill_radius, Height, Pad, Radius};
 use crate::design::icons::{draw_icon, Icon};
 use crate::design::typography::Token;
 
-/// The band's height: the title bar's, so the two read as one chrome.
+/// The band's height: 16 pt taller than the title bar's [`crate::components::titlebar::HEIGHT`]
+/// (32), because it holds [`CONTROL_H`] controls with 8 pt above and below, where the
+/// title bar's chips are inset by a hairline. The two are adjacent chrome rows, not one.
 pub const HEIGHT: f32 = 46.0;
-/// The well's height and the scope pill's: the band's control size.
-pub const CONTROL_H: f32 = 30.0;
+/// The well's height and the scope pill's: the band's control size, the shared
+/// [`Height::Control`] tier.
+pub const CONTROL_H: f32 = Height::Control.pt();
 /// The most hits the overlay shows.
 pub const MAX_HITS: usize = 8;
 const WELL_MIN_W: f32 = 240.0;
@@ -113,8 +117,8 @@ fn scope_sheet(
             egui::Frame::NONE
                 .fill(pal.panel)
                 .stroke(Stroke::new(1.0, pal.edge))
-                .corner_radius(10.0)
-                .inner_margin(12.0)
+                .corner_radius(Radius::Overlay)
+                .inner_margin(Pad::Card.all())
                 .show(ui, |ui| {
                     ui.set_min_width(SHEET_MIN_W);
                     ui.set_max_width(SHEET_MAX_W);
@@ -451,10 +455,13 @@ fn band_content(
         let mark = Rect::from_min_size(Pos2::new(x, rect.center().y - 10.0), Vec2::splat(20.0));
         let hit = mark.expand2(Vec2::new(8.0, 10.0));
         let resp = ui.interact(hit, ui.id().with("shell-mark"), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, app.1));
-        if resp.hovered() {
-            ui.painter().rect_filled(hit, 8.0, pal.well);
+        crate::components::a11y_label(&resp, app.1);
+        let t = crate::components::hover_t(ui, &resp);
+        if t > 0.0 {
+            ui.painter()
+                .rect_filled(hit, Radius::Surface, pal.well.gamma_multiply(t));
         }
+        crate::components::focus_ring(ui.painter(), &resp, Radius::Surface);
         draw_icon(ui.painter(), mark, app.0, pal.fg);
         if resp.clicked() {
             event = ShellEvent::Mark;
@@ -487,23 +494,17 @@ fn band_content(
         };
         let pill = Rect::from_min_size(Pos2::new(x, control_top), Vec2::new(w, CONTROL_H));
         let resp = ui.interact(pill, ui.id().with("shell-scope"), Sense::click());
-        resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Filters: {label}"))
-        });
-        let fill = if resp.hovered() {
-            pal.well
-        } else if narrowed {
-            pal.accent_soft
-        } else {
-            pal.panel
-        };
+        crate::components::a11y_label(&resp, &format!("Filters: {label}"));
+        let t = crate::components::hover_t(ui, &resp);
+        let rest = if narrowed { pal.accent_soft } else { pal.panel };
         ui.painter().rect(
             pill,
-            CONTROL_H / 2.0,
-            fill,
+            pill_radius(CONTROL_H),
+            crate::components::lerp_color(rest, pal.well, t),
             Stroke::new(1.0, if narrowed { pal.accent } else { pal.edge }),
             egui::StrokeKind::Inside,
         );
+        crate::components::focus_ring(ui.painter(), &resp, pill_radius(CONTROL_H));
         ui.painter().galley(
             Pos2::new(pill.left() + 14.0, pill.center().y - g.size().y / 2.0),
             g,
@@ -540,19 +541,22 @@ fn band_content(
             Vec2::splat(TAB),
         );
         let resp = ui.interact(r, ui.id().with(("shell-place", i)), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, p.label));
         let on = i == state.place;
+        crate::components::a11y_toggle(&resp, p.label, on);
+        let t = crate::components::hover_t(ui, &resp);
         if on {
             ui.painter().rect(
                 r,
-                9.0,
+                Radius::Surface,
                 pal.panel,
                 Stroke::new(1.0, pal.edge),
                 egui::StrokeKind::Inside,
             );
-        } else if resp.hovered() {
-            ui.painter().rect_filled(r, 9.0, pal.well);
+        } else if t > 0.0 {
+            ui.painter()
+                .rect_filled(r, Radius::Surface, pal.well.gamma_multiply(t));
         }
+        crate::components::focus_ring(ui.painter(), &resp, Radius::Surface);
         draw_icon(
             ui.painter(),
             r.shrink(7.0),
@@ -626,8 +630,8 @@ pub fn well_scoped(
 
     ui.painter().rect(
         well,
-        CONTROL_H / 2.0,
-        crate::design::palette::gray_tier(pal, 0x15),
+        pill_radius(CONTROL_H),
+        pal.panel,
         Stroke::new(1.0, pal.edge),
         egui::StrokeKind::Inside,
     );
@@ -637,9 +641,9 @@ pub fn well_scoped(
         state.place = scope.place;
         let target = Rect::from_min_size(well.min, Vec2::new(CONTROL_H + 6.0, well.height()));
         let response = ui.interact(target, ui.id().with("well-language"), Sense::click());
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, scope.label));
-        let ink = if response.hovered() || state.picks.iter().any(|&p| p != 0) {
+        crate::components::a11y_label(&response, scope.label);
+        let hover = crate::components::hover_t(ui, &response);
+        let ink = if hover > 0.0 || state.picks.iter().any(|&p| p != 0) {
             pal.accent
         } else {
             pal.fg_dim
@@ -650,12 +654,7 @@ pub fn well_scoped(
             scope.icon,
             ink,
         );
-        crate::components::focus_ring_at(
-            ui.painter(),
-            target,
-            response.has_focus(),
-            target.height() / 2.0,
-        );
+        crate::components::focus_ring(ui.painter(), &response, pill_radius(target.height()));
         if response.clicked() {
             state.scope_open = !state.scope_open;
         }
@@ -735,7 +734,7 @@ pub fn well_scoped(
     // The well's own keyboard-focus indicator — idle and mid-query alike, this is the one
     // place a Tab-reached well tells a sighted keyboard user it is the target, same ring
     // every other Kit control paints.
-    crate::components::focus_ring_at(ui.painter(), well, focused, CONTROL_H / 2.0);
+    crate::components::focus_ring_at(ui.painter(), well, focused, pill_radius(CONTROL_H));
     // WCAG 2.2 SC 2.4.11: see `kit::focus_ring`'s identical comment — a host that puts the
     // well inside a `ScrollArea` (Melody's desk) must not leave a Tab-focused well below the
     // fold, invisible under its own ring.
@@ -777,8 +776,8 @@ pub fn well_scoped(
             egui::Frame::NONE
                 .fill(pal.panel)
                 .stroke(Stroke::new(1.0, pal.edge))
-                .corner_radius(14.0)
-                .inner_margin(8.0)
+                .corner_radius(Radius::Overlay)
+                .inner_margin(Pad::Snug.all())
                 .show(ui, |ui| {
                     ui.set_width(width - 16.0);
                     for (i, h) in state.hits.iter().enumerate() {
@@ -790,7 +789,7 @@ pub fn well_scoped(
                         if on || rr.hovered() {
                             ui.painter().rect_filled(
                                 r,
-                                10.0,
+                                Radius::Surface,
                                 if on { pal.accent_soft } else { pal.well },
                             );
                         }
@@ -824,7 +823,7 @@ pub fn well_scoped(
                             );
                             ui.painter().rect_stroke(
                                 pill,
-                                6.0,
+                                Radius::Inset,
                                 Stroke::new(1.0, pal.edge),
                                 egui::StrokeKind::Inside,
                             );

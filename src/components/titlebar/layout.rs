@@ -1,4 +1,5 @@
 //! Shared layout controls: the host owns panel contents and persistence.
+use crate::design::geometry::Radius;
 use crate::design::palette::Palette;
 use egui::{Pos2, Rect, Sense, Stroke, Vec2};
 
@@ -45,20 +46,19 @@ pub(super) fn show(
         if index == 0 {
             crate::components::a11y_label(&response, label);
         } else {
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::WidgetType::Checkbox,
-                    ui.is_enabled(),
-                    active,
-                    label,
-                )
-            });
+            crate::components::a11y_switch(&response, label, active);
         }
-        if response.hovered() || response.has_focus() {
-            ui.painter()
-                .rect_filled(hit.shrink2(Vec2::new(2.0, 7.0)), 4.0, palette.accent_soft);
+        let t = crate::components::hover_t(ui, &response);
+        if t > 0.0 || response.has_focus() {
+            ui.painter().rect_filled(
+                hit.shrink2(Vec2::new(2.0, 7.0)),
+                Radius::Inset,
+                palette
+                    .accent_soft
+                    .gamma_multiply(if response.has_focus() { 1.0 } else { t }),
+            );
         }
-        crate::components::focus_ring(ui.painter(), &response, 4.0);
+        crate::components::focus_ring(ui.painter(), &response, Radius::Inset);
         glyph(
             ui.painter(),
             Rect::from_center_size(hit.center(), Vec2::splat(20.0)),
@@ -66,7 +66,7 @@ pub(super) fn show(
             active,
             palette.fg_dim,
         );
-        let response = response.on_hover_text(label);
+        let response = crate::components::tooltip(response, label);
         if index == 0 {
             egui::Popup::menu(&response).show(|ui| {
                 ui.checkbox(&mut state.left_sidebar, "Left sidebar");

@@ -39,7 +39,7 @@ fn wcag_component_expectations<'a>(
         ExpectedComponent::button("Save"),
         ExpectedComponent::toggled(
             "Grid",
-            Role::Button,
+            Role::CheckBox,
             if toggle {
                 Toggled::True
             } else {

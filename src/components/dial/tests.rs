@@ -378,6 +378,7 @@ fn paint_ring_tick_geometry_and_danger_threshold() {
         (Some(THRESHOLD), false), // exactly at the line is NOT past it
         (Some(0.95_f32), true),
         (None, false),
+        (Some(0.0_f32), false),
     ] {
         let shapes = painted_shapes(&ctx, |painter| {
             paint_ring(painter, center, radius, stroke, fraction, p);
@@ -396,7 +397,15 @@ fn paint_ring_tick_geometry_and_danger_threshold() {
             "fraction {fraction:?}: tick outer point {:?} != {expected_b:?}",
             points[1]
         );
-        let expected_color = if want_hot { p.danger } else { p.fg_dim };
+        // No reading (None, or exactly zero) keeps the redline but in the faint ink.
+        let empty = fraction.is_none_or(|f| f == 0.0);
+        let expected_color = if want_hot {
+            p.danger
+        } else if empty {
+            p.fg_faint
+        } else {
+            p.fg_dim
+        };
         assert_eq!(
             tick_stroke.color, expected_color,
             "fraction {fraction:?}: hot should be {want_hot}"

@@ -14,6 +14,7 @@
 //! must be told its own height because `MenuBar` sizes itself from
 //! `interact_size.y` before any chip exists.
 
+use crate::design::geometry::{Height, Pad, Radius};
 use crate::design::typography::Token;
 use egui::{Rect, Ui};
 
@@ -79,10 +80,14 @@ impl<'a> Item<'a> {
 
 /// A menu chip's padding, rounding and row height — Studio's, so the two bars
 /// are one bar.
-const CHIP_PAD: egui::Vec2 = egui::vec2(8.0, 3.0);
-const CHIP_ROUNDING: u8 = 5;
+const CHIP_PAD: egui::Vec2 = egui::vec2(Pad::Snug.pt() as f32, Pad::Tight.pt() as f32);
+/// The chip's corner is the `Inset` tier: it is flat where it joins its dropped menu, so
+/// it is never a capsule.
+/// The gap between neighbouring chips; `width` predicts with the same number.
+const CHIP_GAP: f32 = Pad::Tight.pt() as f32;
+const CHIP_ROUNDING: u8 = Radius::Inset.pt() as u8;
 /// Height of a titlebar menu row, including custom native menu content.
-pub const CHIP_H: f32 = 26.0;
+pub const CHIP_H: f32 = Height::Chip.pt();
 
 /// Menus inherit host colors before egui constructs the popup frame.
 pub fn popup_style(style: &mut egui::Style) {
@@ -176,7 +181,7 @@ pub fn menu_bar_style(style: &mut egui::Style) {
     // three controls (owner, 2026-09-11: "too close to each other and have no
     // border at all, making them look like text"). The gap is what separates a
     // chip from its neighbour at rest, before any hover well appears.
-    style.spacing.item_spacing.x = 5.0;
+    style.spacing.item_spacing.x = CHIP_GAP;
     style.spacing.interact_size.y = CHIP_H;
     for widget in [
         &mut style.visuals.widgets.inactive,
@@ -411,6 +416,8 @@ fn keyboard_rows(
                 enabled,
             } => {
                 let button = egui::Button::new(*label).shortcut_text(shortcut.unwrap_or_default());
+                // `Item::Action` carries only a flag, no reason, so `gate` (which owes the
+                // user one) cannot apply; a menu row that is off is genuinely inert.
                 let response = ui.add_enabled(*enabled, button);
                 if let Some(keyboard) = keyboard {
                     keyboard.focus(&response, keyboard.row == Some(index) && *enabled);
@@ -567,5 +574,5 @@ pub fn width(ui: &Ui, menus: &[Menu<'_>]) -> f32 {
                 + 2.0 * CHIP_PAD.x
         })
         .sum::<f32>()
-        + menus.len().saturating_sub(1) as f32 * 5.0
+        + menus.len().saturating_sub(1) as f32 * CHIP_GAP
 }

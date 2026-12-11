@@ -207,6 +207,32 @@ pub fn audit_painted_rect_radii(shapes: &[egui::epaint::ClippedShape]) -> Painte
     audit
 }
 
+/// The control height tiers. Every fixed-height control is one of these; a
+/// component never declares its own `HEIGHT: f32 = 30.0`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Height {
+    /// Compact actions inside a dense surface: menu and toolbar chips, badges' row.
+    Chip,
+    /// The band and form tier: search fields, text fields, band chips, segmented tabs.
+    Control,
+    /// Navigation and list rows.
+    Row,
+    /// Dialog buttons and work-tab rails.
+    Button,
+}
+
+impl Height {
+    #[must_use]
+    pub const fn pt(self) -> f32 {
+        match self {
+            Self::Chip => 26.0,
+            Self::Control => 30.0,
+            Self::Row => 38.0,
+            Self::Button => 40.0,
+        }
+    }
+}
+
 /// Inner padding for a framed surface, named for what it wraps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pad {

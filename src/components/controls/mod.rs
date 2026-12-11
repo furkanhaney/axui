@@ -31,7 +31,7 @@ pub struct ToolbarSplitSegment<'a> {
 /// This keeps a sort key and its direction together as one control while preserving two clear
 /// hit targets and accessibility names. The primary width is stable across choice labels.
 /// [`toolbar_split_action`]'s geometry, shared between paint and measurement.
-const SPLIT_HEIGHT: f32 = 30.0;
+const SPLIT_HEIGHT: f32 = crate::design::geometry::Height::Control.pt();
 const SPLIT_SUFFIX_W: f32 = 32.0;
 const SPLIT_ICON: f32 = 15.0;
 const SPLIT_PAD: f32 = 11.0;
@@ -89,13 +89,13 @@ pub fn toolbar_split_action(
     let primary_t = hover_t(ui, &primary);
     let secondary_t = hover_t(ui, &secondary);
     let pal = crate::design::palette::current();
-    let rest = crate::design::palette::gray_tier(pal, 0x17);
-    let hover = crate::design::palette::gray_tier(pal, 0x2c);
-    let ink = crate::design::palette::gray_tier(pal, 0xb8);
+    let rest = pal.panel;
+    let hover = pal.edge;
+    let ink = pal.fg_dim;
     let p = ui.painter();
     // Capsule ends, derived from the height: the control sits on the band's line beside
     // capsule chips, and a second radius grammar in that lane read as a defect.
-    let radius = HEIGHT / 2.0;
+    let radius = crate::design::geometry::pill(HEIGHT);
     p.rect_filled(rect, radius, rest);
     if primary_t > 0.0 {
         p.with_clip_rect(primary_rect).rect_filled(
@@ -162,8 +162,8 @@ pub fn toolbar_split_action(
     a11y_label(&primary, primary_segment.accessible_label);
     a11y_label(&secondary, secondary_segment.accessible_label);
     ToolbarSplitResponse {
-        primary: primary.on_hover_text(primary_segment.tooltip),
-        secondary: secondary.on_hover_text(secondary_segment.tooltip),
+        primary: crate::components::tooltip(primary, primary_segment.tooltip),
+        secondary: crate::components::tooltip(secondary, secondary_segment.tooltip),
     }
 }
 
@@ -175,7 +175,7 @@ pub fn toolbar_split_action(
 /// The one height for every control that sits on the reserved band's line — the field,
 /// its chips, the sort selector, and the sidebar's scope selector across the seam. A
 /// second height in that lane is a defect by definition, so there is no second constant.
-pub const BAND_CONTROL_H: f32 = 30.0;
+pub const BAND_CONTROL_H: f32 = crate::design::geometry::Height::Control.pt();
 
 /// A full-width settings row that IS the control ([`Sense::click`] over the whole row):
 /// title + one-line description at the left, an animated switch at the right, and an
@@ -260,11 +260,7 @@ fn switch_row_impl(
         Token::Control.layout_wrapped_unveiled(
             painter,
             label,
-            if on {
-                pal.fg
-            } else {
-                crate::design::palette::gray_tier(pal, 0xa8)
-            },
+            if on { pal.fg } else { pal.fg_dim },
             text_width,
             usize::MAX,
         )
@@ -272,11 +268,7 @@ fn switch_row_impl(
         Token::Control.layout_wrapped(
             painter,
             label,
-            if on {
-                pal.fg
-            } else {
-                crate::design::palette::gray_tier(pal, 0xa8)
-            },
+            if on { pal.fg } else { pal.fg_dim },
             text_width,
             usize::MAX,
         )
@@ -309,12 +301,12 @@ fn switch_row_impl(
         let fill = if on {
             crate::design::palette::accent().gamma_multiply(0.07 + 0.05 * t)
         } else {
-            crate::design::palette::gray_tier(pal, 0x17).gamma_multiply(0.6 + 0.8 * t)
+            pal.panel.gamma_multiply(0.6 + 0.8 * t)
         };
-        p.rect_filled(rect, 10.0, fill);
+        p.rect_filled(rect, crate::design::geometry::Radius::Surface, fill);
         p.rect_stroke(
             rect,
-            10.0,
+            crate::design::geometry::Radius::Surface,
             Stroke::new(
                 1.0,
                 if on {
@@ -326,20 +318,7 @@ fn switch_row_impl(
             egui::StrokeKind::Inside,
         );
     }
-    if resp.has_focus() {
-        p.rect_stroke(
-            rect.shrink(1.0),
-            10.0,
-            Stroke::new(2.0, pal.accent),
-            egui::StrokeKind::Inside,
-        );
-    }
-    // WCAG 2.2 SC 2.4.11: see the identical comment on `kit::focus_ring` — a row a
-    // `ScrollArea` has clipped below the fold is Tab-reachable but invisible until this
-    // scrolls it back on the frame it gains focus.
-    if resp.gained_focus() {
-        resp.scroll_to_me(Some(egui::Align::Center));
-    }
+    crate::components::focus_ring(p, &resp, crate::design::geometry::Radius::Surface);
     let text_x = rect.left() + LEFT_PAD;
     let mut text_y = rect.top() + TOP_PAD;
     p.galley(Pos2::new(text_x, text_y), label_galley, pal.fg);
@@ -370,12 +349,8 @@ fn switch_row_impl(
     );
     p.rect_filled(
         track,
-        10.0,
-        lerp_color(
-            crate::design::palette::gray_tier(pal, 0x2c),
-            crate::design::palette::accent(),
-            k,
-        ),
+        crate::design::geometry::pill(track.height()),
+        lerp_color(pal.edge, crate::design::palette::accent(), k),
     );
     p.circle_filled(
         Pos2::new(
@@ -383,11 +358,7 @@ fn switch_row_impl(
             track.center().y,
         ),
         7.0,
-        lerp_color(
-            crate::design::palette::gray_tier(pal, 0xd2),
-            pal.on_accent,
-            k,
-        ),
+        lerp_color(pal.fg, pal.on_accent, k),
     );
     a11y_switch(&resp, label, on);
     resp.clicked()
@@ -416,9 +387,7 @@ pub fn stepped_slider(
         Vec2::new(ui.available_width(), 54.0),
         Sense::click_and_drag(),
     );
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
+    hover_t(ui, &resp);
 
     let mut next = selected;
     let divisions = (steps.len() - 1).max(1) as f32;
@@ -480,23 +449,13 @@ pub fn stepped_slider(
 
     let pal = crate::design::palette::current();
     let painter = ui.painter();
-    if resp.has_focus() {
-        painter.rect_stroke(
-            rect.shrink(1.0),
-            8.0,
-            Stroke::new(2.0, pal.accent),
-            egui::StrokeKind::Inside,
-        );
-    }
-    if resp.gained_focus() {
-        resp.scroll_to_me(Some(egui::Align::Center));
-    }
+    crate::components::focus_ring(painter, &resp, crate::design::geometry::Radius::Surface);
     painter.line_segment(
         [
             Pos2::new(track_left, track_y),
             Pos2::new(track_right, track_y),
         ],
-        Stroke::new(3.0, crate::design::palette::gray_tier(pal, 0x35)),
+        Stroke::new(3.0, pal.edge),
     );
     painter.line_segment(
         [
@@ -558,7 +517,7 @@ pub fn stepped_slider(
             if reached {
                 crate::design::palette::accent()
             } else {
-                crate::design::palette::gray_tier(pal, 0x58)
+                pal.edge
             },
         );
         if active {
@@ -651,7 +610,13 @@ pub fn slider<Num: egui::emath::Numeric>(
     let (low, high) = (range.start().to_f64(), range.end().to_f64());
     let span = high - low;
     let digits = usize::from(!Num::INTEGRAL) * 2;
-    let readout = |v: f64| format!("{}{unit}", crate::text::numerals::number(v, digits));
+    // "40%" and "90°" hug their number; a word unit takes a space ("140 pt", "6 of 12").
+    let gap = if unit.is_empty() || unit.starts_with(['%', '°', ' ']) {
+        ""
+    } else {
+        " "
+    };
+    let readout = |v: f64| format!("{}{gap}{unit}", crate::text::numerals::number(v, digits));
 
     let (rect, mut resp) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), BAND_CONTROL_H),
@@ -730,20 +695,10 @@ pub fn slider<Num: egui::emath::Numeric>(
     let knob_x = egui::lerp(track_left..=track_right, fraction_of(next, low, span));
     let y = rect.center().y;
     let p = ui.painter();
-    if resp.has_focus() {
-        p.rect_stroke(
-            rect.shrink(1.0),
-            8.0,
-            Stroke::new(2.0, pal.accent),
-            egui::StrokeKind::Inside,
-        );
-    }
-    if resp.gained_focus() {
-        resp.scroll_to_me(Some(egui::Align::Center));
-    }
+    crate::components::focus_ring(p, &resp, crate::design::geometry::Radius::Surface);
     p.line_segment(
         [Pos2::new(track_left, y), Pos2::new(track_right, y)],
-        Stroke::new(TRACK, crate::design::palette::gray_tier(pal, 0x35)),
+        Stroke::new(TRACK, pal.edge),
     );
     p.line_segment(
         [Pos2::new(track_left, y), Pos2::new(knob_x, y)],
@@ -835,8 +790,8 @@ impl BadgeTier {
     #[must_use]
     pub fn ink_ring(self, pal: &crate::design::palette::Palette) -> (Color32, bool) {
         match self {
-            Self::Read => (crate::design::palette::gray_tier(pal, 0x8e), false),
-            Self::Write => (crate::design::palette::gray_tier(pal, 0xb4), false),
+            Self::Read => (pal.fg_faint, false),
+            Self::Write => (pal.fg_dim, false),
             Self::Network => (pal.fg, true),
             Self::Warn | Self::Unknown => (pal.warn, true),
         }
@@ -857,13 +812,12 @@ pub struct PluginBadge<'a> {
 /// Height of one badge capsule — 16 pt, the plugin capability badge's own number.
 pub const BADGE_H: f32 = 16.0;
 
-/// Width one capsule needs before it is painted, for a caller packing a row itself.
-#[must_use]
 /// The width [`badge_capsule`] will claim for this badge, so a band can measure its tenants
 /// before painting and elide any that will not fit the lane.
 ///
 /// Measure-then-paint is the pattern throughout the kit's bands: a control that discovers
 /// mid-paint that it does not fit has already committed pixels.
+#[must_use]
 pub fn badge_w(ui: &egui::Ui, badge: &PluginBadge<'_>) -> f32 {
     let text_w = Token::Caption
         .layout_no_wrap(ui.painter(), badge.label.to_string(), Color32::WHITE)
@@ -893,7 +847,7 @@ pub fn badge_capsule(
     let hovered = sense.senses_click() && resp.hovered();
     let p = ui.painter();
     // The rest state is a TINT OF THE BADGE'S OWN INK, never a fixed gray. It used to be
-    // `gray_tier(pal, 0x1e)` — an absolute colour almost exactly the value of a resting card,
+    // `pal.panel` — an absolute colour almost exactly the value of a resting card,
     // so the same capsule painted a visible pill on an accent-tinted (enabled) plugin card and
     // vanished into a plain one. Photography's "Imported files" and Slides' "Imported files"
     // are the identical fact and rendered as two different controls, decided by a toggle that
@@ -902,7 +856,7 @@ pub fn badge_capsule(
     // chip looks like one chip on every surface this kit paints.
     p.rect_filled(
         pill,
-        BADGE_H / 2.0,
+        crate::design::geometry::pill(BADGE_H),
         ink.gamma_multiply(if active {
             0.30
         } else if hovered {
@@ -917,7 +871,7 @@ pub fn badge_capsule(
     // Network/Warn still ring at nearly double a Read badge's alpha, on top of louder ink.
     p.rect_stroke(
         pill,
-        BADGE_H / 2.0,
+        crate::design::geometry::pill(BADGE_H),
         Stroke::new(
             1.0,
             ink.gamma_multiply(if active {
@@ -994,12 +948,12 @@ pub fn plugin_card(ui: &mut egui::Ui, budget: &mut PanelBudget, card_spec: Plugi
     if on {
         p.rect_filled(
             rect,
-            10.0,
+            crate::design::geometry::Radius::Surface,
             crate::design::palette::accent().gamma_multiply(0.06 + 0.04 * card.t),
         );
         p.rect_stroke(
             rect,
-            10.0,
+            crate::design::geometry::Radius::Surface,
             Stroke::new(
                 1.0,
                 crate::design::palette::accent().gamma_multiply(0.40 + 0.25 * card.t),
@@ -1020,7 +974,7 @@ pub fn plugin_card(ui: &mut egui::Ui, budget: &mut PanelBudget, card_spec: Plugi
         if on {
             crate::design::palette::accent()
         } else {
-            crate::design::palette::gray_tier(pal, 0x8a)
+            pal.fg_faint
         },
     );
     Token::Control.paint(
@@ -1028,11 +982,7 @@ pub fn plugin_card(ui: &mut egui::Ui, budget: &mut PanelBudget, card_spec: Plugi
         Pos2::new(rect.left() + pad + 32.0, head_y),
         Align2::LEFT_CENTER,
         label,
-        if on {
-            pal.fg
-        } else {
-            crate::design::palette::gray_tier(pal, 0xa8)
-        },
+        if on { pal.fg } else { pal.fg_dim },
     );
     // The switch: same 36×20 track and shared animation clock as `switch_row`, so the two
     // shapes are visibly the same control.
@@ -1043,12 +993,8 @@ pub fn plugin_card(ui: &mut egui::Ui, budget: &mut PanelBudget, card_spec: Plugi
     );
     p.rect_filled(
         track,
-        10.0,
-        lerp_color(
-            crate::design::palette::gray_tier(pal, 0x2c),
-            crate::design::palette::accent(),
-            k,
-        ),
+        crate::design::geometry::pill(track.height()),
+        lerp_color(pal.edge, crate::design::palette::accent(), k),
     );
     p.circle_filled(
         Pos2::new(
@@ -1115,7 +1061,7 @@ pub fn plugin_card(ui: &mut egui::Ui, budget: &mut PanelBudget, card_spec: Plugi
             );
             a11y_label(&resp, badge.detail);
             x = resp.rect.right() + 6.0;
-            resp.on_hover_text(badge.detail);
+            crate::components::tooltip(resp, badge.detail);
         }
         if let Some((text, unmet)) = note {
             // `Modules` is the plugins glyph: the thing being required IS another plugin, so
@@ -1142,7 +1088,7 @@ pub fn plugin_card(ui: &mut egui::Ui, budget: &mut PanelBudget, card_spec: Plugi
                     false,
                 );
                 a11y_label(&resp, text);
-                resp.on_hover_text(text);
+                crate::components::tooltip(resp, text);
             }
         }
     }

@@ -8,8 +8,6 @@
 //! pixel-identical (docs/todo/light-theme-custom-chrome.md).
 
 use egui::Color32;
-#[cfg(not(test))]
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
 
 #[path = "scene.rs"]
@@ -539,28 +537,16 @@ fn parse_portal_color_scheme(reply: &str) -> Option<egui::Theme> {
     }
 }
 
-/// The active theme, mirrored here from `studio.theme` once per frame by
-/// `StudioApp::apply_theme` (`studio_app.rs`). A handful of free functions / consts
-/// (`ACCENT`, `FG` in `app_ui.rs`, plus painter-heavy helpers with no `self`) can't
-/// cheaply thread a `theme: u8` through every call site, so they read this instead
-/// of taking a parameter. Relaxed ordering is fine — single-threaded egui frame loop,
-/// worst case is a one-frame-stale theme read.
-#[cfg(not(test))]
-static CURRENT_THEME: AtomicU8 = AtomicU8::new(0);
-
-// Unit tests run palette-sensitive constructors in parallel. Giving each test thread its own
-// active theme preserves the production API while preventing one test's light-theme fixture
-// from recoloring another test between construction and assertion.
-#[cfg(test)]
 thread_local! {
+    /// The theme being drawn, per thread. egui draws on one thread, and every
+    /// palette read happens there; keeping it per thread means parallel tests
+    /// (in Axui and in every app) can each run their own theme without
+    /// recoloring each other between setting it and asserting on it.
     static CURRENT_THEME: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
 /// Record the active theme (call once per frame, before drawing).
 pub fn set_current_theme(theme: u8) {
-    #[cfg(not(test))]
-    CURRENT_THEME.store(theme, Ordering::Relaxed);
-    #[cfg(test)]
     CURRENT_THEME.with(|current| current.set(theme));
 }
 
@@ -604,14 +590,7 @@ pub fn visuals(theme: u8) -> egui::Visuals {
 
 /// Theme id last recorded by Studio (`0` dark, `1` light, `2` deep).
 pub fn current_theme() -> u8 {
-    #[cfg(not(test))]
-    {
-        CURRENT_THEME.load(Ordering::Relaxed)
-    }
-    #[cfg(test)]
-    {
-        CURRENT_THEME.with(std::cell::Cell::get)
-    }
+    CURRENT_THEME.with(std::cell::Cell::get)
 }
 
 /// The palette for the theme last recorded via `set_current_theme`.
@@ -1001,6 +980,26 @@ pub fn gray_tier(p: &Palette, g: u8) -> Color32 {
         0x24..=0x5f => p.edge,
         0x15..=0x23 => p.panel,
         _ => p.well,
+    }
+}
+
+impl Palette {
+    /// A surface's ground under the pointer: one visible step from `panel` toward `edge`.
+    #[must_use]
+    pub fn hover_ground(&self) -> Color32 {
+        lerp_color(self.panel, self.edge, 0.45)
+    }
+
+    /// A surface's ground when it is the current or selected item.
+    #[must_use]
+    pub fn selected_ground(&self) -> Color32 {
+        lerp_color(self.panel, self.accent_soft, 0.45)
+    }
+
+    /// A surface's edge under the pointer: brighter than `edge`, quieter than text.
+    #[must_use]
+    pub fn hover_edge(&self) -> Color32 {
+        lerp_color(self.edge, self.fg_faint, 0.5)
     }
 }
 

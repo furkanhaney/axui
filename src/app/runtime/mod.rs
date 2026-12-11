@@ -855,17 +855,7 @@ pub fn install(spec: &AppSpec, ctx: &egui::Context) {
         crate::design::palette::install_host_palettes(palettes);
     }
     crate::design::theme::Theme::default().apply(ctx);
-    // One non-floating, full-size scrollbar family-wide. It is absent while content fits;
-    // when needed it reserves a real 20 pt rail flush with the outer edge. `scroll::ScrollArea`
-    // adds the four persistent end controls that egui's style alone cannot express.
-    ctx.style_mut(|style| {
-        let scroll = &mut style.spacing.scroll;
-        scroll.floating = false;
-        scroll.bar_width = crate::components::scroll::BAR_WIDTH;
-        scroll.bar_inner_margin = 0.0;
-        scroll.bar_outer_margin = 0.0;
-        scroll.foreground_color = false;
-    });
+    crate::components::scroll::install_style(ctx);
 }
 
 /// [`AppSpec::renderer`] as eframe says it. Wgpu without the kit's `wgpu` feature

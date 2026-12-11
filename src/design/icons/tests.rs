@@ -85,6 +85,13 @@ fn every_vector_icon_and_orb_state_produces_paint_shapes() {
         Icon::Plus,
         Icon::Keyboard,
         Icon::Calculator,
+        Icon::Person,
+        Icon::Clock,
+        Icon::Heart,
+        Icon::Log,
+        Icon::Keycap,
+        Icon::Play,
+        Icon::Pause,
         Icon::Undescribed,
     ];
     let ctx = egui::Context::default();
@@ -393,6 +400,8 @@ fn the_hand_written_icon_list_covers_every_variant() {
 }
 
 const ALL_ICONS: &[(Icon, &str)] = &[
+    (Icon::Axe, "Axe"),
+    (Icon::Gem, "Gem"),
     (Icon::Box, "Box"),
     (Icon::Point, "Point"),
     (Icon::Hand, "Hand"),
@@ -467,6 +476,13 @@ const ALL_ICONS: &[(Icon, &str)] = &[
     (Icon::Plus, "Plus"),
     (Icon::Keyboard, "Keyboard"),
     (Icon::Calculator, "Calculator"),
+    (Icon::Person, "Person"),
+    (Icon::Clock, "Clock"),
+    (Icon::Heart, "Heart"),
+    (Icon::Log, "Log"),
+    (Icon::Keycap, "Keycap"),
+    (Icon::Play, "Play"),
+    (Icon::Pause, "Pause"),
     (Icon::Undescribed, "Undescribed"),
     (Icon::Ellipse, "Ellipse"),
     (Icon::Pen, "Pen"),
@@ -623,6 +639,8 @@ fn no_icon_paints_outside_its_own_box() {
 /// silently skipped a glyph would be exactly the kind of blind spot this file exists to
 /// close.
 const ALL_ICONS_FOR_IDENTITY: &[(Icon, &str)] = &[
+    (Icon::Axe, "Axe"),
+    (Icon::Gem, "Gem"),
     (Icon::Box, "Box"),
     (Icon::Point, "Point"),
     (Icon::Hand, "Hand"),
@@ -700,6 +718,13 @@ const ALL_ICONS_FOR_IDENTITY: &[(Icon, &str)] = &[
     (Icon::Plus, "Plus"),
     (Icon::Keyboard, "Keyboard"),
     (Icon::Calculator, "Calculator"),
+    (Icon::Person, "Person"),
+    (Icon::Clock, "Clock"),
+    (Icon::Heart, "Heart"),
+    (Icon::Log, "Log"),
+    (Icon::Keycap, "Keycap"),
+    (Icon::Play, "Play"),
+    (Icon::Pause, "Pause"),
     (Icon::Undescribed, "Undescribed"),
 ];
 
@@ -963,5 +988,30 @@ fn difference_ghosts_one_source_disc_where_union_and_intersect_ghost_both() {
         ghost_circle_count(Icon::Intersect),
         2,
         "Intersect should ghost both source discs"
+    );
+}
+
+/// `Icon::ALL` is the one public list of every icon. It is checked against the
+/// enum's own source, so a new variant fails here until it is listed (and both
+/// hand-written lists above are pinned to it). Axe and Gem had slipped past
+/// every list until this test existed.
+#[test]
+fn icon_all_lists_every_variant_once() {
+    let source = include_str!("catalog.rs");
+    let start = source.find("pub enum Icon {").expect("the enum");
+    let body = &source[start..start + source[start..].find("\n}").expect("its end")];
+    let declared: std::collections::BTreeSet<&str> = body
+        .lines()
+        .filter_map(|line| line.strip_prefix("    ")?.strip_suffix(','))
+        .filter(|name| name.chars().next().is_some_and(char::is_uppercase))
+        .collect();
+    let listed: std::collections::BTreeSet<&str> = Icon::ALL.iter().map(|i| i.name()).collect();
+    assert_eq!(listed.len(), Icon::ALL.len(), "Icon::ALL repeats a variant");
+    assert_eq!(declared, listed, "Icon::ALL and the enum disagree");
+    let identity: std::collections::BTreeSet<&str> =
+        ALL_ICONS_FOR_IDENTITY.iter().map(|&(_, n)| n).collect();
+    assert_eq!(
+        identity, listed,
+        "ALL_ICONS_FOR_IDENTITY fell behind Icon::ALL"
     );
 }

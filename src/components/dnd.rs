@@ -6,11 +6,11 @@
 //! tab, a card). This helper is the shared remedy, extracted from Rasat Files
 //! where both the entry rows and the workspace tabs hit the bug.
 //!
-//! The DROP side is deliberately not here: egui's own
-//! `Response::dnd_hover_payload` / `dnd_release_payload` have no equivalent
-//! defect and serve Files' tab strip as-is. The kit owns the half egui gets
-//! wrong, and only that half — a drop-zone wrapper would be re-exporting
-//! egui with extra steps.
+//! The drop side is [`drop_zone`]: egui's own `Ui::dnd_drop_zone` repaints the
+//! caller's frame with its stock widget greys, so a kit well turned into a grey
+//! box the moment it became a drop target. For a single control that only
+//! needs the payload (a tab strip), egui's `Response::dnd_release_payload` is
+//! still fine as-is.
 
 /// Like `Ui::dnd_drag_source`, but the wrapper widget senses clicks as well as drags.
 ///
@@ -63,6 +63,42 @@ where
 
         egui::InnerResponse::new(inner, dnd_response | response)
     }
+}
+
+/// A drop target drawn in the caller's kit frame (a well, a panel). While a payload
+/// of type `Payload` is being dragged anywhere, the frame's edge turns accent so the
+/// target is findable; while it hovers this zone, the ground warms to the accent too.
+/// Returns the contents' response and the payload if it was dropped here this frame.
+///
+/// Unlike egui's `Ui::dnd_drop_zone`, the frame's own fill and stroke stay the kit's
+/// at rest; only the accent states are added.
+pub fn drop_zone<Payload, R>(
+    ui: &mut egui::Ui,
+    frame: egui::Frame,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> (egui::InnerResponse<R>, Option<std::sync::Arc<Payload>>)
+where
+    Payload: std::any::Any + Send + Sync,
+{
+    let dragging = egui::DragAndDrop::has_payload_of_type::<Payload>(ui.ctx());
+    let mut prepared = frame.begin(ui);
+    let inner = add_contents(&mut prepared.content_ui);
+    let response = prepared.allocate_space(ui);
+    if dragging {
+        let accent = crate::design::palette::accent();
+        let over = response.contains_pointer();
+        prepared.frame.stroke = egui::Stroke::new(prepared.frame.stroke.width.max(1.0), accent);
+        if over {
+            prepared.frame.fill = crate::components::lerp_color(
+                prepared.frame.fill,
+                crate::design::palette::current().accent_soft,
+                0.6,
+            );
+        }
+    }
+    prepared.paint(ui);
+    let dropped = response.dnd_release_payload::<Payload>();
+    (egui::InnerResponse::new(inner, response), dropped)
 }
 
 #[cfg(test)]
@@ -183,5 +219,56 @@ mod tests {
             Some(7),
             "the caller's payload must reach DragAndDrop, or nothing can receive the drop"
         );
+    }
+
+    /// A drag that ends over a `drop_zone` hands it the payload, once.
+    #[test]
+    fn a_drop_over_the_zone_delivers_the_payload() {
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        let got = std::cell::Cell::new(None);
+        let run = |events: Vec<egui::Event>| {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(400.0, 300.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        drag_source(ui, egui::Id::new("row"), 7u32, |ui| {
+                            ui.label("drag me");
+                        });
+                        ui.add_space(60.0);
+                        let (_, dropped) = drop_zone::<u32, ()>(
+                            ui,
+                            crate::components::panel::editor_well(),
+                            |ui| {
+                                ui.set_min_size(egui::Vec2::new(200.0, 80.0));
+                            },
+                        );
+                        if let Some(payload) = dropped {
+                            got.set(Some(*payload));
+                        }
+                    });
+                },
+            );
+        };
+        let start = egui::Pos2::new(30.0, 15.0);
+        let target = egui::Pos2::new(60.0, 140.0);
+        run(vec![]);
+        run(vec![egui::Event::PointerMoved(start)]);
+        run(vec![press(start, true)]);
+        run(vec![egui::Event::PointerMoved(
+            start + egui::Vec2::new(0.0, 40.0),
+        )]);
+        run(vec![egui::Event::PointerMoved(target)]);
+        run(vec![egui::Event::PointerMoved(target)]);
+        assert_eq!(got.get(), None, "nothing lands before the release");
+        run(vec![press(target, false)]);
+        assert_eq!(got.get(), Some(7));
     }
 }

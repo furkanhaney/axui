@@ -559,16 +559,17 @@ fn control(
     horizontal: bool,
 ) -> Response {
     let response = ui.interact(rect, id, Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    crate::components::a11y_label(&response, label);
     let palette = crate::design::palette::current();
+    let t = if response.has_focus() {
+        1.0
+    } else {
+        crate::components::hover_t(ui, &response)
+    };
     ui.painter().rect_filled(
         rect,
         0.0,
-        if response.hovered() || response.has_focus() {
-            palette.accent_soft
-        } else {
-            palette.panel
-        },
+        crate::components::lerp_color(palette.panel, palette.accent_soft, t),
     );
     ui.painter().rect_stroke(
         rect,
@@ -784,3 +785,18 @@ fn horizontal_controls(ui: &mut Ui, area_id: Id, rail: Rect, offset: &mut f32, m
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+/// The family's one scrollbar style: non-floating and full size. It is absent while
+/// content fits; when needed it reserves a real 20 pt rail flush with the outer edge,
+/// where [`ScrollArea`] adds its four end controls. The app runner installs it, and so
+/// does the headless test context, so tests see the scrollbars people do.
+pub fn install_style(ctx: &egui::Context) {
+    ctx.style_mut(|style| {
+        let scroll = &mut style.spacing.scroll;
+        scroll.floating = false;
+        scroll.bar_width = BAR_WIDTH;
+        scroll.bar_inner_margin = 0.0;
+        scroll.bar_outer_margin = 0.0;
+        scroll.foreground_color = false;
+    });
+}

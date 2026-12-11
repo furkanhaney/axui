@@ -369,18 +369,19 @@ fn toggle_chip_names_itself_from_the_callers_label_and_reports_the_true_on_state
         let tree = crate::testing::accessibility::tree_of(move |ui| {
             toggle_chip(ui, "Smooth edges", on);
         });
-        let found = tree
-            .nodes
-            .iter()
-            .find(|(_, node)| node.role() == Role::Button && node.label() == Some("Smooth edges"));
+        let found = tree.nodes.iter().find(|(_, node)| {
+            node.role() == Role::CheckBox && node.label() == Some("Smooth edges")
+        });
         let (_, node) = found.unwrap_or_else(|| {
             let seen: Vec<_> = tree
                 .nodes
                 .iter()
-                .filter(|(_, n)| n.role() == Role::Button)
+                .filter(|(_, n)| n.role() == Role::CheckBox)
                 .map(|(_, n)| n.label())
                 .collect();
-            panic!("no Role::Button node named \"Smooth edges\" (on={on}); found labels: {seen:?}")
+            panic!(
+                "no Role::CheckBox node named \"Smooth edges\" (on={on}); found labels: {seen:?}"
+            )
         });
         assert_eq!(
             node.toggled(),
@@ -703,7 +704,7 @@ fn seg_pick_and_toggle_chip_paint_the_shared_focus_ring_when_tab_reached() {
         .expect("a real Tab-focused frame produces an AccessKit tree");
     crate::testing::accessibility::assert_wcag_2_4_7(
         &chip_tree,
-        crate::testing::accessibility::ExpectedFocus::new("Grid", egui::accesskit::Role::Button),
+        crate::testing::accessibility::ExpectedFocus::new("Grid", egui::accesskit::Role::CheckBox),
         &chip.shapes,
         "toggle_chip · on · Tab-focused",
     );
