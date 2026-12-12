@@ -164,6 +164,8 @@ pub struct Titlebar<'a> {
     pub tabs: &'a [crate::components::menu::Tab<'a>],
     /// A unified window strip: catalogue mark, work tabs and native controls.
     pub work_tabs: Option<&'a [crate::components::tabs::HorizontalTab<'a>]>,
+    /// An add button after the last work tab, named by this text ("New tab").
+    pub work_tab_add: Option<&'a str>,
     /// The app's find field, after menus/tabs and before the drag space.
     pub search: Option<Search<'a>>,
     pub search_federator: Option<&'a crate::components::search::Federator>,
@@ -197,6 +199,7 @@ impl Default for Titlebar<'_> {
             menus: &[],
             tabs: &[],
             work_tabs: None,
+            work_tab_add: None,
             search: None,
             search_federator: None,
             search_context: crate::components::search::Context::default(),
@@ -285,6 +288,7 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
         app_switcher,
         tabs,
         work_tabs,
+        work_tab_add,
         search,
         search_federator,
         search_context,
@@ -655,10 +659,11 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
                             .layout(egui::Layout::left_to_right(egui::Align::Min)),
                     );
                     row.set_clip_rect(band.intersect(ui.clip_rect()));
-                    out.work_tab = crate::components::tabs::window_tabs(
+                    out.work_tab = crate::components::tabs::window_tabs_with_add(
                         &mut row,
                         "window-work-tabs",
                         work_tabs,
+                        work_tab_add,
                     );
                 }
             }

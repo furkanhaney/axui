@@ -20,6 +20,8 @@ const MARK_SLOT: f32 = 22.0;
 const MARK_SIZE: f32 = 16.0;
 const CLOSE_SLOT: f32 = 28.0;
 const TOP_ACCENT: f32 = 3.0;
+/// The add button's square, right after the last tab.
+const ADD_SLOT: f32 = HORIZONTAL_TAB_RAIL_HEIGHT;
 const CORNERS: CornerRadius = CornerRadius::ZERO;
 
 /// A resource's semantic mark, shared with its file-tree or list representation.
@@ -87,6 +89,8 @@ pub enum HorizontalTabAction {
     Close(usize),
     /// It was dragged to a new position: remove at `from`, insert at `to`.
     Reorder { from: usize, to: usize },
+    /// The add button after the last tab was pressed (only on rails that have one).
+    Add,
 }
 
 fn insertion_slot(rects: &[Rect], x: f32) -> usize {
@@ -109,6 +113,26 @@ pub fn horizontal_tabs(
     horizontal_tabs_with_context(ui, id_salt, tabs, |_, _| {})
 }
 
+/// The same rail with an add button right after the last tab, which answers
+/// [`HorizontalTabAction::Add`]. `add` names what it adds ("New tab"), for the
+/// tooltip and the accessible name. When the tabs overflow, the button stays
+/// pinned at the rail's right end.
+pub fn horizontal_tabs_with_add(
+    ui: &mut egui::Ui,
+    id_salt: impl Hash,
+    tabs: &[HorizontalTab<'_>],
+    add: &str,
+) -> Option<HorizontalTabAction> {
+    tabs_with_scrollbar(
+        ui,
+        id_salt,
+        tabs,
+        |_, _| {},
+        crate::components::scroll::ScrollBarVisibility::VisibleWhenNeeded,
+        Some(add),
+    )
+}
+
 /// The same rail with a response hook for app-owned tab context menus.
 /// The hook receives each tab's body response, so a right-click menu can use
 /// [`crate::components::menu::context`] without Kit knowing the app's commands.
@@ -124,6 +148,7 @@ pub fn horizontal_tabs_with_context(
         tabs,
         &mut context,
         crate::components::scroll::ScrollBarVisibility::VisibleWhenNeeded,
+        None,
     )
 }
 
@@ -133,12 +158,24 @@ pub fn window_tabs(
     id_salt: impl Hash,
     tabs: &[HorizontalTab<'_>],
 ) -> Option<HorizontalTabAction> {
+    window_tabs_with_add(ui, id_salt, tabs, None)
+}
+
+/// [`window_tabs`] with an optional add button after the last tab, as in
+/// [`horizontal_tabs_with_add`].
+pub fn window_tabs_with_add(
+    ui: &mut egui::Ui,
+    id_salt: impl Hash,
+    tabs: &[HorizontalTab<'_>],
+    add: Option<&str>,
+) -> Option<HorizontalTabAction> {
     tabs_with_scrollbar(
         ui,
         id_salt,
         tabs,
         |_, _| {},
         crate::components::scroll::ScrollBarVisibility::AlwaysHidden,
+        add,
     )
 }
 
@@ -148,6 +185,7 @@ fn tabs_with_scrollbar(
     tabs: &[HorizontalTab<'_>],
     mut context: impl FnMut(usize, &egui::Response),
     visibility: crate::components::scroll::ScrollBarVisibility,
+    add: Option<&str>,
 ) -> Option<HorizontalTabAction> {
     let palette = crate::design::palette::current();
     let rail = Rect::from_min_size(
@@ -160,9 +198,11 @@ fn tabs_with_scrollbar(
     );
     let base = ui.make_persistent_id(id_salt);
     let mut action = None;
-    crate::components::scroll::ScrollArea::horizontal()
+    let add_room = if add.is_some() { ADD_SLOT } else { 0.0 };
+    let shown = crate::components::scroll::ScrollArea::horizontal()
         .id_salt(base.with("scroll"))
         .scroll_bar_visibility(visibility)
+        .max_width((rail.width() - add_room).max(0.0))
         .auto_shrink([false, true])
         .show(ui, |ui| {
             ui.set_height(HORIZONTAL_TAB_RAIL_HEIGHT);
@@ -357,6 +397,35 @@ fn tabs_with_scrollbar(
                 }
             });
         });
+    if let Some(add) = add {
+        // Right after the last tab, or pinned at the end once the tabs overflow.
+        let left = (rail.left() + shown.content_size.x).min(rail.right() - ADD_SLOT);
+        let slot = Rect::from_min_size(egui::pos2(left, rail.top()), Vec2::splat(ADD_SLOT));
+        let response = ui.interact(slot, base.with("add"), Sense::click());
+        crate::components::a11y_label(&response, add);
+        let button = slot.shrink(6.0);
+        let corners = crate::design::geometry::pill(button.height());
+        let t = crate::components::hover_t(ui, &response);
+        if t > 0.0 {
+            ui.painter()
+                .rect_filled(button, corners, palette.well.gamma_multiply(t));
+        }
+        draw_icon(
+            ui.painter(),
+            Rect::from_center_size(slot.center(), Vec2::splat(16.0)),
+            Icon::Plus,
+            if response.hovered() || response.has_focus() {
+                palette.fg
+            } else {
+                palette.fg_dim
+            },
+        );
+        crate::components::focus_ring(ui.painter(), &response, corners);
+        let response = crate::components::tooltip(response, add);
+        if response.clicked() && action.is_none() {
+            action = Some(HorizontalTabAction::Add);
+        }
+    }
     action
 }
 
@@ -489,6 +558,52 @@ mod tests {
         run(vec![egui::Event::PointerMoved(at)]);
         run(vec![event(true)]);
         assert_eq!(run(vec![event(false)]), Some(1));
+    }
+
+    #[test]
+    fn the_add_button_follows_the_last_tab_and_answers_add() {
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(800.0, 100.0));
+        let tabs = [
+            HorizontalTab::new("One", true),
+            HorizontalTab::new("Two", false),
+        ];
+        let run = |events: Vec<egui::Event>| {
+            let mut action = None;
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            action = horizontal_tabs_with_add(ui, "add", &tabs, "New tab");
+                        });
+                },
+            );
+            action
+        };
+        let click = |at: egui::Pos2| {
+            let press = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            run(vec![egui::Event::PointerMoved(at)]);
+            run(vec![press(true)]);
+            run(vec![press(false)])
+        };
+        run(vec![]);
+        // Two short tabs take their minimum width; the add square comes right after.
+        let after_tabs = egui::pos2(TAB_MIN_WIDTH * 2.0 + ADD_SLOT / 2.0, ADD_SLOT / 2.0);
+        assert_eq!(click(after_tabs), Some(HorizontalTabAction::Add));
+        // The rail's far end is empty: nothing there to press.
+        assert_eq!(click(egui::pos2(780.0, ADD_SLOT / 2.0)), None);
     }
 
     #[test]

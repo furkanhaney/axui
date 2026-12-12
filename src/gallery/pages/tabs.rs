@@ -19,7 +19,9 @@ pub(super) const PAGE: Page = Page {
     api: &[
         "components::tabs::horizontal_tabs",
         "components::tabs::horizontal_tabs_with_context",
+        "components::tabs::horizontal_tabs_with_add",
         "components::tabs::window_tabs",
+        "components::tabs::window_tabs_with_add",
         "components::tabs::HorizontalTab",
         "components::tabs::TabMark",
         "components::tabs::HorizontalTabAction",
@@ -28,6 +30,8 @@ pub(super) const PAGE: Page = Page {
     accessibility: &[
         "Each work tab is a toggle named by its label, with \", modified\" added \
          when dirty; its close mark is a separate control named \"Close <label>\".",
+        "The add button is a separate control named by the text you pass \
+         (\"New tab\").",
         "Long labels are ellipsized and show the full text on hover.",
         "Page tabs are segmented toggles announcing their selected state.",
     ],
@@ -50,6 +54,12 @@ pub(super) const PAGE: Page = Page {
             title: "Context menu",
             about: "The hook gets each tab's response for an app-owned right-click menu.",
             run: context,
+        },
+        Example {
+            id: "add",
+            title: "Add button",
+            about: "A + right after the last tab; it stays pinned at the end when tabs overflow.",
+            run: add,
         },
         Example {
             id: "window",
@@ -125,6 +135,27 @@ fn context(ui: &mut Ui, state: &mut State) {
         *selected = at;
     }
     ui.label("Right-click a tab.");
+}
+// end
+
+// example: add
+fn add(ui: &mut Ui, state: &mut State) {
+    let count = *state.pick("count") + 1;
+    let selected = state.pick("added");
+    let names: Vec<String> = (1..=count).map(|n| format!("Page {n}")).collect();
+    let tabs: Vec<HorizontalTab> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| HorizontalTab::new(name, *selected == i).closable(false))
+        .collect();
+    match kit::tabs::horizontal_tabs_with_add(ui, "add", &tabs, "New tab") {
+        Some(HorizontalTabAction::Select(at)) => *selected = at,
+        Some(HorizontalTabAction::Add) => {
+            *selected = count;
+            *state.pick("count") += 1;
+        }
+        _ => {}
+    }
 }
 // end
 

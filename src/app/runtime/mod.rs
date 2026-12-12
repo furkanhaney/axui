@@ -993,6 +993,12 @@ pub trait KitApp: eframe::App {
     ) {
     }
 
+    /// Some puts an add button after the last work tab, named by this text;
+    /// pressing it sends [`crate::components::tabs::HorizontalTabAction::Add`].
+    fn work_tab_add(&self) -> Option<String> {
+        None
+    }
+
     /// An explicit app language; None follows the fleet language.
     fn language(&self) -> Option<crate::text::strings::Lang> {
         None
@@ -1368,6 +1374,7 @@ impl Shelled {
         }
         let open_apps = catalogue.unwrap_or_else(|| self.switcher.entries());
         let work_tabs = self.inner.work_tabs();
+        let work_tab_add = self.inner.work_tab_add();
         let unified = work_tabs.is_some();
         let menus = if unified {
             Vec::new()
@@ -1400,6 +1407,7 @@ impl Shelled {
                 menus: &menus,
                 tabs: &tabs,
                 work_tabs: work_tabs.as_deref(),
+                work_tab_add: work_tab_add.as_deref(),
                 search,
                 search_federator: self.inner.titlebar_federator(),
                 search_context: self.inner.titlebar_search_context(),

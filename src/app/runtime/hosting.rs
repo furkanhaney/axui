@@ -212,6 +212,9 @@ impl KitApp for HostedApp {
     ) {
         self.inner.on_work_tab(ctx, action);
     }
+    fn work_tab_add(&self) -> Option<String> {
+        self.inner.work_tab_add()
+    }
     fn language(&self) -> Option<crate::text::strings::Lang> {
         self.inner.language()
     }

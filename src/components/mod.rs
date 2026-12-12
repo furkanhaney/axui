@@ -53,7 +53,7 @@ pub fn hover_t(ui: &egui::Ui, resp: &egui::Response) -> f32 {
 /// none of those is allowed to stand in for focus.  This deliberately sits beside
 /// [`hover_t`]: custom controls already own their geometry, while the focus indicator's
 /// thickness, ink, and inset are one shared accessibility decision.
-pub(crate) fn focus_ring(
+pub fn focus_ring(
     painter: &egui::Painter,
     response: &egui::Response,
     rounding: impl Into<egui::CornerRadius>,
@@ -72,7 +72,7 @@ pub(crate) fn focus_ring(
 
 /// [`focus_ring`] for a composite widget whose focusable inner response and painted shell
 /// intentionally have different rectangles.
-pub(crate) fn focus_ring_at(
+pub fn focus_ring_at(
     painter: &egui::Painter,
     rect: Rect,
     focused: bool,

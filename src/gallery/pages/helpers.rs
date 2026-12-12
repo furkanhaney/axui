@@ -23,6 +23,8 @@ pub(super) const PAGE: Page = Page {
         "components::a11y_text_field",
         "components::a11y_slider",
         "components::a11y_disclosure",
+        "components::focus_ring",
+        "components::focus_ring_at",
         "components::inputs::key_pressed",
         "components::inputs::escape_pressed",
         "components::inputs::enter_pressed",
@@ -40,6 +42,8 @@ pub(super) const PAGE: Page = Page {
         "`a11y_label` names a painted click target as a button; `a11y_toggle` adds selected state.",
         "`a11y_switch` uses checkbox semantics, `a11y_combo` combo box, `a11y_slider` carries the value.",
         "`a11y_text_field` names a `TextEdit` and accepts a screen reader's `SetValue` request.",
+        "`focus_ring` draws the one shared keyboard-focus ring on a painted control and \
+         scrolls it into view when it gains focus; `focus_ring_at` rings a different rect.",
         "`escape_pressed` and `enter_pressed` answer for the current frame only.",
         "`shown_this_frame` lets key handlers avoid acting behind a sheet.",
         "`set_no_thumbnails` is a process-wide switch owned by the app shell; this page only reads it.",
@@ -52,6 +56,12 @@ pub(super) const PAGE: Page = Page {
             title: "Naming painted controls",
             about: "Each hand-painted control gets a role and a name with the matching helper.",
             run: named,
+        },
+        Example {
+            id: "focus",
+            title: "Focus rings",
+            about: "Press Tab to reach these painted controls; the ring shows only for keyboard focus.",
+            run: focus,
         },
         Example {
             id: "keys",
@@ -133,6 +143,27 @@ fn named(ui: &mut Ui, state: &mut State) {
         ui.label("Small");
     });
     kit::a11y_combo(&shown.response, "Size");
+}
+// end
+
+// example: focus
+fn focus(ui: &mut Ui, _state: &mut State) {
+    ui.horizontal(|ui| {
+        for name in ["One", "Two", "Three"] {
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(72.0, 32.0), Sense::click());
+            ui.painter()
+                .rect_filled(rect, 8.0, ui.visuals().faint_bg_color);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                name,
+                egui::FontId::proportional(13.0),
+                ui.visuals().text_color(),
+            );
+            kit::a11y_label(&resp, name);
+            kit::focus_ring(ui.painter(), &resp, 8.0);
+        }
+    });
 }
 // end
 
