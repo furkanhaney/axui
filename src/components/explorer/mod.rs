@@ -336,6 +336,12 @@ impl Explorer {
         self
     }
 
+    /// Change the labels after the Explorer was made (the titles were read again).
+    pub fn set_labels(&mut self, rule: impl Fn(&Entry) -> Option<String> + Send + Sync + 'static) {
+        self.label = Some(Box::new(rule));
+        self.refresh();
+    }
+
     /// What "New File" is called and the extension its name gets: Reader's
     /// "New Document" makes `.md` files.
     #[must_use]
