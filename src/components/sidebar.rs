@@ -579,6 +579,9 @@ impl<'a> Sidebar<'a> {
 
         let mut clicked = None;
         if mode != SidebarMode::Hidden {
+            // A thin bar that floats over the rows and shows on hover, not a
+            // solid track that narrows every row and clips its label.
+            ui.style_mut().spacing.scroll = egui::style::ScrollStyle::floating();
             clicked = egui::ScrollArea::vertical()
                 .id_salt(id.with("scroll"))
                 .auto_shrink([false, false])

@@ -1130,8 +1130,10 @@ pub use crate::components::controls::{
     ToolbarSplitSegment, BADGE_H, BAND_CONTROL_H,
 };
 
+pub use crate::components::action_bar::ActionBar;
 pub use crate::components::sidebar::{Sidebar, SidebarMode, SidebarResponse};
 
+pub mod action_bar;
 pub mod chart;
 pub mod chrome;
 pub mod color;

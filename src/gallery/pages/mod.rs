@@ -3,6 +3,7 @@
 
 use super::Page;
 
+mod action_bar;
 mod buttons;
 mod cards;
 mod charts;
@@ -44,6 +45,7 @@ pub(super) static ALL: &[Page] = &[
     page_layout::PAGE,
     surfaces::PAGE,
     sidebar::PAGE,
+    action_bar::PAGE,
     nav_rows::PAGE,
     tabs::PAGE,
     menus::PAGE,
