@@ -199,9 +199,13 @@ impl FileIcon {
     /// Draw the mark centred in `rect`, sized to its shorter side. Like
     /// every icon it draws nothing in the no-icons harness mode.
     pub fn paint(self, painter: &Painter, rect: Rect, palette: &Palette) {
+        self.paint_in(painter, rect, self.color(palette));
+    }
+
+    /// Draw in a given color: greyed for a dimmed row, say.
+    pub fn paint_in(self, painter: &Painter, rect: Rect, color: Color32) {
         let side = rect.width().min(rect.height());
         let square = Rect::from_center_size(rect.center(), Vec2::splat(side));
-        let color = self.color(palette);
         match self.mark {
             FileMark::Icon(icon) => draw_icon(painter, square, icon, color),
             FileMark::Badge(text) => {

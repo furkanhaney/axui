@@ -11,6 +11,7 @@ mod chips;
 mod color_fields;
 mod colors;
 mod dials;
+mod explorer;
 mod feedback;
 mod file_icons;
 mod headers;
@@ -49,6 +50,7 @@ pub(super) static ALL: &[Page] = &[
     page_layout::PAGE,
     surfaces::PAGE,
     sidebar::PAGE,
+    explorer::PAGE,
     action_bar::PAGE,
     nav_rows::PAGE,
     tabs::PAGE,

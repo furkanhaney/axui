@@ -1141,6 +1141,7 @@ pub mod color;
 pub(crate) mod controls;
 pub mod dial;
 pub mod dnd;
+pub mod explorer;
 pub mod inputs;
 pub mod labels;
 pub mod menu;
