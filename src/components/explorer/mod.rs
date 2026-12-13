@@ -50,12 +50,15 @@ pub const EXPLORER: PaneSpec = PaneSpec {
     hide_label: "Hide Explorer",
 };
 
-pub const ROW_HEIGHT: f32 = 28.0;
-const INDENT: f32 = 16.0;
+// Rows run 20% larger than a list's: a tree is read for long stretches beside
+// a document, and at list size it looked small next to the rest (owner, 2026-12-12).
+const SCALE: f32 = 1.2;
+pub const ROW_HEIGHT: f32 = 34.0;
+const INDENT: f32 = 19.0;
 const PAD: f32 = 8.0;
-const CHEVRON: f32 = 16.0;
-const ICON_SLOT: f32 = 24.0;
-const ICON: f32 = 18.0;
+const CHEVRON: f32 = 19.0;
+const ICON_SLOT: f32 = 29.0;
+const ICON: f32 = 22.0;
 const TYPE_AHEAD_RESET: f64 = 0.8;
 const HOVER_OPENS: f64 = 0.7;
 const EDGE_SCROLL: f32 = 28.0;
@@ -704,7 +707,7 @@ impl Explorer {
 
         let mut x = rect.left() + PAD;
         if row.note {
-            Token::Metadata.paint(
+            Token::Metadata.paint_scaled(
                 ui.painter(),
                 egui::pos2(
                     x + (row.depth - 1) as f32 * INDENT + CHEVRON,
@@ -713,6 +716,7 @@ impl Explorer {
                 Align2::LEFT_CENTER,
                 &row.name,
                 pal.fg_faint,
+                SCALE,
             );
             return pointer_here;
         }
@@ -786,12 +790,13 @@ impl Explorer {
                 } else {
                     pal.fg_dim
                 };
-                Token::Body.paint(
+                Token::Body.paint_scaled(
                     ui.painter(),
                     egui::pos2(x, rect.center().y),
                     Align2::LEFT_CENTER,
                     &row.name,
                     text,
+                    SCALE,
                 );
             }
         }
@@ -874,8 +879,11 @@ impl Explorer {
         };
         let problem = rename.problem();
         let fresh = std::mem::take(&mut rename.fresh);
+        let mut font = Token::Body.font_id();
+        font.size *= SCALE;
         let edit = egui::TextEdit::singleline(&mut rename.text)
             .id(field_id)
+            .font(font)
             .margin(Vec2::new(4.0, 2.0))
             .desired_width(rect.width());
         let response = ui.put(rect, edit);
@@ -1607,21 +1615,12 @@ impl Explorer {
 
     fn rows(&mut self) -> Vec<Row> {
         let keep = self.filter_keep();
-        let root_name = ops::display_name(&self.root);
-        let mut rows = vec![Row {
-            path: self.root.clone(),
-            name: root_name,
-            is_dir: true,
-            depth: 0,
-            show: Show::Shown,
-            open: true,
-            header: true,
-            note: false,
-            naming: None,
-        }];
+        // No line for the root itself: the app's own title says where the tree is,
+        // and the root's menu and drops live on the empty space (owner, 2026-12-12).
+        let mut rows = Vec::new();
         let root = self.root.clone();
         self.push_children(&root, 1, keep.as_ref(), &mut rows);
-        if rows.len() == 1 {
+        if rows.is_empty() {
             let name = if keep.is_some() {
                 "No matches"
             } else {

@@ -10,7 +10,7 @@
 //! back out again. The width is shared by every app's sidebar, the mode is each
 //! app's own; see [`crate::components::pane`] for where both are kept.
 //! Right-clicking the edge, the strip or the empty part of the rail offers the
-//! modes; double-clicking the hidden strip brings the sidebar back.
+//! modes; clicking the hidden strip brings the sidebar back.
 
 use std::path::PathBuf;
 

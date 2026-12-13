@@ -30,7 +30,7 @@ pub(super) const PAGE: Page = Page {
         "Once a row has keyboard focus, Up, Down, Home and End move between rows and \
          choose the row they land on.",
         "Right-clicking the edge, the hidden strip or the empty rail offers the three \
-         modes, so no drag is needed; double-clicking the hidden strip opens it again.",
+         modes, so no drag is needed; clicking the hidden strip opens it again.",
         "For the keyboard, give the app a command (View menu, Ctrl+B) that calls \
          `toggle_hidden`, which hides the sidebar or brings back the mode it had.",
         "In debug builds the sidebar panics if two `item` rows use the same icon; \
@@ -71,7 +71,7 @@ fn pages(ui: &mut Ui, state: &mut State) {
             *state.pick("pages") = pages.iter().position(|p| *p == page).unwrap_or(0);
         }
         if nav.mode == SidebarMode::Hidden {
-            ui.label("Double-click the strip to bring the sidebar back.");
+            ui.label("Click the strip to bring the sidebar back.");
         }
     });
 }

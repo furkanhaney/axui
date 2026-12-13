@@ -6,7 +6,7 @@
 //! Dragging the edge resizes within the role's range. Past the narrowest width
 //! it snaps shut to a strip (a sidebar first snaps to icons only), and dragging
 //! back out reopens it. Right-clicking the edge or strip offers the modes;
-//! double-clicking the strip reopens it; an app can bind a command to
+//! the strip shows an arrow, and clicking it reopens the pane; an app can bind a command to
 //! [`Pane::toggle_hidden`].
 //!
 //! What is remembered (owner, 2026-12-12):
@@ -94,8 +94,8 @@ impl PaneMode {
     }
 }
 
-/// The hidden strip, wide enough to grab.
-pub const HIDDEN_WIDTH: f32 = 6.0;
+/// The hidden strip: wide enough to see and grab, with an arrow saying it opens.
+pub const HIDDEN_WIDTH: f32 = 14.0;
 /// The grab zone along the inner edge, inside the panel.
 const HANDLE: f32 = 6.0;
 // Snap points from icons to hidden and back. Each pair leaves a gap, so an
@@ -586,6 +586,8 @@ impl<'a> Pane<'a> {
                 Rect::from_min_max(rect.min, Pos2::new(rect.left() + HANDLE, rect.bottom())),
             ),
         };
+        // Hidden, the whole strip is the handle.
+        let grab = if mode == PaneMode::Hidden { rect } else { grab };
         let handle = ui.interact(grab, id.with("edge"), Sense::CLICK | Sense::DRAG);
         let hot = handle.hovered() || handle.dragged();
         if hot {
@@ -605,11 +607,26 @@ impl<'a> Pane<'a> {
                 if hot { pal.accent } else { pal.edge },
             ),
         );
+        if mode == PaneMode::Hidden && !crate::design::icons::no_icons() {
+            // An arrow pointing the way the pane comes out.
+            let c = rect.center();
+            let s = 3.5;
+            let toward = match self.spec.side {
+                Side::Left => 1.0,
+                Side::Right => -1.0,
+            };
+            let tip = c + egui::vec2(toward * s / 2.0, 0.0);
+            let back = c - egui::vec2(toward * s / 2.0, 0.0);
+            ui.painter().add(egui::Shape::line(
+                vec![back + egui::vec2(0.0, -s), tip, back + egui::vec2(0.0, s)],
+                Stroke::new(1.5, if hot { pal.accent } else { pal.fg_dim }),
+            ));
+        }
         crate::components::a11y_label(&handle, &format!("Resize {}", self.spec.role));
         let handle = if mode == PaneMode::Hidden {
             crate::components::tooltip(
                 handle,
-                &format!("Drag or double-click to show the {}", self.spec.role),
+                &format!("Click or drag to show the {}", self.spec.role),
             )
         } else {
             handle
@@ -642,7 +659,7 @@ impl<'a> Pane<'a> {
                 change_mode(&path, &mut layout, self.key, drag.mode);
             }
         }
-        if mode == PaneMode::Hidden && handle.double_clicked() {
+        if mode == PaneMode::Hidden && handle.clicked() {
             mode_after = shown_again(&path, self.key);
             change_mode(&path, &mut layout, self.key, mode_after);
         }

@@ -180,7 +180,7 @@ fn dragging_the_edge_left_snaps_to_icons_and_saves_only_that_apps_mode() {
 }
 
 #[test]
-fn hidden_draws_no_rows_and_a_double_click_on_the_strip_brings_them_back() {
+fn hidden_draws_no_rows_and_a_click_on_the_strip_brings_them_back() {
     let path = scratch("hidden");
     let mut layout = PaneLayout::new(&SIDEBAR);
     layout.set_mode("tucked", SidebarMode::Hidden);
@@ -201,10 +201,8 @@ fn hidden_draws_no_rows_and_a_double_click_on_the_strip_brings_them_back() {
 
     let strip = Pos2::new(HIDDEN_WIDTH / 2.0, 300.0);
     rig.frame(vec![egui::Event::PointerMoved(strip)], &mut draw);
-    for _ in 0..2 {
-        rig.frame(vec![press(strip, true)], &mut draw);
-        rig.frame(vec![press(strip, false)], &mut draw);
-    }
+    rig.frame(vec![press(strip, true)], &mut draw);
+    rig.frame(vec![press(strip, false)], &mut draw);
     rig.settle(&mut draw);
     assert_eq!(count.get(), 3);
     let saved = PaneLayout::parse(&SIDEBAR, &std::fs::read_to_string(&path).unwrap());

@@ -82,7 +82,7 @@ impl Rig {
         self.frame(explorer, vec![]);
     }
 
-    /// Click row `index` (0 is the root's header).
+    /// Click row `index` (1 is the first entry).
     fn click(&mut self, explorer: &mut Explorer, index: usize) -> ExplorerResponse {
         let pos = row(index);
         self.frame(explorer, vec![Event::PointerMoved(pos)]);
@@ -144,7 +144,8 @@ impl Rig {
 }
 
 fn row(index: usize) -> Pos2 {
-    egui::pos2(120.0, index as f32 * ROW_HEIGHT + ROW_HEIGHT / 2.0)
+    // Row 1 is the first entry: the tree has no line for its root.
+    egui::pos2(120.0, (index as f32 - 1.0) * ROW_HEIGHT + ROW_HEIGHT / 2.0)
 }
 
 fn press(pos: Pos2, pressed: bool) -> Event {
@@ -255,14 +256,14 @@ fn open_folders_are_remembered_per_root() {
 // ---- the tree ----
 
 #[test]
-fn folders_come_first_then_files_each_by_name_under_the_roots_header() {
+fn folders_come_first_then_files_each_by_name() {
     let (base, root) = project("order");
     let mut explorer = explorer(&base, &root);
     let mut rig = Rig::new();
     rig.settle(&mut explorer);
     assert_eq!(
         names(&mut explorer),
-        ["project", "docs", "src", "image.png", "notes.md"]
+        ["docs", "src", "image.png", "notes.md"]
     );
 }
 
@@ -276,19 +277,11 @@ fn clicking_a_folder_opens_it_and_the_next_explorer_remembers() {
     assert_eq!(response.opened, None);
     assert_eq!(
         names(&mut explorer),
-        [
-            "project",
-            "docs",
-            "a.md",
-            "b.md",
-            "src",
-            "image.png",
-            "notes.md"
-        ]
+        ["docs", "a.md", "b.md", "src", "image.png", "notes.md"]
     );
     let mut again = self::explorer(&base, &root);
     assert!(again.is_open(&root.join("docs")));
-    assert_eq!(names(&mut again).len(), 7);
+    assert_eq!(names(&mut again).len(), 6);
 }
 
 #[test]
@@ -322,7 +315,7 @@ fn the_app_decides_what_shows_and_what_is_greyed() {
             Show::Hidden
         }
     });
-    assert_eq!(names(&mut reader), ["project", "docs", "src", "notes.md"]);
+    assert_eq!(names(&mut reader), ["docs", "src", "notes.md"]);
 
     let mut edit = explorer(&base, &root).show_when(|entry| {
         if entry.name.ends_with(".png") {
@@ -379,11 +372,11 @@ fn a_filter_keeps_matches_and_the_folders_that_hold_them() {
     let (base, root) = project("filter");
     let mut explorer = explorer(&base, &root);
     explorer.set_filter("MAIN");
-    assert_eq!(names(&mut explorer), ["project", "src", "main.rs"]);
+    assert_eq!(names(&mut explorer), ["src", "main.rs"]);
     explorer.set_filter("zzz");
-    assert_eq!(names(&mut explorer), ["project", "No matches"]);
+    assert_eq!(names(&mut explorer), ["No matches"]);
     explorer.set_filter("");
-    assert_eq!(names(&mut explorer).len(), 5);
+    assert_eq!(names(&mut explorer).len(), 4);
 }
 
 #[test]
@@ -392,11 +385,11 @@ fn an_empty_or_unreadable_folder_says_so() {
     let root = base.join("empty");
     std::fs::create_dir_all(&root).unwrap();
     let mut explorer = explorer(&base, &root);
-    assert_eq!(names(&mut explorer), ["empty", "Empty folder"]);
+    assert_eq!(names(&mut explorer), ["Empty folder"]);
     let mut missing = self::explorer(&base, &base.join("gone"));
     let mut rig = Rig::new();
     rig.settle(&mut missing);
-    assert!(names(&mut missing)[1].starts_with("Can't read this folder"));
+    assert!(names(&mut missing)[0].starts_with("Can't read this folder"));
 }
 
 // ---- changes ----
@@ -483,7 +476,7 @@ fn cut_and_paste_moves_and_copy_and_paste_names_around_clashes() {
 
     rig.settle(&mut explorer);
     let rows = names(&mut explorer);
-    let notes = rows.iter().position(|n| n == "notes.md").unwrap();
+    let notes = rows.iter().position(|n| n == "notes.md").unwrap() + 1;
     rig.click(&mut explorer, notes);
     rig.frame(&mut explorer, vec![Event::Cut]);
     rig.click(&mut explorer, 2); // src
@@ -536,10 +529,10 @@ fn dragging_a_row_onto_a_folder_moves_it_and_ctrl_copies() {
         }]
     );
     rig.settle(&mut explorer);
-    // docs is open now: project, docs, a.md, b.md, notes.md, src, image.png
+    // docs is open now: docs, a.md, b.md, notes.md, src, image.png (rows count from 1)
     let rows = names(&mut explorer);
-    let image = rows.iter().position(|n| n == "image.png").unwrap();
-    let src = rows.iter().position(|n| n == "src").unwrap();
+    let image = rows.iter().position(|n| n == "image.png").unwrap() + 1;
+    let src = rows.iter().position(|n| n == "src").unwrap() + 1;
     let response = rig.drag(&mut explorer, image, src, Modifiers::COMMAND);
     assert!(matches!(&response.changes[..], [Change::Copied { .. }]));
     assert!(root.join("image.png").is_file());
@@ -599,10 +592,7 @@ fn esc_cancels_a_drag() {
 fn hidden_extensions_show_names_and_a_rename_keeps_the_extension() {
     let (base, root) = project("noext");
     let mut explorer = explorer(&base, &root).hide_extensions();
-    assert_eq!(
-        names(&mut explorer),
-        ["project", "docs", "src", "image", "notes"]
-    );
+    assert_eq!(names(&mut explorer), ["docs", "src", "image", "notes"]);
     let mut rig = Rig::new();
     rig.settle(&mut explorer);
     rig.click(&mut explorer, 4);
@@ -627,7 +617,7 @@ fn an_apps_labels_replace_names_and_the_filter_finds_them() {
         .labels(|entry| (entry.name == "notes.md").then(|| "Meeting notes".to_owned()));
     assert!(names(&mut explorer).contains(&"Meeting notes".to_owned()));
     explorer.set_filter("meeting");
-    assert_eq!(names(&mut explorer), ["project", "Meeting notes"]);
+    assert_eq!(names(&mut explorer), ["Meeting notes"]);
 }
 
 #[test]

@@ -27,7 +27,7 @@ pub(super) const PAGE: Page = Page {
     accessibility: &[
         "The edge is named \"Resize <role>\"; right-clicking it offers the modes, so \
          no drag is needed.",
-        "Double-clicking the hidden strip opens the pane again; an app can bind a \
+        "Clicking the hidden strip (it shows an arrow) opens the pane again; an app can bind a \
          command to `toggle_hidden` for the keyboard.",
     ],
     playground: None,
