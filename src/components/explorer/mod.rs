@@ -268,6 +268,13 @@ impl Explorer {
         self
     }
 
+    /// Change which entries show, after the Explorer was made (the rule
+    /// depends on something that changed, say).
+    pub fn set_show_when(&mut self, rule: impl Fn(&Entry) -> Show + Send + Sync + 'static) {
+        self.show = Box::new(rule);
+        self.refresh();
+    }
+
     /// The app's own picture for some entries; `None` falls back to
     /// [`FileIcon::for_path`].
     #[must_use]
@@ -646,7 +653,7 @@ impl Explorer {
                 let gx = rect.left() + PAD + (level - 1) as f32 * INDENT + CHEVRON / 2.0;
                 ui.painter().line_segment(
                     [egui::pos2(gx, rect.top()), egui::pos2(gx, rect.bottom())],
-                    Stroke::new(1.0, pal.edge),
+                    Stroke::new(1.0, pal.fg_faint.gamma_multiply(0.35)),
                 );
             }
             x += (row.depth - 1) as f32 * INDENT;
