@@ -334,7 +334,7 @@ fn rendered_typography_tokens_pass_wcag_1_4_3_across_the_theme_and_zoom_matrix()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let _theme_reset = ThemeReset;
 
-    for theme in [0_u8, 1_u8, 2_u8] {
+    for theme in crate::design::theme::Theme::ALL.map(crate::design::theme::Theme::id) {
         crate::design::palette::set_current_theme(theme);
         let palette = crate::design::palette::current();
         for zoom in [1.0_f32, 1.5, 2.0] {
@@ -428,7 +428,7 @@ fn rendered_kit_component_text_states_pass_wcag_1_4_3_across_the_theme_and_zoom_
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let _theme_reset = ThemeReset;
 
-    for theme in [0_u8, 1_u8, 2_u8] {
+    for theme in crate::design::theme::Theme::ALL.map(crate::design::theme::Theme::id) {
         crate::design::palette::set_current_theme(theme);
         let palette = crate::design::palette::current();
         for zoom in [1.0_f32, 1.5, 2.0] {

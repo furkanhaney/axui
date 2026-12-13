@@ -1,5 +1,5 @@
 //! The Studio theme palette — every custom-painted chrome color, resolved from
-//! `studio.theme` (0 = dark, 1 = light, 2 = deep).
+//! `studio.theme` (see `theme::Theme::id` for which id is which).
 //!
 //! Rule: UI **chrome** (panels, edges, text tiers, buttons) draws through this
 //! palette; **semantic** colors (mask tints, class colors, canvas overlays,
@@ -118,19 +118,45 @@ pub const DEEP: Palette = Palette {
     is_light: false,
 };
 
+/// Forest — a dark theme with the calm of a pine wood at dusk: near-black surfaces
+/// tinted moss green, soft off-white ink, and a muted sage accent. The green
+/// stays desaturated on purpose: a bright green chrome is loud, not peaceful.
+/// Danger, warn and star keep Dark's values, as every theme does.
+pub const FOREST: Palette = Palette {
+    bg: Color32::from_rgb(0x10, 0x1b, 0x15),
+    panel: Color32::from_rgb(0x18, 0x26, 0x1d),
+    well: Color32::from_rgb(0x0c, 0x15, 0x10),
+    edge: Color32::from_rgb(0x2c, 0x3f, 0x32),
+    fg: Color32::from_rgb(0xe2, 0xea, 0xe3),
+    fg_dim: Color32::from_rgb(0xa9, 0xb8, 0xac),
+    fg_faint: Color32::from_rgb(0x85, 0x96, 0x8a),
+    accent: Color32::from_rgb(0x8c, 0xc0, 0x98),
+    accent_soft: Color32::from_rgb(0x21, 0x3a, 0x2b),
+    ok: Color32::from_rgb(0xa8, 0xc9, 0x86),
+    danger: Color32::from_rgb(0xe0, 0x62, 0x5a),
+    danger_fill: Color32::from_rgb(0x8f, 0x2f, 0x28),
+    danger_wash: Color32::from_rgb(0x3a, 0x1c, 0x1a),
+    danger_edge: Color32::from_rgb(0xd0, 0x55, 0x4c),
+    warn: Color32::from_rgb(0xe0, 0xa0, 0x50),
+    on_accent: Color32::from_rgb(0x0b, 0x1a, 0x10),
+    star: Color32::from_rgb(0xff, 0xd6, 0x0a),
+    is_light: false,
+};
+
+/// Graphite light: a balanced light gray, not paper white. The window is a soft gray,
+/// cards sit one step lighter and still clearly off-white, so a full screen does not
+/// glare. Text tiers keep at least 4.5:1 against the card surface.
 pub const LIGHT: Palette = Palette {
-    bg: Color32::from_gray(0xf2),
-    panel: Color32::from_gray(0xfb),
-    well: Color32::from_gray(0xe9),
-    edge: Color32::from_gray(0xd4),
+    bg: Color32::from_gray(0xe6),
+    panel: Color32::from_gray(0xf0),
+    well: Color32::from_gray(0xdc),
+    edge: Color32::from_gray(0xc8),
     fg: Color32::from_gray(0x1a),
-    fg_dim: Color32::from_gray(0x44),
-    // 0x68 renders at least 5.31:1 against the light panel in the typography
-    // matrix (the former 0x77 was below the required 4.5:1).
-    fg_faint: Color32::from_gray(0x68),
+    fg_dim: Color32::from_gray(0x42),
+    fg_faint: Color32::from_gray(0x60),
     accent: Color32::from_rgb(0x1f, 0x6f, 0xa8),
-    accent_soft: Color32::from_rgb(0xd6, 0xe6, 0xf2),
-    ok: Color32::from_rgb(0x2e, 0x7d, 0x4f),
+    accent_soft: Color32::from_rgb(0xcc, 0xde, 0xec),
+    ok: Color32::from_rgb(0x26, 0x6c, 0x43),
     danger: Color32::from_rgb(0xb5, 0x3a, 0x2a),
     // Deeper than `danger`, because the hover state BRIGHTENS it (see `dialog_danger`) and
     // white ink has to survive that: 7.45:1 at rest, 4.69:1 hot.
@@ -139,14 +165,105 @@ pub const LIGHT: Palette = Palette {
     danger_wash: Color32::from_rgb(0xfa, 0xdf, 0xda),
     danger_edge: Color32::from_rgb(0x8f, 0x2a, 0x1d),
     warn: Color32::from_rgb(0xe0, 0xa0, 0x50),
-    on_accent: Color32::from_rgb(0x0b, 0x1e, 0x28),
+    on_accent: Color32::from_rgb(0xfa, 0xfa, 0xfa),
+    star: Color32::from_rgb(0xff, 0xd6, 0x0a),
+    is_light: true,
+};
+
+/// Deep light: the same blue-green character on a pale blue-gray ground, with a
+/// deep teal accent.
+pub const DEEP_LIGHT: Palette = Palette {
+    bg: Color32::from_rgb(0xe3, 0xea, 0xec),
+    panel: Color32::from_rgb(0xee, 0xf3, 0xf4),
+    well: Color32::from_rgb(0xd8, 0xe1, 0xe4),
+    edge: Color32::from_rgb(0xc0, 0xcd, 0xd1),
+    fg: Color32::from_rgb(0x12, 0x1c, 0x1f),
+    fg_dim: Color32::from_rgb(0x3a, 0x48, 0x4d),
+    fg_faint: Color32::from_rgb(0x58, 0x66, 0x6b),
+    accent: Color32::from_rgb(0x0f, 0x6e, 0x88),
+    accent_soft: Color32::from_rgb(0xc8, 0xe0, 0xe7),
+    ok: Color32::from_rgb(0x24, 0x77, 0x58),
+    danger: Color32::from_rgb(0xb5, 0x3a, 0x2a),
+    danger_fill: Color32::from_rgb(0x9a, 0x30, 0x22),
+    danger_wash: Color32::from_rgb(0xfa, 0xdf, 0xda),
+    danger_edge: Color32::from_rgb(0x8f, 0x2a, 0x1d),
+    warn: Color32::from_rgb(0xe0, 0xa0, 0x50),
+    on_accent: Color32::from_rgb(0xfa, 0xfa, 0xfa),
+    star: Color32::from_rgb(0xff, 0xd6, 0x0a),
+    is_light: true,
+};
+
+/// Forest light: pale sage, like light through leaves, with a deep pine accent.
+pub const FOREST_LIGHT: Palette = Palette {
+    bg: Color32::from_rgb(0xe4, 0xea, 0xe2),
+    panel: Color32::from_rgb(0xef, 0xf3, 0xed),
+    well: Color32::from_rgb(0xd9, 0xe1, 0xd6),
+    edge: Color32::from_rgb(0xc2, 0xce, 0xbf),
+    fg: Color32::from_rgb(0x15, 0x20, 0x18),
+    fg_dim: Color32::from_rgb(0x3c, 0x4b, 0x40),
+    fg_faint: Color32::from_rgb(0x59, 0x68, 0x5c),
+    accent: Color32::from_rgb(0x2d, 0x6b, 0x43),
+    accent_soft: Color32::from_rgb(0xcd, 0xe2, 0xd1),
+    ok: Color32::from_rgb(0x3a, 0x76, 0x2c),
+    danger: Color32::from_rgb(0xb5, 0x3a, 0x2a),
+    danger_fill: Color32::from_rgb(0x9a, 0x30, 0x22),
+    danger_wash: Color32::from_rgb(0xfa, 0xdf, 0xda),
+    danger_edge: Color32::from_rgb(0x8f, 0x2a, 0x1d),
+    warn: Color32::from_rgb(0xe0, 0xa0, 0x50),
+    on_accent: Color32::from_rgb(0xfa, 0xfa, 0xfa),
+    star: Color32::from_rgb(0xff, 0xd6, 0x0a),
+    is_light: true,
+};
+
+/// Rose: deep wine-plum surfaces, blush-white ink and a raspberry-pink accent.
+/// The accent leans pink, away from the orange-red of `danger`, so a selection
+/// never reads as an error.
+pub const ROSE: Palette = Palette {
+    bg: Color32::from_rgb(0x1a, 0x11, 0x16),
+    panel: Color32::from_rgb(0x24, 0x18, 0x1f),
+    well: Color32::from_rgb(0x14, 0x0c, 0x10),
+    edge: Color32::from_rgb(0x3e, 0x2b, 0x36),
+    fg: Color32::from_rgb(0xf2, 0xe6, 0xea),
+    fg_dim: Color32::from_rgb(0xc6, 0xb1, 0xba),
+    fg_faint: Color32::from_rgb(0xa0, 0x8a, 0x94),
+    accent: Color32::from_rgb(0xec, 0x76, 0xa0),
+    accent_soft: Color32::from_rgb(0x4a, 0x22, 0x34),
+    ok: Color32::from_rgb(0x8f, 0xc4, 0x9a),
+    danger: Color32::from_rgb(0xe0, 0x62, 0x5a),
+    danger_fill: Color32::from_rgb(0x8f, 0x2f, 0x28),
+    danger_wash: Color32::from_rgb(0x3a, 0x1c, 0x1a),
+    danger_edge: Color32::from_rgb(0xd0, 0x55, 0x4c),
+    warn: Color32::from_rgb(0xe0, 0xa0, 0x50),
+    on_accent: Color32::from_rgb(0x2a, 0x0b, 0x18),
+    star: Color32::from_rgb(0xff, 0xd6, 0x0a),
+    is_light: false,
+};
+
+/// Rose light: a faint blush ground, not a pink one, with a deep raspberry accent.
+pub const ROSE_LIGHT: Palette = Palette {
+    bg: Color32::from_rgb(0xf0, 0xe6, 0xe9),
+    panel: Color32::from_rgb(0xf8, 0xf1, 0xf3),
+    well: Color32::from_rgb(0xe7, 0xdb, 0xdf),
+    edge: Color32::from_rgb(0xd6, 0xc3, 0xca),
+    fg: Color32::from_rgb(0x24, 0x14, 0x1b),
+    fg_dim: Color32::from_rgb(0x4e, 0x37, 0x42),
+    fg_faint: Color32::from_rgb(0x6c, 0x55, 0x5f),
+    accent: Color32::from_rgb(0xa8, 0x2c, 0x62),
+    accent_soft: Color32::from_rgb(0xf0, 0xd2, 0xdf),
+    ok: Color32::from_rgb(0x26, 0x6c, 0x43),
+    danger: Color32::from_rgb(0xb5, 0x3a, 0x2a),
+    danger_fill: Color32::from_rgb(0x9a, 0x30, 0x22),
+    danger_wash: Color32::from_rgb(0xfa, 0xdf, 0xda),
+    danger_edge: Color32::from_rgb(0x8f, 0x2a, 0x1d),
+    warn: Color32::from_rgb(0xe0, 0xa0, 0x50),
+    on_accent: Color32::from_rgb(0xfa, 0xfa, 0xfa),
     star: Color32::from_rgb(0xff, 0xd6, 0x0a),
     is_light: true,
 };
 
 /// The palettes supplied by an application that embeds the kit.
 ///
-/// The built-in ids stay Studio's closed set (`0..=2`). A host reserves ids above that
+/// The built-in ids are a closed set (`0..=BUILT_IN_LAST`). A host reserves ids above that
 /// range and keeps its actual colours, names, default and persistence policy in its own
 /// repository. Registration is intentionally once-per-process: changing the meaning of an
 /// id after widgets have begun painting would produce a split-colour frame.
@@ -155,6 +272,10 @@ pub const LIGHT: Palette = Palette {
 /// The first host that did not — Lernara Desktop, which carries six user-selectable themes
 /// from its web app — could register only one of them and had no way to express the rest.
 /// A slice costs the same at the one-palette call site and does not cap the host at one.
+/// The highest id reserved for built-in themes. 0..=7 are in use (see
+/// `theme::Theme::id`); the rest are room for more. Host palettes take ids above it.
+pub const BUILT_IN_LAST: u8 = 15;
+
 static HOST_PALETTES: OnceLock<Vec<(u8, &'static Palette)>> = OnceLock::new();
 
 /// Register one application-owned palette under an id outside Studio's built-in range.
@@ -176,8 +297,8 @@ pub fn install_host_palette(theme: u8, palette: &'static Palette) {
 pub fn install_host_palettes(palettes: &[(u8, &'static Palette)]) {
     for (index, (theme, _)) in palettes.iter().enumerate() {
         assert!(
-            *theme > 2,
-            "host palette ids must not overlap Studio's built-in ids 0..=2"
+            *theme > BUILT_IN_LAST,
+            "host palette ids must not overlap the built-in ids 0..=15"
         );
         assert!(
             !palettes[..index].iter().any(|(other, _)| other == theme),
@@ -209,8 +330,8 @@ const DARK_OVERSTAGE_RING: Color32 = Color32::from_gray(0x42);
 
 /// The stage backdrop for an explicit theme id.
 pub fn stage_bg_for(theme: u8) -> Color32 {
-    if theme == 1 {
-        LIGHT.bg
+    if palette(theme).is_light {
+        palette(theme).bg
     } else {
         DARK_STAGE_BG
     }
@@ -240,8 +361,13 @@ pub fn stage_bg() -> Color32 {
 
 /// The frosted floating timeline over the stage.
 pub fn glass_bar() -> Color32 {
-    if current_theme() == 1 {
-        Color32::from_rgba_unmultiplied(LIGHT.panel.r(), LIGHT.panel.g(), LIGHT.panel.b(), 0xe6)
+    if current().is_light {
+        Color32::from_rgba_unmultiplied(
+            current().panel.r(),
+            current().panel.g(),
+            current().panel.b(),
+            0xe6,
+        )
     } else {
         DARK_GLASS_BAR
     }
@@ -257,8 +383,13 @@ pub const SELECTION: Color32 = Color32::from_rgb(0xff, 0xd6, 0x0a);
 /// as chrome sit at 0xF0 and up; a HUD floating over pixels the user is judging goes
 /// lower, so the image still shows through.
 pub fn overstage_glass(alpha: u8) -> Color32 {
-    if current_theme() == 1 {
-        Color32::from_rgba_unmultiplied(LIGHT.panel.r(), LIGHT.panel.g(), LIGHT.panel.b(), alpha)
+    if current().is_light {
+        Color32::from_rgba_unmultiplied(
+            current().panel.r(),
+            current().panel.g(),
+            current().panel.b(),
+            alpha,
+        )
     } else {
         Color32::from_rgba_unmultiplied(0x12, 0x14, 0x18, alpha)
     }
@@ -294,8 +425,8 @@ pub fn scrim_of(palette: &Palette) -> Color32 {
 /// Resting, hovered, and rim colours for custom controls floating over the stage.
 /// Dark retains the original tuned literals; Light uses the ordinary theme surfaces.
 pub fn overstage_button() -> Color32 {
-    if current_theme() == 1 {
-        LIGHT.well
+    if current().is_light {
+        current().well
     } else {
         DARK_OVERSTAGE_BUTTON
     }
@@ -303,8 +434,8 @@ pub fn overstage_button() -> Color32 {
 
 /// The hover fill for an over-stage button. See [`overstage_ring`].
 pub fn overstage_button_hover() -> Color32 {
-    if current_theme() == 1 {
-        LIGHT.edge
+    if current().is_light {
+        current().edge
     } else {
         DARK_OVERSTAGE_BUTTON_HOVER
     }
@@ -314,8 +445,8 @@ pub fn overstage_button_hover() -> Color32 {
 /// the over-stage floats above a dimmed backdrop and needs a brighter rim than an ordinary
 /// panel border to read as raised.
 pub fn overstage_ring() -> Color32 {
-    if current_theme() == 1 {
-        LIGHT.edge
+    if current().is_light {
+        current().edge
     } else {
         DARK_OVERSTAGE_RING
     }
@@ -360,7 +491,7 @@ pub fn application_icon_ink(name: &str) -> Color32 {
     entity_ink(rgb)
 }
 
-/// Resolve the palette for a theme id (`studio.theme`): 0 dark, 1 light, 2 deep, or the
+/// Resolve the palette for a theme id (`theme::Theme::id`), or the
 /// application-owned id registered through [`install_host_palette`]. Unknown ids stay dark,
 /// so a settings file from a future build never paints unthemed.
 pub fn palette(theme: u8) -> &'static Palette {
@@ -375,6 +506,11 @@ pub fn palette(theme: u8) -> &'static Palette {
     match theme {
         1 => &LIGHT,
         2 => &DEEP,
+        3 => &FOREST,
+        4 => &DEEP_LIGHT,
+        5 => &FOREST_LIGHT,
+        6 => &ROSE,
+        7 => &ROSE_LIGHT,
         _ => &DARK,
     }
 }
@@ -588,7 +724,7 @@ pub fn visuals(theme: u8) -> egui::Visuals {
     visuals
 }
 
-/// Theme id last recorded by Studio (`0` dark, `1` light, `2` deep).
+/// Theme id last recorded by Studio (see `theme::Theme::id`).
 pub fn current_theme() -> u8 {
     CURRENT_THEME.with(std::cell::Cell::get)
 }

@@ -215,6 +215,17 @@ impl KitApp for HostedApp {
     fn work_tab_add(&self) -> Option<String> {
         self.inner.work_tab_add()
     }
+    fn work_tab_menu(&self) -> Option<crate::components::tabs::TabMenu> {
+        self.inner.work_tab_menu()
+    }
+    fn on_work_tab_command(
+        &mut self,
+        ctx: &egui::Context,
+        index: usize,
+        command: crate::components::tabs::TabCommand,
+    ) {
+        self.inner.on_work_tab_command(ctx, index, command);
+    }
     fn language(&self) -> Option<crate::text::strings::Lang> {
         self.inner.language()
     }

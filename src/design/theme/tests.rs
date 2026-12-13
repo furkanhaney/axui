@@ -17,18 +17,51 @@ fn ids_and_values_round_trip() {
 }
 
 #[test]
+fn values_stored_before_modes_still_mean_the_same_look() {
+    assert_eq!(Theme::from_value("dark"), Some(Theme::DARK));
+    assert_eq!(Theme::from_value("light"), Some(Theme::LIGHT));
+    assert_eq!(Theme::from_value("deep"), Some(Family::Deep.dark()));
+    assert_eq!(Theme::from_value("forest"), Some(Family::Forest.dark()));
+    assert_eq!(Theme::DARK.id(), 0, "Graphite keeps the old Dark id");
+    assert_eq!(Theme::LIGHT.id(), 1, "and the old Light id");
+}
+
+#[test]
+fn every_family_has_both_modes_with_matching_palettes() {
+    for family in Family::ALL {
+        for mode in Mode::ALL {
+            let theme = Theme::new(family, mode);
+            assert!(Theme::ALL.contains(&theme));
+            assert_eq!(
+                palette::palette(theme.id()).is_light,
+                mode == Mode::Light,
+                "{} must be painted by a {} palette",
+                theme.label(),
+                mode.label()
+            );
+        }
+    }
+    let mut ids: Vec<u8> = Theme::ALL.iter().map(|theme| theme.id()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), Theme::ALL.len(), "ids are distinct");
+    assert!(ids.iter().all(|&id| id <= palette::BUILT_IN_LAST));
+}
+
+#[test]
 fn unknown_ids_and_values_fall_back_to_dark() {
-    assert_eq!(Theme::from_id(7), Theme::Dark);
+    assert_eq!(Theme::from_id(8), Theme::DARK);
+    assert_eq!(Theme::from_id(255), Theme::DARK);
     assert_eq!(Theme::from_value("mauve"), None);
-    assert_eq!(Theme::default(), Theme::Dark);
+    assert_eq!(Theme::default(), Theme::DARK);
 }
 
 #[test]
 fn read_and_write_speak_the_canonical_pref() {
     let mut store = store_with_theme();
-    assert_eq!(Theme::read(&store), Theme::Dark, "schema default");
-    Theme::Deep.write(&mut store);
-    assert_eq!(Theme::read(&store), Theme::Deep);
+    assert_eq!(Theme::read(&store), Theme::DARK, "schema default");
+    Family::Deep.dark().write(&mut store);
+    assert_eq!(Theme::read(&store), Family::Deep.dark());
 }
 
 #[test]
@@ -37,7 +70,7 @@ fn read_on_a_schema_without_the_pref_is_dark_not_a_panic() {
         app: "theme-tests",
         prefs: vec![],
     });
-    assert_eq!(Theme::read(&store), Theme::Dark);
+    assert_eq!(Theme::read(&store), Theme::DARK);
 }
 
 #[test]
@@ -54,36 +87,53 @@ fn the_canonical_pref_is_uniform() {
         panic!("theme is a Choice");
     };
     let values: Vec<&str> = options.iter().map(|o| o.value.as_str()).collect();
-    assert_eq!(values, ["fleet", "dark", "light", "deep"]);
-    // The fleet store's own pref cannot defer to itself: three themes, Dark.
+    assert_eq!(
+        values,
+        [
+            "fleet",
+            "graphite-light",
+            "graphite-dark",
+            "deep-light",
+            "deep-dark",
+            "forest-light",
+            "forest-dark",
+            "rose-light",
+            "rose-dark",
+            "dark",
+            "light",
+            "deep",
+            "forest"
+        ]
+    );
+    // The fleet store's own pref cannot defer to itself: the themes, Dark.
     let end = fleet_theme_pref();
     assert_eq!(end.key, THEME_KEY);
-    assert_eq!(end.default, PrefValue::Str("dark".to_owned()));
+    assert_eq!(end.default, PrefValue::Str("graphite-dark".to_owned()));
     let PrefKind::Choice { options } = &end.kind else {
         panic!("fleet theme is a Choice");
     };
     let values: Vec<&str> = options.iter().map(|o| o.value.as_str()).collect();
-    assert_eq!(values, ["dark", "light", "deep"]);
+    assert_eq!(
+        values.len(),
+        Theme::ALL.len() + 4,
+        "every look, then the legacy values"
+    );
+    assert_eq!(values[0], "graphite-light");
 }
 
 #[test]
-fn resolve_prefers_app_local_then_fleet_then_dark() {
+fn resolve_follows_the_fleet_and_ignores_an_app_level_value() {
     let mut app = Store::ephemeral(PrefSchema {
         app: "app",
         prefs: vec![theme_pref()],
     });
     let mut fleet = Store::ephemeral(fleet_schema());
-    // Fresh app: the sentinel default defers to the fleet, whose default is Dark.
-    assert_eq!(Theme::resolve(&app, &fleet), Theme::Dark);
-    // A fleet choice governs every deferring app...
-    Theme::Light.write(&mut fleet);
-    assert_eq!(Theme::resolve(&app, &fleet), Theme::Light);
-    // ...until the app chooses for itself; choosing back is writing the
-    // sentinel, which callers do with `set_choice(THEME_KEY, FLEET_VALUE)`.
-    Theme::Deep.write(&mut app);
-    assert_eq!(Theme::resolve(&app, &fleet), Theme::Deep);
-    app.set_choice(THEME_KEY, FLEET_VALUE);
-    assert_eq!(Theme::resolve(&app, &fleet), Theme::Light);
+    assert_eq!(Theme::resolve(&app, &fleet), Theme::DARK);
+    Theme::LIGHT.write(&mut fleet);
+    assert_eq!(Theme::resolve(&app, &fleet), Theme::LIGHT);
+    // An app-level value left over from when apps had their own pickers.
+    Family::Deep.dark().write(&mut app);
+    assert_eq!(Theme::resolve(&app, &fleet), Theme::LIGHT);
 }
 
 // --- open_fleet_store: touches the real process environment, exactly like `config_dir`, so
@@ -147,7 +197,7 @@ fn open_fleet_store_opens_the_reserved_fleet_directory_with_the_fleet_schema() {
 
     let values_text = std::fs::read_to_string(&values_path).unwrap();
     assert!(
-        values_text.contains("theme = \"dark\""),
+        values_text.contains("theme = \"graphite-dark\""),
         "the fleet store's OWN default must be Dark (fleet_theme_pref), not the app-level \
          sentinel default; got: {values_text:?}"
     );
@@ -174,10 +224,10 @@ fn apply_moves_both_halves_of_the_contract() {
     // The palette global AND egui's visuals — desynchronizing them was the bug
     // class the per-app `apply_theme` pair existed to prevent.
     let ctx = egui::Context::default();
-    Theme::Light.apply(&ctx);
+    Theme::LIGHT.apply(&ctx);
     assert_eq!(palette::current_theme(), 1);
     assert!(!ctx.style().visuals.dark_mode);
-    Theme::Deep.apply(&ctx);
+    Family::Deep.dark().apply(&ctx);
     assert_eq!(palette::current_theme(), 2);
     assert!(ctx.style().visuals.dark_mode);
 }

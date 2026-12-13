@@ -40,79 +40,211 @@ use crate::design::palette;
 /// declares and [`Theme::read`]/[`Theme::write`] address.
 pub const THEME_KEY: &str = "theme";
 
-/// The kit's three themes, named. `palette` addresses them by `u8` id
-/// (0 = Dark, 1 = Light, 2 = Deep) and the prefs store holds a lowercase string;
-/// this type owns both mappings, which every app previously carried itself.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Theme {
+/// A theme's character: its hues and mood. Each family has a light and a
+/// dark version; [`Mode`] picks between them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Family {
+    /// Neutral grays: the standard, expected look.
+    #[default]
+    Graphite,
+    /// Blue-green, the website's look.
+    Deep,
+    /// Moss and sage: calm and muted.
+    Forest,
+    /// Raspberry and blush: lively, with some strength in it.
+    Rose,
+}
+
+impl Family {
+    pub const ALL: [Self; 4] = [Self::Graphite, Self::Deep, Self::Forest, Self::Rose];
+
+    /// The name a card or a menu shows.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Graphite => "Graphite",
+            Self::Deep => "Deep",
+            Self::Forest => "Forest",
+            Self::Rose => "Rose",
+        }
+    }
+
+    /// The lowercase name stored values are built from.
+    #[must_use]
+    pub const fn value(self) -> &'static str {
+        match self {
+            Self::Graphite => "graphite",
+            Self::Deep => "deep",
+            Self::Forest => "forest",
+            Self::Rose => "rose",
+        }
+    }
+
+    #[must_use]
+    pub const fn dark(self) -> Theme {
+        Theme::new(self, Mode::Dark)
+    }
+
+    #[must_use]
+    pub const fn light(self) -> Theme {
+        Theme::new(self, Mode::Light)
+    }
+}
+
+/// Light (dark ink on a light ground) or Dark (light ink on a dark ground).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Mode {
     #[default]
     Dark,
     Light,
-    Deep,
 }
 
-impl Theme {
-    pub const ALL: [Self; 3] = [Self::Dark, Self::Light, Self::Deep];
+impl Mode {
+    pub const ALL: [Self; 2] = [Self::Light, Self::Dark];
 
-    /// The palette index `palette::set_current_theme`/`palette::visuals` speak.
     #[must_use]
-    pub fn id(self) -> u8 {
-        match self {
-            Self::Dark => 0,
-            Self::Light => 1,
-            Self::Deep => 2,
-        }
-    }
-
-    /// Any id outside 0..=2 falls back to Dark — the same last-resort rule every
-    /// app applied, and the same one `palette::palette` itself applies to an
-    /// unknown index.
-    #[must_use]
-    pub fn from_id(id: u8) -> Self {
-        match id {
-            1 => Self::Light,
-            2 => Self::Deep,
-            _ => Self::Dark,
-        }
-    }
-
-    /// The human name a chip or a settings row shows.
-    #[must_use]
-    pub fn label(self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Dark => "Dark",
             Self::Light => "Light",
-            Self::Deep => "Deep",
         }
     }
 
-    /// The string this theme is stored and round-tripped as in the `Choice` pref.
-    /// Matches the spelling viewer's wave-1 file already used, so a migrated
-    /// install and a fresh one read identically.
     #[must_use]
-    pub fn value(self) -> &'static str {
+    pub const fn value(self) -> &'static str {
         match self {
             Self::Dark => "dark",
             Self::Light => "light",
-            Self::Deep => "deep",
+        }
+    }
+}
+
+/// One concrete look: a [`Family`] in a [`Mode`]. `palette` addresses each by a
+/// `u8` id and the prefs store holds a string such as `"forest-light"`; this
+/// type owns both mappings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Theme {
+    pub family: Family,
+    pub mode: Mode,
+}
+
+/// Stored values from before themes had modes, and the look each one meant.
+const LEGACY_VALUES: [(&str, Theme); 4] = [
+    ("dark", Theme::DARK),
+    ("light", Theme::LIGHT),
+    ("deep", Family::Deep.dark()),
+    ("forest", Family::Forest.dark()),
+];
+
+impl Theme {
+    /// Graphite, dark: the default.
+    pub const DARK: Self = Family::Graphite.dark();
+    /// Graphite, light.
+    pub const LIGHT: Self = Family::Graphite.light();
+
+    /// Every look, family by family, light before dark.
+    pub const ALL: [Self; 8] = [
+        Family::Graphite.light(),
+        Family::Graphite.dark(),
+        Family::Deep.light(),
+        Family::Deep.dark(),
+        Family::Forest.light(),
+        Family::Forest.dark(),
+        Family::Rose.light(),
+        Family::Rose.dark(),
+    ];
+
+    #[must_use]
+    pub const fn new(family: Family, mode: Mode) -> Self {
+        Self { family, mode }
+    }
+
+    /// The same family in another mode.
+    #[must_use]
+    pub const fn with_mode(self, mode: Mode) -> Self {
+        Self::new(self.family, mode)
+    }
+
+    /// Another family, keeping the mode.
+    #[must_use]
+    pub const fn with_family(self, family: Family) -> Self {
+        Self::new(family, self.mode)
+    }
+
+    /// The palette id `palette::set_current_theme`/`palette::visuals` speak.
+    /// Graphite keeps 0 and 1, Deep dark 2 and Forest dark 3, as before modes.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match (self.family, self.mode) {
+            (Family::Graphite, Mode::Dark) => 0,
+            (Family::Graphite, Mode::Light) => 1,
+            (Family::Deep, Mode::Dark) => 2,
+            (Family::Forest, Mode::Dark) => 3,
+            (Family::Deep, Mode::Light) => 4,
+            (Family::Forest, Mode::Light) => 5,
+            (Family::Rose, Mode::Dark) => 6,
+            (Family::Rose, Mode::Light) => 7,
         }
     }
 
-    /// The inverse of [`Theme::value`]. `None` for anything not among the three —
-    /// callers fall back to [`Theme::default`], the same rule the store's own
-    /// load path applies to an out-of-list `Choice` value.
+    /// The inverse of [`Theme::id`]; any other id falls back to Graphite dark,
+    /// the same rule `palette::palette` applies to an unknown index.
+    #[must_use]
+    pub fn from_id(id: u8) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|theme| theme.id() == id)
+            .unwrap_or_default()
+    }
+
+    /// The human name a menu shows, such as "Forest Light".
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match (self.family, self.mode) {
+            (Family::Graphite, Mode::Dark) => "Graphite Dark",
+            (Family::Graphite, Mode::Light) => "Graphite Light",
+            (Family::Deep, Mode::Dark) => "Deep Dark",
+            (Family::Deep, Mode::Light) => "Deep Light",
+            (Family::Forest, Mode::Dark) => "Forest Dark",
+            (Family::Forest, Mode::Light) => "Forest Light",
+            (Family::Rose, Mode::Dark) => "Rose Dark",
+            (Family::Rose, Mode::Light) => "Rose Light",
+        }
+    }
+
+    /// The string this look is stored as: family and mode, such as "rose-dark".
+    #[must_use]
+    pub const fn value(self) -> &'static str {
+        match (self.family, self.mode) {
+            (Family::Graphite, Mode::Dark) => "graphite-dark",
+            (Family::Graphite, Mode::Light) => "graphite-light",
+            (Family::Deep, Mode::Dark) => "deep-dark",
+            (Family::Deep, Mode::Light) => "deep-light",
+            (Family::Forest, Mode::Dark) => "forest-dark",
+            (Family::Forest, Mode::Light) => "forest-light",
+            (Family::Rose, Mode::Dark) => "rose-dark",
+            (Family::Rose, Mode::Light) => "rose-light",
+        }
+    }
+
+    /// The inverse of [`Theme::value`], also accepting the values stored before
+    /// themes had modes ("dark", "light", "deep", "forest"). `None` for anything
+    /// else; callers fall back to [`Theme::default`].
     #[must_use]
     pub fn from_value(value: &str) -> Option<Self> {
-        match value {
-            "dark" => Some(Self::Dark),
-            "light" => Some(Self::Light),
-            "deep" => Some(Self::Deep),
-            _ => None,
-        }
+        Self::ALL
+            .into_iter()
+            .find(|theme| theme.value() == value)
+            .or_else(|| {
+                LEGACY_VALUES
+                    .iter()
+                    .find(|(legacy, _)| *legacy == value)
+                    .map(|(_, theme)| *theme)
+            })
     }
 
-    /// The current theme from a store's canonical pref — Dark when the schema
-    /// carries no [`theme_pref`] at all (an unknown key reads as `""`).
+    /// The current theme from a store's canonical pref — Graphite dark when the
+    /// schema carries no [`theme_pref`] at all (an unknown key reads as `""`).
     #[must_use]
     pub fn read(store: &Store) -> Self {
         Self::from_value(store.get_choice(THEME_KEY)).unwrap_or_default()
@@ -135,6 +267,20 @@ impl Theme {
     }
 }
 
+/// The options a theme pref offers: every look, then the legacy values so a
+/// settings file written before modes still loads (the store resets a value
+/// that is not among the options).
+fn theme_options() -> impl Iterator<Item = ChoiceOption> {
+    Theme::ALL
+        .into_iter()
+        .map(|theme| ChoiceOption::new(theme.value(), theme.label()))
+        .chain(
+            LEGACY_VALUES
+                .iter()
+                .map(|(value, theme)| ChoiceOption::new(*value, theme.label())),
+        )
+}
+
 /// The value an app-level theme pref stores to mean "follow the fleet" — not a
 /// fourth theme but a resolution policy, exactly as reader's `System` variant
 /// was ruled to be. [`Theme::from_value`] deliberately does not know it;
@@ -150,7 +296,7 @@ pub const FLEET_APP: &str = "_fleet";
 
 /// The canonical theme pref, for an app to embed in its `PrefSchema`: key
 /// [`THEME_KEY`], label "Theme", group "Appearance", "Fleet default" plus the
-/// three themes as options, Fleet default as the default. One definition, so
+/// themes as options, Fleet default as the default. One definition, so
 /// every app's settings file and schema dump carry an *identical* theme entry —
 /// the uniformity the Settings app renders against. An app resolves the stored
 /// value with [`Theme::resolve`] against [`open_fleet_store`]'s store; a value
@@ -164,18 +310,14 @@ pub fn theme_pref() -> PrefDef {
         group: "Appearance",
         kind: PrefKind::Choice {
             options: std::iter::once(ChoiceOption::new(FLEET_VALUE, "Follow Mosaic"))
-                .chain(
-                    Theme::ALL
-                        .iter()
-                        .map(|theme| ChoiceOption::new(theme.value(), theme.label())),
-                )
+                .chain(theme_options())
                 .collect(),
         },
         default: PrefValue::Str(FLEET_VALUE.to_string()),
     }
 }
 
-/// The theme pref as the FLEET store itself declares it: the three themes only,
+/// The theme pref as the FLEET store itself declares it: the themes only,
 /// Dark default — the end of the resolution chain cannot itself defer.
 #[must_use]
 pub fn fleet_theme_pref() -> PrefDef {
@@ -184,10 +326,7 @@ pub fn fleet_theme_pref() -> PrefDef {
         label: "Theme",
         group: "Appearance",
         kind: PrefKind::Choice {
-            options: Theme::ALL
-                .iter()
-                .map(|theme| ChoiceOption::new(theme.value(), theme.label()))
-                .collect(),
+            options: theme_options().collect(),
         },
         default: PrefValue::Str(Theme::default().value().to_string()),
     }
@@ -216,16 +355,14 @@ pub fn open_fleet_store() -> Store {
 }
 
 impl Theme {
-    /// C4's whole resolution rule: an explicit app-local value wins, anything
-    /// else (the [`FLEET_VALUE`] sentinel, a missing pref, garbage) falls to
-    /// the fleet store's value, whose own fallback is Dark. Poll BOTH stores;
-    /// an edit to either changes this answer.
+    /// The theme an app shows: the fleet's, always. Per-app themes were removed
+    /// on 2026-12-12 (owner: "just debt at this point"), so an app-level value
+    /// still sitting in an app's settings file is ignored. `app` stays in the
+    /// signature so every caller keeps working; per-app themes may come back
+    /// later, deliberately, and this is where they would be decided.
     #[must_use]
-    pub fn resolve(app: &Store, fleet: &Store) -> Self {
-        match Self::from_value(app.get_choice(THEME_KEY)) {
-            Some(explicit) => explicit,
-            None => Self::read(fleet),
-        }
+    pub fn resolve(_app: &Store, fleet: &Store) -> Self {
+        Self::read(fleet)
     }
 }
 

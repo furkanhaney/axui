@@ -653,7 +653,7 @@ mod tests {
 
     #[test]
     fn preview_canvas_keeps_the_render_ground_fixed_and_chromeless_in_every_theme() {
-        for theme in [0, 1, 2] {
+        for theme in [0, 1, 2, 3] {
             crate::design::palette::set_current_theme(theme);
             let frame = preview_canvas();
             assert_eq!(frame.fill, Color32::from_rgb(0x0a, 0x0b, 0x0e));
@@ -752,7 +752,7 @@ mod tests {
 
     #[test]
     fn selectable_card_changes_only_its_selected_fill_and_ring() {
-        for theme in [0, 1, 2] {
+        for theme in [0, 1, 2, 3] {
             crate::design::palette::set_current_theme(theme);
             let palette = crate::design::palette::current();
             let idle = selectable_card(false);

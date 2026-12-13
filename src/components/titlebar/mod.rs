@@ -166,6 +166,8 @@ pub struct Titlebar<'a> {
     pub work_tabs: Option<&'a [crate::components::tabs::HorizontalTab<'a>]>,
     /// An add button after the last work tab, named by this text ("New tab").
     pub work_tab_add: Option<&'a str>,
+    /// The right-click menu on each work tab; None gives the tabs no menu.
+    pub work_tab_menu: Option<crate::components::tabs::TabMenu>,
     /// The app's find field, after menus/tabs and before the drag space.
     pub search: Option<Search<'a>>,
     pub search_federator: Option<&'a crate::components::search::Federator>,
@@ -200,6 +202,7 @@ impl Default for Titlebar<'_> {
             tabs: &[],
             work_tabs: None,
             work_tab_add: None,
+            work_tab_menu: None,
             search: None,
             search_federator: None,
             search_context: crate::components::search::Context::default(),
@@ -239,6 +242,8 @@ pub struct TitlebarResponse {
     /// The id of the page tab clicked this frame, if any.
     pub tab: Option<String>,
     pub work_tab: Option<crate::components::tabs::HorizontalTabAction>,
+    /// A row chosen from a work tab's right-click menu, with the tab's index.
+    pub work_tab_command: Option<(usize, crate::components::tabs::TabCommand)>,
     /// Present when the query changed or Enter submitted it.
     pub search: Option<SearchResponse>,
     pub scope_event: Option<crate::components::shell::ShellEvent>,
@@ -265,6 +270,7 @@ impl Default for TitlebarResponse {
             close_window: None,
             tab: None,
             work_tab: None,
+            work_tab_command: None,
             search: None,
             scope_event: None,
             drag_started: false,
@@ -289,6 +295,7 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
         tabs,
         work_tabs,
         work_tab_add,
+        work_tab_menu,
         search,
         search_federator,
         search_context,
@@ -659,12 +666,24 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
                             .layout(egui::Layout::left_to_right(egui::Align::Min)),
                     );
                     row.set_clip_rect(band.intersect(ui.clip_rect()));
-                    out.work_tab = crate::components::tabs::window_tabs_with_add(
-                        &mut row,
-                        "window-work-tabs",
-                        work_tabs,
-                        work_tab_add,
-                    );
+                    if let Some(menu) = work_tab_menu {
+                        let rail = crate::components::tabs::window_tabs_with_menu(
+                            &mut row,
+                            "window-work-tabs",
+                            work_tabs,
+                            work_tab_add,
+                            menu,
+                        );
+                        out.work_tab = rail.action;
+                        out.work_tab_command = rail.command;
+                    } else {
+                        out.work_tab = crate::components::tabs::window_tabs_with_add(
+                            &mut row,
+                            "window-work-tabs",
+                            work_tabs,
+                            work_tab_add,
+                        );
+                    }
                 }
             }
             if !tabs.is_empty() {

@@ -167,7 +167,7 @@ pub struct AppSpec {
     pub fonts: &'static [Face],
     /// Powers `--dump-schema`. `None` prints an empty schema for the app.
     pub schema: Option<fn() -> PrefSchema>,
-    /// The app's own look, installed over the kit's three themes by id.
+    /// The app's own look, installed over the kit's built-in themes by id.
     pub host_palettes: Option<&'static [(u8, &'static Palette)]>,
     /// Leading `--flags` the app itself understands, each with the one line
     /// `--help` prints beside it (`("--keymap", "open the ? overlay at
@@ -999,6 +999,21 @@ pub trait KitApp: eframe::App {
         None
     }
 
+    /// Some gives every work tab the standard right-click menu; choices
+    /// arrive in [`KitApp::on_work_tab_command`].
+    fn work_tab_menu(&self) -> Option<crate::components::tabs::TabMenu> {
+        None
+    }
+
+    /// A row chosen from work tab `index`'s right-click menu.
+    fn on_work_tab_command(
+        &mut self,
+        _ctx: &egui::Context,
+        _index: usize,
+        _command: crate::components::tabs::TabCommand,
+    ) {
+    }
+
     /// An explicit app language; None follows the fleet language.
     fn language(&self) -> Option<crate::text::strings::Lang> {
         None
@@ -1375,6 +1390,7 @@ impl Shelled {
         let open_apps = catalogue.unwrap_or_else(|| self.switcher.entries());
         let work_tabs = self.inner.work_tabs();
         let work_tab_add = self.inner.work_tab_add();
+        let work_tab_menu = self.inner.work_tab_menu();
         let unified = work_tabs.is_some();
         let menus = if unified {
             Vec::new()
@@ -1408,6 +1424,7 @@ impl Shelled {
                 tabs: &tabs,
                 work_tabs: work_tabs.as_deref(),
                 work_tab_add: work_tab_add.as_deref(),
+                work_tab_menu,
                 search,
                 search_federator: self.inner.titlebar_federator(),
                 search_context: self.inner.titlebar_search_context(),
@@ -1426,6 +1443,9 @@ impl Shelled {
         drop(work_tabs);
         if let Some(action) = response.work_tab {
             self.inner.on_work_tab(ctx, action);
+        }
+        if let Some((index, command)) = response.work_tab_command {
+            self.inner.on_work_tab_command(ctx, index, command);
         }
         if hosted_catalogue {
             if let Some(id) = response.activate_window {

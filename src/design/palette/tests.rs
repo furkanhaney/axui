@@ -86,7 +86,16 @@ fn rendered_kit_colours(theme: u8, state: RenderedState) -> Vec<Color32> {
 
 #[test]
 fn wcag_1_4_11_non_text_contrast_matrix_is_green() {
-    for (theme, palette) in [("dark", &DARK), ("light", &LIGHT), ("deep", &DEEP)] {
+    for (theme, palette) in [
+        ("dark", &DARK),
+        ("light", &LIGHT),
+        ("deep", &DEEP),
+        ("forest", &FOREST),
+        ("deep-light", &DEEP_LIGHT),
+        ("forest-light", &FOREST_LIGHT),
+        ("rose", &ROSE),
+        ("rose-light", &ROSE_LIGHT),
+    ] {
         let faults = non_text_contrast_faults(&non_text_contrast_matrix(palette));
         assert!(
             faults.is_empty(),
@@ -97,11 +106,25 @@ fn wcag_1_4_11_non_text_contrast_matrix_is_green() {
 
 #[test]
 fn wcag_1_4_11_matrix_colours_are_emitted_by_real_kit_paint() {
-    for (theme, palette) in [("dark", &DARK), ("light", &LIGHT), ("deep", &DEEP)] {
+    for (theme, palette) in [
+        ("dark", &DARK),
+        ("light", &LIGHT),
+        ("deep", &DEEP),
+        ("forest", &FOREST),
+        ("deep-light", &DEEP_LIGHT),
+        ("forest-light", &FOREST_LIGHT),
+        ("rose", &ROSE),
+        ("rose-light", &ROSE_LIGHT),
+    ] {
         let theme_id = match theme {
             "dark" => 0,
             "light" => 1,
             "deep" => 2,
+            "forest" => 3,
+            "deep-light" => 4,
+            "forest-light" => 5,
+            "rose" => 6,
+            "rose-light" => 7,
             _ => unreachable!(),
         };
         let matrix = non_text_contrast_matrix(palette);
@@ -328,20 +351,20 @@ fn a_conflicting_second_host_palette_registration_panics() {
 /// `install_host_palettes` validates every id in the batch BEFORE it ever touches
 /// `HOST_PALETTES`, so this panics the same way no matter what any other test in this binary
 /// has already registered — it is safe to run in any order, unlike a "happy path" install.
-/// id 2 is `DEEP`'s own built-in id: the boundary is `theme > 2`, and only a value sitting
-/// exactly on that closed edge would catch a specimen that widened the accepted range by one
-/// (e.g. `> 1`, which would let a host silently steal DEEP's id).
+/// 15 is the last reserved built-in id: the boundary is `theme > BUILT_IN_LAST`, and only a
+/// value sitting exactly on that closed edge would catch a specimen that widened the accepted
+/// range by one (which would let a host silently take a built-in id).
 #[test]
-#[should_panic(expected = "must not overlap Studio's built-in ids 0..=2")]
-fn install_host_palette_rejects_an_id_that_collides_with_deep() {
-    install_host_palette(2, &SHARED_HOST);
+#[should_panic(expected = "must not overlap the built-in ids 0..=15")]
+fn install_host_palette_rejects_the_last_built_in_id() {
+    install_host_palette(BUILT_IN_LAST, &SHARED_HOST);
 }
 
 /// The other half of the same pre-`HOST_PALETTES` validation: two pairs in ONE batch sharing
 /// an id. Every other test in this module registers ids through a batch where every id is
 /// distinct, so the intra-batch loop's `!palettes[..index].iter().any(...)` duplicate check
 /// has otherwise never been exercised with a real duplicate. Also safe in any test order,
-/// for the same reason as `install_host_palette_rejects_an_id_that_collides_with_deep`.
+/// for the same reason as `install_host_palette_rejects_the_last_built_in_id`.
 static DUPLICATE_ID_BATCH: [(u8, &Palette); 2] = [(0xf3, &SHARED_HOST), (0xf3, &SHARED_HOST)];
 
 #[test]

@@ -22,6 +22,13 @@ pub(super) const PAGE: Page = Page {
         "components::tabs::horizontal_tabs_with_add",
         "components::tabs::window_tabs",
         "components::tabs::window_tabs_with_add",
+        "components::tabs::horizontal_tabs_with_menu",
+        "components::tabs::window_tabs_with_menu",
+        "components::tabs::tab_menu",
+        "components::tabs::tab_menu_items",
+        "components::tabs::TabMenu",
+        "components::tabs::TabCommand",
+        "components::tabs::TabRailResponse",
         "components::tabs::HorizontalTab",
         "components::tabs::TabMark",
         "components::tabs::HorizontalTabAction",
@@ -32,6 +39,8 @@ pub(super) const PAGE: Page = Page {
          when dirty; its close mark is a separate control named \"Close <label>\".",
         "The add button is a separate control named by the text you pass \
          (\"New tab\").",
+        "The right-click menu is the shared context menu, so it opens and moves \
+         by keyboard like every other menu; rows that would do nothing are greyed.",
         "Long labels are ellipsized and show the full text on hover.",
         "Page tabs are segmented toggles announcing their selected state.",
     ],
@@ -48,6 +57,13 @@ pub(super) const PAGE: Page = Page {
             title: "Marks and dirty state",
             about: "An icon or badge identifies the kind; the dot marks unsaved work.",
             run: marks,
+        },
+        Example {
+            id: "menu",
+            title: "Tab menu",
+            about: "The standard right-click menu: Duplicate (optional), Close, Close Others, \
+                    Close to the Right, Close Saved (optional), Close All.",
+            run: menu,
         },
         Example {
             id: "context",
@@ -114,6 +130,37 @@ fn marks(ui: &mut Ui, state: &mut State) {
     if let Some(HorizontalTabAction::Select(at)) = kit::tabs::horizontal_tabs(ui, "marks", &tabs) {
         *selected = at;
     }
+}
+// end
+
+// example: menu
+fn menu(ui: &mut Ui, state: &mut State) {
+    let names = ["one", "two", "three", "four"];
+    let copies = *state.pick("copies");
+    let closed = state.pick("menu-closed");
+    let open: Vec<usize> = (0..names.len() + copies)
+        .filter(|i| *closed & (1 << i) == 0)
+        .collect();
+    let label = |i: usize| names.get(i).copied().unwrap_or("copy");
+    let tabs: Vec<HorizontalTab> = open
+        .iter()
+        .map(|&i| HorizontalTab::new(label(i), false).dirty(i == 1))
+        .collect();
+    let menu = kit::tabs::TabMenu {
+        duplicate: true,
+        close_saved: true,
+    };
+    let rail = kit::tabs::horizontal_tabs_with_menu(ui, "menu", &tabs, None, menu);
+    match rail.command {
+        Some((_, kit::tabs::TabCommand::Duplicate)) if copies < 4 => *state.pick("copies") += 1,
+        Some((at, command)) => {
+            for target in command.targets(at, &tabs) {
+                *state.pick("menu-closed") |= 1 << open[target];
+            }
+        }
+        None => {}
+    }
+    ui.label("Right-click a tab. \"two\" has unsaved work, so Close Saved keeps it.");
 }
 // end
 

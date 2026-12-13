@@ -93,6 +93,130 @@ pub enum HorizontalTabAction {
     Add,
 }
 
+/// The optional rows of a work tab's right-click menu. Every menu has the
+/// closes (Close, Close Others, Close to the Right, Close All); these add more.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TabMenu {
+    /// "Duplicate": open the same thing again in a new tab.
+    pub duplicate: bool,
+    /// "Close Saved": close every tab without unsaved work.
+    pub close_saved: bool,
+}
+
+/// A row chosen from a work tab's right-click menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabCommand {
+    Duplicate,
+    Close,
+    CloseOthers,
+    CloseRight,
+    CloseSaved,
+    CloseAll,
+}
+
+impl TabCommand {
+    /// The tabs a close command closes when chosen on tab `index`, in
+    /// ascending order. Tabs that are not closable are never included, and
+    /// [`TabCommand::Duplicate`] closes nothing.
+    #[must_use]
+    pub fn targets(self, index: usize, tabs: &[HorizontalTab<'_>]) -> Vec<usize> {
+        tabs.iter()
+            .enumerate()
+            .filter(|(at, tab)| {
+                tab.closable
+                    && match self {
+                        Self::Duplicate => false,
+                        Self::Close => *at == index,
+                        Self::CloseOthers => *at != index,
+                        Self::CloseRight => *at > index,
+                        Self::CloseSaved => !tab.dirty,
+                        Self::CloseAll => true,
+                    }
+            })
+            .map(|(at, _)| at)
+            .collect()
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Duplicate => "kit.tab.duplicate",
+            Self::Close => "kit.tab.close",
+            Self::CloseOthers => "kit.tab.close-others",
+            Self::CloseRight => "kit.tab.close-right",
+            Self::CloseSaved => "kit.tab.close-saved",
+            Self::CloseAll => "kit.tab.close-all",
+        }
+    }
+
+    const ALL: [Self; 6] = [
+        Self::Duplicate,
+        Self::Close,
+        Self::CloseOthers,
+        Self::CloseRight,
+        Self::CloseSaved,
+        Self::CloseAll,
+    ];
+}
+
+/// The rows of tab `index`'s right-click menu, greyed where they would do nothing.
+#[must_use]
+pub fn tab_menu_items(
+    index: usize,
+    tabs: &[HorizontalTab<'_>],
+    menu: TabMenu,
+) -> Vec<crate::components::menu::Item<'static>> {
+    use crate::components::menu::Item;
+    let row = |command: TabCommand, label| Item::Action {
+        id: command.id(),
+        label,
+        shortcut: None,
+        enabled: !command.targets(index, tabs).is_empty(),
+    };
+    let mut items = Vec::new();
+    if menu.duplicate {
+        items.push(Item::Action {
+            id: TabCommand::Duplicate.id(),
+            label: "Duplicate",
+            shortcut: None,
+            enabled: true,
+        });
+        items.push(Item::Separator);
+    }
+    items.push(row(TabCommand::Close, "Close"));
+    items.push(row(TabCommand::CloseOthers, "Close Others"));
+    items.push(row(TabCommand::CloseRight, "Close to the Right"));
+    items.push(Item::Separator);
+    if menu.close_saved {
+        items.push(row(TabCommand::CloseSaved, "Close Saved"));
+    }
+    items.push(row(TabCommand::CloseAll, "Close All"));
+    items
+}
+
+/// Hang tab `index`'s right-click menu on its response; returns the chosen row.
+/// [`horizontal_tabs_with_menu`] and [`window_tabs_with_menu`] do this for
+/// every tab; call it yourself only from a [`horizontal_tabs_with_context`] hook.
+#[must_use]
+pub fn tab_menu(
+    response: &egui::Response,
+    index: usize,
+    tabs: &[HorizontalTab<'_>],
+    menu: TabMenu,
+) -> Option<TabCommand> {
+    let chosen = crate::components::menu::context(response, &tab_menu_items(index, tabs, menu))?;
+    TabCommand::ALL
+        .into_iter()
+        .find(|command| command.id() == chosen)
+}
+
+/// A rail's answer when it has a tab menu: the usual action, or a menu row
+/// chosen on a tab (by index).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TabRailResponse {
+    pub action: Option<HorizontalTabAction>,
+    pub command: Option<(usize, TabCommand)>,
+}
+
 fn insertion_slot(rects: &[Rect], x: f32) -> usize {
     rects
         .iter()
@@ -150,6 +274,67 @@ pub fn horizontal_tabs_with_context(
         crate::components::scroll::ScrollBarVisibility::VisibleWhenNeeded,
         None,
     )
+}
+
+/// The rail with the standard right-click menu on every tab (see
+/// [`TabMenu`]), and an add button after the last tab when `add` is Some.
+pub fn horizontal_tabs_with_menu(
+    ui: &mut egui::Ui,
+    id_salt: impl Hash,
+    tabs: &[HorizontalTab<'_>],
+    add: Option<&str>,
+    menu: TabMenu,
+) -> TabRailResponse {
+    rail_with_menu(
+        ui,
+        id_salt,
+        tabs,
+        add,
+        menu,
+        crate::components::scroll::ScrollBarVisibility::VisibleWhenNeeded,
+    )
+}
+
+/// [`horizontal_tabs_with_menu`] for a window strip, which has no scrollbar row.
+pub fn window_tabs_with_menu(
+    ui: &mut egui::Ui,
+    id_salt: impl Hash,
+    tabs: &[HorizontalTab<'_>],
+    add: Option<&str>,
+    menu: TabMenu,
+) -> TabRailResponse {
+    rail_with_menu(
+        ui,
+        id_salt,
+        tabs,
+        add,
+        menu,
+        crate::components::scroll::ScrollBarVisibility::AlwaysHidden,
+    )
+}
+
+fn rail_with_menu(
+    ui: &mut egui::Ui,
+    id_salt: impl Hash,
+    tabs: &[HorizontalTab<'_>],
+    add: Option<&str>,
+    menu: TabMenu,
+    visibility: crate::components::scroll::ScrollBarVisibility,
+) -> TabRailResponse {
+    let mut command = None;
+    let action = tabs_with_scrollbar(
+        ui,
+        id_salt,
+        tabs,
+        |index, response| {
+            if let Some(chosen) = tab_menu(response, index, tabs, menu) {
+                command = Some((index, chosen));
+            }
+        },
+        visibility,
+        add,
+    );
+    TabRailResponse { action, command }
 }
 
 /// Tabs in a window strip scroll without introducing a second scrollbar row.
@@ -432,6 +617,75 @@ fn tabs_with_scrollbar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tab_menu_targets_skip_pinned_tabs_and_respect_dirty_state() {
+        let tabs = [
+            HorizontalTab::new("pinned", false).closable(false),
+            HorizontalTab::new("a", true),
+            HorizontalTab::new("b", false).dirty(true),
+            HorizontalTab::new("c", false),
+        ];
+        assert_eq!(TabCommand::Close.targets(1, &tabs), vec![1]);
+        assert_eq!(TabCommand::Close.targets(0, &tabs), Vec::<usize>::new());
+        assert_eq!(TabCommand::CloseOthers.targets(1, &tabs), vec![2, 3]);
+        assert_eq!(TabCommand::CloseRight.targets(2, &tabs), vec![3]);
+        assert_eq!(TabCommand::CloseSaved.targets(1, &tabs), vec![1, 3]);
+        assert_eq!(TabCommand::CloseAll.targets(3, &tabs), vec![1, 2, 3]);
+        assert_eq!(TabCommand::Duplicate.targets(1, &tabs), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn tab_menu_rows_follow_the_options_and_grey_what_would_do_nothing() {
+        use crate::components::menu::Item;
+        let tabs = [
+            HorizontalTab::new("a", true),
+            HorizontalTab::new("b", false),
+        ];
+        let rows = |index, menu| {
+            tab_menu_items(index, &tabs, menu)
+                .into_iter()
+                .filter_map(|item| match item {
+                    Item::Action { label, enabled, .. } => Some((label, enabled)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            rows(1, TabMenu::default()),
+            vec![
+                ("Close", true),
+                ("Close Others", true),
+                ("Close to the Right", false),
+                ("Close All", true),
+            ]
+        );
+        let full = TabMenu {
+            duplicate: true,
+            close_saved: true,
+        };
+        let labels: Vec<_> = rows(0, full).into_iter().map(|(label, _)| label).collect();
+        assert_eq!(
+            labels,
+            [
+                "Duplicate",
+                "Close",
+                "Close Others",
+                "Close to the Right",
+                "Close Saved",
+                "Close All"
+            ]
+        );
+        for command in TabCommand::ALL {
+            assert!(
+                TabCommand::ALL
+                    .iter()
+                    .filter(|other| other.id() == command.id())
+                    .count()
+                    == 1
+            );
+        }
+    }
 
     #[test]
     fn constructors_keep_dirty_and_close_as_independent_state() {
