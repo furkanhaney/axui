@@ -351,3 +351,44 @@ fn a_click_reports_the_row_and_leaves_the_choice_to_the_app() {
     rig.frame(vec![press(at, false)], &mut draw);
     assert_eq!(clicked, Some(Page::Three));
 }
+
+/// Inside Mosaic one context draws every app, one tab at a time. A width set
+/// in one app must greet the next app at once, not stretch into place.
+#[test]
+fn coming_back_to_an_app_shows_the_width_set_elsewhere_at_once() {
+    let path = scratch("return");
+    let mut rig = Rig::new();
+    let mut rects = Vec::new();
+    rig.settle(|ctx| {
+        Sidebar::new("first")
+            .file(&path)
+            .show(ctx, Page::One, |rows| {
+                rects = three(rows);
+            });
+    });
+    assert_eq!(rects[0].width(), DEFAULT_WIDTH);
+
+    let mut layout = SidebarLayout::parse(&std::fs::read_to_string(&path).unwrap_or_default());
+    layout.width = MIN_WIDTH;
+    store(&path, &layout, true);
+    rig.settle(|ctx| {
+        Sidebar::new("second")
+            .file(&path)
+            .show(ctx, Page::One, |rows| {
+                three(rows);
+            });
+    });
+
+    rig.frame(vec![], |ctx| {
+        Sidebar::new("first")
+            .file(&path)
+            .show(ctx, Page::One, |rows| {
+                rects = three(rows);
+            });
+    });
+    assert_eq!(
+        rects[0].width(),
+        MIN_WIDTH,
+        "the first frame back is already at the new width"
+    );
+}

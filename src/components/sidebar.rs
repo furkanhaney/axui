@@ -473,18 +473,25 @@ impl<'a> Sidebar<'a> {
         let now = ctx.input(|i| i.time);
         let layout = load(&self.path(), now);
         let drag: Option<SidebarDrag> = ctx.data(|d| d.get_temp(id.with("drag")));
-        let (mode, width, dragging) = match drag {
-            Some(drag) => (drag.mode, drag.width, true),
-            None => (layout.mode(self.key), layout.width, false),
+        let (mode, width) = match drag {
+            Some(drag) => (drag.mode, drag.width),
+            None => (layout.mode(self.key), layout.width),
         };
         let target = panel_width(mode, width).round();
-        // The edge follows a resizing pointer exactly; a snap between modes, or
-        // a change made from the menu, eases.
-        let last_mode: Option<SidebarMode> = ctx.data(|d| d.get_temp(id.with("shown-mode")));
-        let ease = !dragging || last_mode != Some(mode);
-        ctx.data_mut(|d| d.insert_temp(id.with("shown-mode"), mode));
-        let shown =
+        // Only a change of mode seen happening eases: a snap during a drag, or
+        // a choice from the menu. Everything else is shown at once: a pointer
+        // resizing the edge, and above all a width changed while this sidebar
+        // was out of sight (in another app). Coming back to an app must show it
+        // at the width it now has, not stretch it there (owner, 2026-12-12).
+        let pass = ctx.cumulative_pass_nr();
+        let last: Option<(u64, SidebarMode)> = ctx.data(|d| d.get_temp(id.with("shown")));
+        let ease = matches!(last, Some((at, was)) if at + 1 >= pass && was != mode);
+        ctx.data_mut(|d| d.insert_temp(id.with("shown"), (pass, mode)));
+        // With no ease, egui still answers the old value on the frame the target
+        // changes; it is called anyway so a later ease starts from here.
+        let eased =
             ctx.animate_value_with_time(id.with("width"), target, if ease { 0.12 } else { 0.0 });
+        let shown = if ease { eased } else { target };
         let pal = crate::design::palette::current();
         egui::SidePanel::left(id)
             .resizable(false)
