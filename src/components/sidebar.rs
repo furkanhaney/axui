@@ -412,6 +412,54 @@ impl<T: Copy + PartialEq> SidebarRows<'_, T> {
         Some(response)
     }
 
+    /// One of a list of like things (drives, documents), where an icon says
+    /// what KIND a row is and may repeat, and `indent` (in points) nests a row
+    /// under its parent. The distinct-icon rule of [`Self::item`] is for a
+    /// rail of places, not for this.
+    pub fn entry(
+        &mut self,
+        value: T,
+        label: &str,
+        icon: Icon,
+        indent: f32,
+    ) -> Option<egui::Response> {
+        if self.mode == SidebarMode::Hidden {
+            return None;
+        }
+        let icons = self.mode == SidebarMode::Icons;
+        let response = super::row(
+            self.ui,
+            label,
+            Some(icon),
+            self.selected == value,
+            if icons { 0.0 } else { indent },
+            if icons {
+                super::RowKind::CollapsedNav
+            } else {
+                super::RowKind::List
+            },
+        );
+        if response.clicked() {
+            self.clicked = Some(value);
+        }
+        self.rows.push((value, response.clone()));
+        Some(response)
+    }
+
+    /// A quiet line where rows would be ("Reading devices…", "No devices
+    /// match"). Shown with labels only.
+    pub fn empty(&mut self, text: &str) {
+        if self.mode != SidebarMode::Labels {
+            return;
+        }
+        let pal = crate::design::palette::current();
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .show(self.ui, |ui| {
+                ui.label(crate::design::typography::Token::Metadata.rich(text, pal));
+            });
+    }
+
     /// Up and Down (and Home, End) move between rows once one has keyboard
     /// focus, choosing the row they land on, as a list of tabs does.
     fn arrows(&mut self) {

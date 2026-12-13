@@ -410,3 +410,26 @@ fn toggling_hides_and_brings_back_the_mode_it_had() {
     let saved = SidebarLayout::parse(&std::fs::read_to_string(&path).unwrap());
     assert_eq!(saved.mode("toggles"), SidebarMode::Icons);
 }
+
+#[test]
+fn entries_may_repeat_icons_and_nest_under_their_parent() {
+    let path = scratch("entries");
+    let mut rig = Rig::new();
+    let mut rects = Vec::new();
+    rig.settle(|ctx| {
+        Sidebar::new("entries").file(&path).show(ctx, 1, |rows| {
+            rects = [(0, "sda", 0.0), (1, "sda1", 18.0), (2, "sda2", 18.0)]
+                .into_iter()
+                .filter_map(|(i, label, indent)| {
+                    rows.entry(i, label, Icon::Layers, indent).map(|r| r.rect)
+                })
+                .collect();
+        });
+    });
+    assert_eq!(
+        rects.len(),
+        3,
+        "a repeated icon is fine in a list of like things"
+    );
+    assert_eq!(rects[1].top(), rects[0].bottom());
+}
