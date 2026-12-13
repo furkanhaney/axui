@@ -17,7 +17,8 @@ pub(super) const PAGE: Page = Page {
               The app keeps an Explorer, says which entries show or are greyed, and \
               decides what opening a file means; the rest is standard: keys, type-ahead, \
               the filter, the right-click menus, rename in place, drag to move (Ctrl to \
-              copy), the Trash and Ctrl+Z. Nothing is ever deleted for good.",
+              copy), the Trash and Ctrl+Z. Nothing is ever deleted for good. An app \
+              whose own side panel holds the tree (Files) draws it with `show_tree`.",
     api: &[
         "components::explorer::Explorer",
         "components::explorer::ExplorerResponse",

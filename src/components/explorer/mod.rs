@@ -496,6 +496,14 @@ impl Explorer {
         response
     }
 
+    /// Draw only the tree, filling `ui`: for an app whose own side panel holds it
+    /// (Files keeps its sidebar's width and splitter). Prefer [`Explorer::show`].
+    pub fn show_tree(&mut self, ui: &mut Ui) -> ExplorerResponse {
+        let mut response = ExplorerResponse::default();
+        self.contents(ui, &mut response);
+        response
+    }
+
     fn id(&self) -> Id {
         Id::new(("kit.explorer", &self.key))
     }
