@@ -21,6 +21,7 @@ pub(super) const PAGE: Page = Page {
         "components::sidebar::SidebarLayout",
         "components::sidebar::SidebarDrag",
         "components::sidebar::sidebar_file",
+        "components::sidebar::Sidebar::toggle_hidden",
     ],
     accessibility: &[
         "Every row is a control named by its label, also in icons-only mode, where \
@@ -29,6 +30,8 @@ pub(super) const PAGE: Page = Page {
          choose the row they land on.",
         "Right-clicking the edge, the hidden strip or the empty rail offers the three \
          modes, so no drag is needed; double-clicking the hidden strip opens it again.",
+        "For the keyboard, give the app a command (View menu, Ctrl+B) that calls \
+         `toggle_hidden`, which hides the sidebar or brings back the mode it had.",
         "In debug builds the sidebar panics if two rows use the same icon.",
     ],
     playground: None,

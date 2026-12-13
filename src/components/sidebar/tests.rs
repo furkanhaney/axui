@@ -392,3 +392,21 @@ fn coming_back_to_an_app_shows_the_width_set_elsewhere_at_once() {
         "the first frame back is already at the new width"
     );
 }
+
+#[test]
+fn toggling_hides_and_brings_back_the_mode_it_had() {
+    let path = scratch("toggle");
+    let bar = Sidebar::new("toggles").file(&path);
+    assert_eq!(bar.mode(), SidebarMode::Labels);
+    let mut layout = current(&path);
+    change_mode(&path, &mut layout, "toggles", SidebarMode::Icons);
+    assert_eq!(bar.toggle_hidden(), SidebarMode::Hidden);
+    assert_eq!(bar.mode(), SidebarMode::Hidden);
+    assert_eq!(
+        bar.toggle_hidden(),
+        SidebarMode::Icons,
+        "back to icons, as it was"
+    );
+    let saved = SidebarLayout::parse(&std::fs::read_to_string(&path).unwrap());
+    assert_eq!(saved.mode("toggles"), SidebarMode::Icons);
+}

@@ -306,6 +306,43 @@ fn load(path: &Path, now: f64) -> SidebarLayout {
     }
 }
 
+/// What each sidebar showed before it was hidden, so bringing it back returns
+/// to icons when it was icons. Kept for the run only.
+static BEFORE_HIDDEN: Mutex<BTreeMap<String, SidebarMode>> = Mutex::new(BTreeMap::new());
+
+/// Change one app's mode and save it, remembering what a hidden sidebar was.
+fn change_mode(path: &Path, layout: &mut SidebarLayout, key: &str, mode: SidebarMode) {
+    let was = layout.mode(key);
+    if mode == SidebarMode::Hidden && was != SidebarMode::Hidden {
+        BEFORE_HIDDEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(key.to_owned(), was);
+    }
+    layout.set_mode(key, mode);
+    store(path, layout, true);
+}
+
+/// The mode a hidden sidebar comes back in.
+fn shown_again(key: &str) -> SidebarMode {
+    BEFORE_HIDDEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(key)
+        .copied()
+        .unwrap_or(SidebarMode::Labels)
+}
+
+/// The layout as last read, without waiting for the once-a-second check.
+fn current(path: &Path) -> SidebarLayout {
+    let cached = CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(path)
+        .map(|entry| entry.layout.clone());
+    cached.unwrap_or_else(|| load(path, 0.0))
+}
+
 fn store(path: &Path, layout: &SidebarLayout, write: bool) {
     if write {
         if let Some(dir) = path.parent() {
@@ -460,6 +497,27 @@ impl<'a> Sidebar<'a> {
         body.expect("the panel always draws")
     }
 
+    /// The mode this app's sidebar is in.
+    #[must_use]
+    pub fn mode(&self) -> SidebarMode {
+        current(&self.path()).mode(self.key)
+    }
+
+    /// Hide the sidebar, or bring it back in the mode it had before. For an
+    /// app's own command and shortcut (a View menu item, Ctrl+B), which is also
+    /// the keyboard's way to it. Answers the new mode.
+    pub fn toggle_hidden(&self) -> SidebarMode {
+        let path = self.path();
+        let mut layout = current(&path);
+        let mode = if layout.mode(self.key) == SidebarMode::Hidden {
+            shown_again(self.key)
+        } else {
+            SidebarMode::Hidden
+        };
+        change_mode(&path, &mut layout, self.key, mode);
+        mode
+    }
+
     fn id(&self) -> Id {
         Id::new(("kit.sidebar", self.key))
     }
@@ -579,14 +637,12 @@ impl<'a> Sidebar<'a> {
             if let Some(drag) = ui.data_mut(|d| d.remove_temp::<SidebarDrag>(id.with("drag"))) {
                 mode_after = drag.mode;
                 layout.width = drag.width;
-                layout.set_mode(self.key, drag.mode);
-                store(&path, &layout, true);
+                change_mode(&path, &mut layout, self.key, drag.mode);
             }
         }
         if mode == SidebarMode::Hidden && handle.double_clicked() {
-            mode_after = SidebarMode::Labels;
-            layout.set_mode(self.key, mode_after);
-            store(&path, &layout, true);
+            mode_after = shown_again(self.key);
+            change_mode(&path, &mut layout, self.key, mode_after);
         }
         let items: Vec<Item<'_>> = SidebarMode::ALL
             .into_iter()
@@ -600,8 +656,7 @@ impl<'a> Sidebar<'a> {
         if let Some(chosen) = chosen {
             if let Some(m) = SidebarMode::ALL.into_iter().find(|m| m.menu_id() == chosen) {
                 mode_after = m;
-                layout.set_mode(self.key, m);
-                store(&path, &layout, true);
+                change_mode(&path, &mut layout, self.key, m);
             }
         }
         SidebarResponse {
