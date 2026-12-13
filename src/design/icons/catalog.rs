@@ -15,6 +15,8 @@ pub enum Icon {
     Image,
     /// Text-modality badge — lines on a page.
     TextDoc,
+    /// A plain page with a folded corner: a file with nothing more to say.
+    File,
     /// Axe language source — a small hatchet, with a separate blade and handle.
     Axe,
     /// Video-modality badge — a frame with a play mark.
@@ -200,7 +202,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 88] = [
+    pub const ALL: [Self; 89] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -213,6 +215,7 @@ impl Icon {
         Self::Grid,
         Self::Image,
         Self::TextDoc,
+        Self::File,
         Self::Axe,
         Self::Video,
         Self::Audio,
@@ -307,6 +310,7 @@ impl Icon {
             Self::Grid => "Grid",
             Self::Image => "Image",
             Self::TextDoc => "TextDoc",
+            Self::File => "File",
             Self::Axe => "Axe",
             Self::Video => "Video",
             Self::Audio => "Audio",

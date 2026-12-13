@@ -1,5 +1,6 @@
 //! Design tokens, geometry, icons, typography, and themes.
 
+pub mod file_icons;
 pub mod geometry;
 pub mod icons;
 pub mod motion;

@@ -12,6 +12,7 @@ mod color_fields;
 mod colors;
 mod dials;
 mod feedback;
+mod file_icons;
 mod headers;
 mod helpers;
 mod icons;
@@ -39,6 +40,7 @@ pub(super) static ALL: &[Page] = &[
     colors::PAGE,
     typography::PAGE,
     icons::PAGE,
+    file_icons::PAGE,
     helpers::PAGE,
     cards::PAGE,
     panels::PAGE,

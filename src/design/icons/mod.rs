@@ -325,6 +325,20 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line((8.0, 14.5), (16.0, 14.5));
             line((8.0, 18.0), (13.0, 18.0));
         }
+        Icon::File => {
+            // TextDoc's page without the lines.
+            poly(
+                &[
+                    (5.0, 3.0),
+                    (15.0, 3.0),
+                    (19.0, 7.0),
+                    (19.0, 21.0),
+                    (5.0, 21.0),
+                ],
+                true,
+            );
+            poly(&[(15.0, 3.0), (15.0, 7.0), (19.0, 7.0)], false);
+        }
         Icon::Axe => {
             // A hatchet at file-mark size: long diagonal handle and a solid blade.
             // The broad cutting edge stays recognizable in a 16-point tab slot.
