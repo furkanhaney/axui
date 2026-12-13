@@ -14,6 +14,7 @@ pub struct Application {
 struct Catalogue {
     apps: Vec<Application>,
     request: Option<String>,
+    args: Vec<std::ffi::OsString>,
 }
 thread_local! { static CATALOGUE: RefCell<Catalogue> = RefCell::default(); }
 
@@ -22,6 +23,7 @@ pub fn install(apps: Vec<Application>) {
         *c.borrow_mut() = Catalogue {
             apps,
             request: None,
+            args: Vec::new(),
         }
     });
 }
@@ -31,10 +33,18 @@ pub fn applications() -> Vec<Application> {
 }
 
 pub fn open(id: &str) -> bool {
+    open_with(id, Vec::new())
+}
+
+/// Ask the host to bring app `id` forward and hand it `args` (a path to open,
+/// say) through [`KitApp::open_args`](crate::app::runtime::KitApp::open_args).
+/// `false` when no host carries that app: running alone, there is none.
+pub fn open_with(id: &str, args: Vec<std::ffi::OsString>) -> bool {
     CATALOGUE.with(|c| {
         let mut c = c.borrow_mut();
         if c.apps.iter().any(|a| a.id == id) {
             c.request = Some(id.to_owned());
+            c.args = args;
             true
         } else {
             false
@@ -42,6 +52,41 @@ pub fn open(id: &str) -> bool {
     })
 }
 
+/// Whether a host carries app `id`, so an "Open in…" command can work.
+pub fn can_open(id: &str) -> bool {
+    CATALOGUE.with(|c| c.borrow().apps.iter().any(|a| a.id == id))
+}
+
 pub fn take_request() -> Option<String> {
-    CATALOGUE.with(|c| c.borrow_mut().request.take())
+    take_open().map(|(id, _)| id)
+}
+
+/// The pending request and its arguments.
+pub fn take_open() -> Option<(String, Vec<std::ffi::OsString>)> {
+    CATALOGUE.with(|c| {
+        let mut c = c.borrow_mut();
+        let id = c.request.take()?;
+        Some((id, std::mem::take(&mut c.args)))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_open_request_carries_its_arguments_once() {
+        install(vec![Application {
+            id: "edit".into(),
+            name: "Edit".into(),
+            settings_app: String::new(),
+            version: "1".into(),
+        }]);
+        assert!(can_open("edit"));
+        assert!(!can_open("files"));
+        assert!(!open_with("files", vec!["/x".into()]));
+        assert!(open_with("edit", vec!["/x/a.md".into()]));
+        assert_eq!(take_open(), Some(("edit".into(), vec!["/x/a.md".into()])));
+        assert_eq!(take_open(), None);
+    }
 }

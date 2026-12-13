@@ -1030,6 +1030,10 @@ pub trait KitApp: eframe::App {
     /// The host has brought this retained page to the foreground. Restore any
     /// app-owned theme or presentation state here; construction runs only once.
     fn on_activate(&mut self, _ctx: &egui::Context) {}
+    /// Another app asked the host to show this one with `args` (a path, say):
+    /// open it as a command line would. Called on the page that is kept, so an
+    /// editor adds a tab rather than starting over.
+    fn open_args(&mut self, _args: Vec<std::ffi::OsString>) {}
 
     /// Poll an app-owned background provider while this page is not visible.
     /// Do not paint or consume input here. Request another repaint when the

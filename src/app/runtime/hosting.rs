@@ -237,6 +237,9 @@ impl KitApp for HostedApp {
         self.inner.on_application(id);
     }
 
+    fn open_args(&mut self, args: Vec<std::ffi::OsString>) {
+        self.inner.open_args(args);
+    }
     fn on_activate(&mut self, ctx: &egui::Context) {
         self.inner.on_activate(ctx);
     }

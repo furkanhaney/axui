@@ -103,11 +103,14 @@ pub struct ExplorerResponse {
     /// "Show in Files" was chosen (offered only with
     /// [`Explorer::show_in_files`]).
     pub show_in_files: Option<PathBuf>,
+    /// One of the app's own file actions ([`Explorer::file_action`]) was chosen.
+    pub action: Option<(String, PathBuf)>,
     pub mode: PaneMode,
 }
 
 type ShowRule = Box<dyn Fn(&Entry) -> Show + Send + Sync>;
 type IconRule = Box<dyn Fn(&Entry) -> Option<FileIcon> + Send + Sync>;
+type LabelRule = Box<dyn Fn(&Entry) -> Option<String> + Send + Sync>;
 
 /// Cut or copied, shared by every Explorer in the process, so a file cut in
 /// one app pastes in another.
@@ -151,6 +154,8 @@ enum Naming {
 struct Rename {
     naming: Naming,
     text: String,
+    /// Kept after what is typed: the extension, when names are shown without one.
+    suffix: String,
     /// Focus the field and select the name's stem on the next draw.
     fresh: bool,
 }
@@ -168,7 +173,11 @@ impl Rename {
             Naming::Existing(path) => Some(path.as_path()),
             Naming::New { .. } => None,
         };
-        name_problem(&self.dir(), &self.text, current)
+        name_problem(&self.dir(), &self.full_name(), current)
+    }
+
+    fn full_name(&self) -> String {
+        format!("{}{}", self.text, self.suffix)
     }
 }
 
@@ -216,6 +225,10 @@ pub struct Explorer {
     icon: Option<IconRule>,
     open_on: OpenOn,
     offers_files: bool,
+    hide_extensions: bool,
+    label: Option<LabelRule>,
+    new_file: (&'static str, Option<&'static str>),
+    actions: Vec<(&'static str, &'static str)>,
     ops: Ops,
     pane_file: Option<PathBuf>,
     memory: Option<PathBuf>,
@@ -243,6 +256,10 @@ impl Explorer {
             icon: None,
             open_on: OpenOn::Click,
             offers_files: false,
+            hide_extensions: false,
+            label: None,
+            new_file: ("New File", None),
+            actions: Vec::new(),
             ops: Ops::default(),
             pane_file: None,
             memory: None,
@@ -297,6 +314,41 @@ impl Explorer {
     #[must_use]
     pub fn show_in_files(mut self) -> Self {
         self.offers_files = true;
+        self
+    }
+
+    /// Show file names without their extension (the icon already says what a file
+    /// is). Renaming then edits the name and keeps the extension.
+    #[must_use]
+    pub fn hide_extensions(mut self) -> Self {
+        self.hide_extensions = true;
+        self
+    }
+
+    /// The app's own name for some entries (a document's title, say); `None`
+    /// shows the file name. Renaming still renames the file.
+    #[must_use]
+    pub fn labels(
+        mut self,
+        rule: impl Fn(&Entry) -> Option<String> + Send + Sync + 'static,
+    ) -> Self {
+        self.label = Some(Box::new(rule));
+        self
+    }
+
+    /// What "New File" is called and the extension its name gets: Reader's
+    /// "New Document" makes `.md` files.
+    #[must_use]
+    pub fn new_file_as(mut self, label: &'static str, extension: &'static str) -> Self {
+        self.new_file = (label, Some(extension));
+        self
+    }
+
+    /// An action of the app's own in a file's menu, after Open. Choosing it
+    /// reports `(id, path)` in [`ExplorerResponse::action`].
+    #[must_use]
+    pub fn file_action(mut self, id: &'static str, label: &'static str) -> Self {
+        self.actions.push((id, label));
         self
     }
 
@@ -816,7 +868,11 @@ impl Explorer {
         if fresh {
             response.request_focus();
             let stem = match rename.text.rfind('.') {
-                Some(dot) if dot > 0 && matches!(rename.naming, Naming::Existing(_)) => {
+                Some(dot)
+                    if dot > 0
+                        && rename.suffix.is_empty()
+                        && matches!(rename.naming, Naming::Existing(_)) =>
+                {
                     rename.text[..dot].chars().count()
                 }
                 _ => rename.text.chars().count(),
@@ -1033,9 +1089,10 @@ impl Explorer {
             shortcut: Some("Ctrl+V"),
             enabled: can_paste,
         };
+        let new_file = Item::action("kit.explorer.new_file", self.new_file.0);
         if root || path == self.root {
             return vec![
-                Item::action("kit.explorer.new_file", "New File"),
+                new_file,
                 Item::action("kit.explorer.new_folder", "New Folder"),
                 Item::Separator,
                 paste,
@@ -1043,11 +1100,17 @@ impl Explorer {
         }
         let mut items = if is_dir {
             vec![
-                Item::action("kit.explorer.new_file", "New File"),
+                new_file,
                 Item::action("kit.explorer.new_folder", "New Folder"),
             ]
         } else {
-            vec![Item::keyed("kit.explorer.open", "Open", "Enter")]
+            let mut items = vec![Item::keyed("kit.explorer.open", "Open", "Enter")];
+            items.extend(
+                self.actions
+                    .iter()
+                    .map(|(id, label)| Item::action(id, label)),
+            );
+            items
         };
         items.extend([
             Item::Separator,
@@ -1127,14 +1190,26 @@ impl Explorer {
                         },
                     },
                     text: String::new(),
+                    suffix: match (id == "kit.explorer.new_file", self.new_file.1) {
+                        (true, Some(extension)) => format!(".{extension}"),
+                        _ => String::new(),
+                    },
                     fresh: true,
                 });
             }
             "kit.explorer.rename" => {
                 if path != self.root {
+                    let name = ops::display_name(path);
+                    let (text, suffix) = match split_extension(&name) {
+                        Some((stem, extension)) if self.hide_extensions && !is_dir => {
+                            (stem.to_owned(), extension.to_owned())
+                        }
+                        _ => (name, String::new()),
+                    };
                     self.rename = Some(Rename {
                         naming: Naming::Existing(path.to_path_buf()),
-                        text: ops::display_name(path),
+                        text,
+                        suffix,
                         fresh: true,
                     });
                 }
@@ -1183,6 +1258,9 @@ impl Explorer {
             "kit.explorer.copy_path" => ui.ctx().copy_text(path.display().to_string()),
             "kit.explorer.show_in_files" => response.show_in_files = Some(path.to_path_buf()),
             "kit.explorer.undo" => self.undo_last(response),
+            other if !other.starts_with("kit.explorer.") => {
+                response.action = Some((other.to_owned(), path.to_path_buf()));
+            }
             _ => {}
         }
     }
@@ -1245,7 +1323,7 @@ impl Explorer {
         if rename.problem().is_some() {
             return;
         }
-        let to = rename.dir().join(&rename.text);
+        let to = rename.dir().join(rename.full_name());
         match rename.naming {
             Naming::Existing(from) => {
                 if from == to {
@@ -1407,6 +1485,20 @@ impl Explorer {
 
     // ---- the tree ----
 
+    /// What a row says: the app's label, else the name (without its extension
+    /// when those are hidden).
+    fn display(&self, entry: &Entry) -> String {
+        if let Some(label) = self.label.as_ref().and_then(|rule| rule(entry)) {
+            return label;
+        }
+        if self.hide_extensions && !entry.is_dir {
+            if let Some((stem, _)) = split_extension(&entry.name) {
+                return stem.to_owned();
+            }
+        }
+        entry.name.clone()
+    }
+
     fn needed_folders(&self) -> Vec<PathBuf> {
         let mut folders = vec![self.root.clone()];
         folders.extend(
@@ -1478,7 +1570,9 @@ impl Explorer {
             };
             for entry in entries {
                 seen += 1;
-                if entry.name.to_lowercase().contains(&needle) {
+                if entry.name.to_lowercase().contains(&needle)
+                    || self.display(&entry).to_lowercase().contains(&needle)
+                {
                     for ancestor in entry.path.ancestors() {
                         if ancestor == self.root || !keep.insert(ancestor.to_path_buf()) {
                             break;
@@ -1601,8 +1695,8 @@ impl Explorer {
             let show = (self.show)(&entry);
             let path = entry.path.clone();
             rows.push(Row {
+                name: self.display(&entry),
                 path: entry.path,
-                name: entry.name,
                 is_dir: entry.is_dir,
                 depth,
                 show,
@@ -1659,6 +1753,15 @@ fn allowed_target(from: &Path, folder: &Path) -> Option<PathBuf> {
         None
     } else {
         Some(folder.to_path_buf())
+    }
+}
+
+/// `("notes", ".md")` for "notes.md"; `None` without an extension or for a
+/// hidden file's leading dot.
+fn split_extension(name: &str) -> Option<(&str, &str)> {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 && dot + 1 < name.len() => Some(name.split_at(dot)),
+        _ => None,
     }
 }
 

@@ -510,6 +510,7 @@ fn a_new_file_is_named_before_it_exists() {
             kind: NewKind::File,
         },
         text: String::new(),
+        suffix: String::new(),
         fresh: true,
     });
     rig.settle(&mut explorer);
@@ -590,4 +591,94 @@ fn esc_cancels_a_drag() {
     let response = rig.frame(&mut explorer, vec![press(end, false)]);
     assert!(response.changes.is_empty());
     assert!(root.join("notes.md").is_file());
+}
+
+// ---- options ----
+
+#[test]
+fn hidden_extensions_show_names_and_a_rename_keeps_the_extension() {
+    let (base, root) = project("noext");
+    let mut explorer = explorer(&base, &root).hide_extensions();
+    assert_eq!(
+        names(&mut explorer),
+        ["project", "docs", "src", "image", "notes"]
+    );
+    let mut rig = Rig::new();
+    rig.settle(&mut explorer);
+    rig.click(&mut explorer, 4);
+    rig.key(&mut explorer, Key::F2);
+    rig.settle(&mut explorer);
+    // The whole visible name is selected: typing replaces it.
+    rig.frame(&mut explorer, vec![Event::Text("journal".into())]);
+    let response = rig.key(&mut explorer, Key::Enter);
+    assert_eq!(
+        response.changes,
+        [Change::Renamed {
+            from: root.join("notes.md"),
+            to: root.join("journal.md")
+        }]
+    );
+}
+
+#[test]
+fn an_apps_labels_replace_names_and_the_filter_finds_them() {
+    let (base, root) = project("labels");
+    let mut explorer = explorer(&base, &root)
+        .labels(|entry| (entry.name == "notes.md").then(|| "Meeting notes".to_owned()));
+    assert!(names(&mut explorer).contains(&"Meeting notes".to_owned()));
+    explorer.set_filter("meeting");
+    assert_eq!(names(&mut explorer), ["project", "Meeting notes"]);
+}
+
+#[test]
+fn a_new_document_gets_the_apps_extension() {
+    let (base, root) = project("newdoc");
+    let mut explorer = explorer(&base, &root).new_file_as("New Document", "md");
+    assert!(explorer
+        .menu_items(&root, true, true)
+        .iter()
+        .any(|item| matches!(
+            item,
+            Item::Action {
+                label: "New Document",
+                ..
+            }
+        )));
+    let mut rig = Rig::new();
+    rig.settle(&mut explorer);
+    explorer.rename = Some(Rename {
+        naming: Naming::New {
+            dir: root.clone(),
+            kind: NewKind::File,
+        },
+        text: String::new(),
+        suffix: ".md".into(),
+        fresh: true,
+    });
+    rig.settle(&mut explorer);
+    rig.frame(&mut explorer, vec![Event::Text("plan".into())]);
+    let response = rig.key(&mut explorer, Key::Enter);
+    assert_eq!(response.changes, [Change::Created(root.join("plan.md"))]);
+}
+
+#[test]
+fn an_apps_file_action_sits_after_open_in_a_files_menu_only() {
+    let (base, root) = project("actions");
+    let explorer = explorer(&base, &root).file_action("reader.edit", "Edit");
+    let file = explorer.menu_items(&root.join("notes.md"), false, false);
+    assert!(matches!(
+        file[1],
+        Item::Action {
+            id: "reader.edit",
+            ..
+        }
+    ));
+    let folder = explorer.menu_items(&root.join("docs"), true, false);
+    assert!(!folder.iter().any(|item| matches!(
+        item,
+        Item::Action {
+            id: "reader.edit",
+            ..
+        }
+    )));
 }

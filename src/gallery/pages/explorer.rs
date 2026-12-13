@@ -43,8 +43,9 @@ pub(super) const PAGE: Page = Page {
     examples: &[Example {
         id: "notes",
         title: "Folders and Markdown",
-        about: "Reader's rule: folders and Markdown show, nothing else. This is a scratch \
-                folder; change what you like.",
+        about: "Reader's setup: folders and Markdown only, names without extensions, and \
+                \"New Document\" making .md files. This is a scratch folder; change what you \
+                like.",
         run: notes,
     }],
     source: include_str!("explorer.rs"),
@@ -85,6 +86,8 @@ fn notes(ui: &mut Ui, state: &mut State) {
                     Show::Hidden
                 }
             })
+            .hide_extensions()
+            .new_file_as("New Document", "md")
             .pane_file(scratch.join("pane.toml"))
             .memory(scratch.join("open.txt"))
             .trash(scratch.join("Trash"))
