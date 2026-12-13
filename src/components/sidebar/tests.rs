@@ -1,5 +1,7 @@
 use super::*;
+use crate::components::pane::{change_mode, current, store, PaneLayout};
 use crate::design::icons::Icon;
+use egui::{Pos2, Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
@@ -87,100 +89,6 @@ fn key(key: Key) -> egui::Event {
     }
 }
 
-// ---- the drag, as a state machine ----
-
-#[test]
-fn a_labels_drag_follows_the_pointer_within_its_range() {
-    let mut drag = SidebarDrag::start(SidebarMode::Labels, 220.0);
-    drag.to(260.0);
-    assert_eq!((drag.mode, drag.width), (SidebarMode::Labels, 260.0));
-    drag.to(500.0);
-    assert_eq!(drag.width, MAX_WIDTH);
-    drag.to(130.0);
-    assert_eq!(
-        (drag.mode, drag.width),
-        (SidebarMode::Labels, MIN_WIDTH),
-        "between the narrowest width and the snap point the edge waits"
-    );
-    drag.to(100.0);
-    assert_eq!(
-        (drag.mode, drag.width),
-        (SidebarMode::Icons, 220.0),
-        "a drag that ends in icons was not a resize: the width it started with comes back"
-    );
-}
-
-#[test]
-fn dragging_further_snaps_to_icons_then_hidden_and_back() {
-    let mut drag = SidebarDrag::start(SidebarMode::Labels, 220.0);
-    drag.to(100.0);
-    assert_eq!(drag.mode, SidebarMode::Icons);
-    assert_eq!(drag.panel_width(), ICONS_WIDTH);
-    drag.to(10.0);
-    assert_eq!(drag.mode, SidebarMode::Hidden);
-    assert_eq!(drag.panel_width(), HIDDEN_WIDTH);
-    drag.to(60.0);
-    assert_eq!(drag.mode, SidebarMode::Icons);
-    assert_eq!(drag.width, 220.0, "the shared width is untouched by snaps");
-}
-
-#[test]
-fn leaving_icons_opens_labels_at_the_shared_width_and_holds_until_the_pointer_reaches_it() {
-    let mut drag = SidebarDrag::start(SidebarMode::Icons, 240.0);
-    drag.to(150.0);
-    assert_eq!((drag.mode, drag.width), (SidebarMode::Labels, 240.0));
-    drag.to(200.0);
-    assert_eq!(
-        drag.width, 240.0,
-        "short of the edge, the shared width holds"
-    );
-    drag.to(250.0);
-    assert_eq!(drag.width, 250.0, "once reached, the edge follows again");
-}
-
-#[test]
-fn the_snap_points_leave_a_gap_so_the_edge_does_not_flicker() {
-    let mut drag = SidebarDrag::start(SidebarMode::Labels, 220.0);
-    drag.to(115.0);
-    assert_eq!(drag.mode, SidebarMode::Icons);
-    for x in [118.0, 125.0, 135.0, 122.0] {
-        drag.to(x);
-        assert_eq!(drag.mode, SidebarMode::Icons, "at {x}");
-    }
-    let mut drag = SidebarDrag::start(SidebarMode::Icons, 220.0);
-    for x in [21.0, 30.0, 39.0] {
-        drag.to(x);
-        assert_eq!(drag.mode, SidebarMode::Icons, "at {x}");
-    }
-}
-
-#[test]
-fn a_fast_drag_crosses_two_snap_points_in_one_frame() {
-    let mut drag = SidebarDrag::start(SidebarMode::Labels, 220.0);
-    drag.to(0.0);
-    assert_eq!(drag.mode, SidebarMode::Hidden);
-    drag.to(300.0);
-    assert_eq!((drag.mode, drag.width), (SidebarMode::Labels, 300.0));
-}
-
-// ---- the file ----
-
-#[test]
-fn the_layout_round_trips_and_shrugs_off_a_bad_file() {
-    let mut layout = SidebarLayout {
-        width: 250.0,
-        ..SidebarLayout::default()
-    };
-    layout.set_mode("settings", SidebarMode::Icons);
-    layout.set_mode("lashon", SidebarMode::Hidden);
-    assert_eq!(SidebarLayout::parse(&layout.to_text()), layout);
-
-    let junk = SidebarLayout::parse("width = 9000\nnonsense\n[mode]\nverify = \"sideways\"\n");
-    assert_eq!(junk.width, MAX_WIDTH);
-    assert_eq!(junk.mode("verify"), SidebarMode::Labels);
-    assert_eq!(SidebarLayout::parse("width = NaN").width, DEFAULT_WIDTH);
-}
-
 // ---- drawn ----
 
 #[test]
@@ -204,10 +112,8 @@ fn the_first_row_meets_the_top_edge_and_rows_fill_the_width() {
 #[test]
 fn the_width_is_shared_and_the_mode_belongs_to_each_app() {
     let path = scratch("shared");
-    let mut layout = SidebarLayout {
-        width: 280.0,
-        ..SidebarLayout::default()
-    };
+    let mut layout = PaneLayout::new(&SIDEBAR);
+    layout.width = 280.0;
     layout.set_mode("compact", SidebarMode::Icons);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, layout.to_text()).unwrap();
@@ -261,9 +167,12 @@ fn dragging_the_edge_left_snaps_to_icons_and_saves_only_that_apps_mode() {
     }
     rig.frame(vec![press(Pos2::new(90.0, 300.0), false)], &mut draw);
 
-    let saved = SidebarLayout::parse(&std::fs::read_to_string(&path).expect("saved on release"));
+    let saved = PaneLayout::parse(
+        &SIDEBAR,
+        &std::fs::read_to_string(&path).expect("saved on release"),
+    );
     assert_eq!(saved.mode("drags"), SidebarMode::Icons);
-    assert_eq!(saved.mode("other"), SidebarMode::Labels);
+    assert_eq!(saved.mode("other"), SidebarMode::Open);
     assert_eq!(
         saved.width, DEFAULT_WIDTH,
         "snapping to icons in one app leaves every other app's width alone"
@@ -273,7 +182,7 @@ fn dragging_the_edge_left_snaps_to_icons_and_saves_only_that_apps_mode() {
 #[test]
 fn hidden_draws_no_rows_and_a_double_click_on_the_strip_brings_them_back() {
     let path = scratch("hidden");
-    let mut layout = SidebarLayout::default();
+    let mut layout = PaneLayout::new(&SIDEBAR);
     layout.set_mode("tucked", SidebarMode::Hidden);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, layout.to_text()).unwrap();
@@ -298,8 +207,8 @@ fn hidden_draws_no_rows_and_a_double_click_on_the_strip_brings_them_back() {
     }
     rig.settle(&mut draw);
     assert_eq!(count.get(), 3);
-    let saved = SidebarLayout::parse(&std::fs::read_to_string(&path).unwrap());
-    assert_eq!(saved.mode("tucked"), SidebarMode::Labels);
+    let saved = PaneLayout::parse(&SIDEBAR, &std::fs::read_to_string(&path).unwrap());
+    assert_eq!(saved.mode("tucked"), SidebarMode::Open);
 }
 
 #[test]
@@ -368,7 +277,10 @@ fn coming_back_to_an_app_shows_the_width_set_elsewhere_at_once() {
     });
     assert_eq!(rects[0].width(), DEFAULT_WIDTH);
 
-    let mut layout = SidebarLayout::parse(&std::fs::read_to_string(&path).unwrap_or_default());
+    let mut layout = PaneLayout::parse(
+        &SIDEBAR,
+        &std::fs::read_to_string(&path).unwrap_or_default(),
+    );
     layout.width = MIN_WIDTH;
     store(&path, &layout, true);
     rig.settle(|ctx| {
@@ -397,8 +309,8 @@ fn coming_back_to_an_app_shows_the_width_set_elsewhere_at_once() {
 fn toggling_hides_and_brings_back_the_mode_it_had() {
     let path = scratch("toggle");
     let bar = Sidebar::new("toggles").file(&path);
-    assert_eq!(bar.mode(), SidebarMode::Labels);
-    let mut layout = current(&path);
+    assert_eq!(bar.mode(), SidebarMode::Open);
+    let mut layout = current(&SIDEBAR, &path);
     change_mode(&path, &mut layout, "toggles", SidebarMode::Icons);
     assert_eq!(bar.toggle_hidden(), SidebarMode::Hidden);
     assert_eq!(bar.mode(), SidebarMode::Hidden);
@@ -407,7 +319,7 @@ fn toggling_hides_and_brings_back_the_mode_it_had() {
         SidebarMode::Icons,
         "back to icons, as it was"
     );
-    let saved = SidebarLayout::parse(&std::fs::read_to_string(&path).unwrap());
+    let saved = PaneLayout::parse(&SIDEBAR, &std::fs::read_to_string(&path).unwrap());
     assert_eq!(saved.mode("toggles"), SidebarMode::Icons);
 }
 

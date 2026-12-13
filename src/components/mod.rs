@@ -1131,6 +1131,7 @@ pub use crate::components::controls::{
 };
 
 pub use crate::components::action_bar::ActionBar;
+pub use crate::components::pane::{Pane, PaneMode};
 pub use crate::components::sidebar::{Sidebar, SidebarMode, SidebarResponse};
 
 pub mod action_bar;
@@ -1146,6 +1147,7 @@ pub mod menu;
 pub mod metric;
 pub mod notification;
 pub mod page;
+pub mod pane;
 pub mod panel;
 pub mod panel_surface;
 pub mod partition;

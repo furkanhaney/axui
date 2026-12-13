@@ -18,6 +18,7 @@ mod icons;
 mod menus;
 mod nav_rows;
 mod page_layout;
+mod pane;
 mod panels;
 mod pills;
 mod select;
@@ -41,6 +42,7 @@ pub(super) static ALL: &[Page] = &[
     helpers::PAGE,
     cards::PAGE,
     panels::PAGE,
+    pane::PAGE,
     headers::PAGE,
     page_layout::PAGE,
     surfaces::PAGE,
