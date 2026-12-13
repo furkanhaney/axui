@@ -451,6 +451,16 @@ impl Explorer {
         if background.clicked() || background.secondary_clicked() {
             background.request_focus();
         }
+        let spoken = match &self.selected {
+            Some(path) => format!(
+                "Explorer: {}, {}",
+                ops::display_name(&self.root),
+                ops::display_name(path)
+            ),
+            None => format!("Explorer: {}", ops::display_name(&self.root)),
+        };
+        background
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, &spoken));
         let focused = background.has_focus();
         if focused {
             ui.memory_mut(|m| {
@@ -579,7 +589,8 @@ impl Explorer {
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_HEIGHT), Sense::hover());
         let row_id = self.id().with(("row", &row.path, row.naming.is_some()));
-        let response = ui.interact(rect, row_id, Sense::click_and_drag());
+        // Clicks and drags, never focus: the tree is one Tab stop, walked with arrows.
+        let response = ui.interact(rect, row_id, Sense::CLICK | Sense::DRAG);
         let label = if row.header {
             format!("Folder {}", row.name)
         } else {
