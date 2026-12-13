@@ -9,7 +9,8 @@ pub(super) const PAGE: Page = Page {
     title: "Sidebar rows",
     group: Group::Navigation,
     icon: Icon::House,
-    summary: "The 38 pt rows that fill a sidebar. Use nav rows for a rail of places, \
+    summary: "The 38 pt rows that fill a sidebar. An app's page rail should use the \
+              Sidebar component, which draws these rows for it. Use nav rows for a rail of places, \
               where each icon tells the rows apart, and list rows for a sequence of \
               like things (documents, search hits), where the icon says what kind of \
               thing a row is.",

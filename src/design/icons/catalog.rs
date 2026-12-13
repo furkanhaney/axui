@@ -114,6 +114,9 @@ pub enum Icon {
     /// meters and per-entity figures (owner 2026-08-06: the second checklist said
     /// nothing about what the button does).
     Stats,
+    /// A sidebar: a window with its left column marked off — the app's own rail
+    /// of places, and the control that shows or hides it.
+    Sidebar,
     // ---- boolean path ops: two source discs, ghosted, with the RESULT contour solid ----
     /// Union: both discs' outer contour.
     Union,
@@ -197,7 +200,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 87] = [
+    pub const ALL: [Self; 88] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -256,6 +259,7 @@ impl Icon {
         Self::Layers,
         Self::Gear,
         Self::Stats,
+        Self::Sidebar,
         Self::Union,
         Self::Difference,
         Self::Intersect,
@@ -349,6 +353,7 @@ impl Icon {
             Self::Layers => "Layers",
             Self::Gear => "Gear",
             Self::Stats => "Stats",
+            Self::Sidebar => "Sidebar",
             Self::Union => "Union",
             Self::Difference => "Difference",
             Self::Intersect => "Intersect",

@@ -22,6 +22,7 @@ mod pills;
 mod select;
 mod settings_controls;
 mod sheet;
+mod sidebar;
 mod sliders;
 mod stats;
 mod surfaces;
@@ -42,6 +43,7 @@ pub(super) static ALL: &[Page] = &[
     headers::PAGE,
     page_layout::PAGE,
     surfaces::PAGE,
+    sidebar::PAGE,
     nav_rows::PAGE,
     tabs::PAGE,
     menus::PAGE,

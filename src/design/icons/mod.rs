@@ -586,6 +586,19 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 );
             }
         }
+        Icon::Sidebar => {
+            // A window, its left third marked off by one rule, and two short
+            // rows in that column so it reads as a list of places, not a split.
+            p.rect_stroke(
+                Rect::from_min_max(pt(3.5, 5.0), pt(20.5, 19.0)),
+                2.0 * scale,
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+            line((9.5, 5.0), (9.5, 19.0));
+            line((5.5, 9.0), (7.5, 9.0));
+            line((5.5, 12.0), (7.5, 12.0));
+        }
         Icon::Gear => {
             // gear: tooth ticks around a ring, hub in the middle
             circle((12.0, 12.0), 6.0);
