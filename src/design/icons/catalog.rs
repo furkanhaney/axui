@@ -151,6 +151,8 @@ pub enum Icon {
     Speaker,
     /// Singing: a microphone on its stand (Melody).
     Microphone,
+    /// Studying: two flash cards, one fanned behind the other (Lerneo).
+    Cards,
     /// Cloud: the classic three-lobe contour on a flat base.
     Cloud,
     /// Developer: a trace pulse — the cadence diagnostics this plugin records, as a waveform.
@@ -204,7 +206,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 90] = [
+    pub const ALL: [Self; 91] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -278,6 +280,7 @@ impl Icon {
         Self::Camera,
         Self::Speaker,
         Self::Microphone,
+        Self::Cards,
         Self::Cloud,
         Self::Pulse,
         Self::Gauge,
@@ -374,6 +377,7 @@ impl Icon {
             Self::Camera => "Camera",
             Self::Speaker => "Speaker",
             Self::Microphone => "Microphone",
+            Self::Cards => "Cards",
             Self::Cloud => "Cloud",
             Self::Pulse => "Pulse",
             Self::Gauge => "Gauge",

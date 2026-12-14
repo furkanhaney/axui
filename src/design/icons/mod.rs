@@ -907,6 +907,13 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line((12.0, 16.0), (12.0, 20.0));
             line((8.5, 20.0), (15.5, 20.0));
         }
+        Icon::Cards => {
+            // The front card, upright, and the corner of the one fanned behind
+            // it showing past its top right; a line of text on the front.
+            poly(&[(4.0, 8.0), (15.0, 8.0), (15.0, 20.0), (4.0, 20.0)], true);
+            poly(&[(8.0, 8.0), (9.5, 4.0), (20.0, 6.5), (17.5, 17.0), (15.0, 16.4)], false);
+            line((7.0, 14.0), (12.0, 14.0));
+        }
         Icon::Cloud => {
             // Three top-half lobes standing ON a flat base, tallest in the middle. Drawn as
             // half-arcs (180°→360° is the upper half, y growing downward) rather than a
