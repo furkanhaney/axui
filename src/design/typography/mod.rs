@@ -250,6 +250,10 @@ const FONT_INSTALL_MARKER: &str = "atlas-studio-fonts-installed";
 /// own; bundling it as a fallback lets every app render Hebrew text.
 const NOTO_HEBREW_DATA: &str = "noto-sans-hebrew";
 const NOTO_HEBREW_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/noto-hebrew"));
+/// The flat, natural and sharp signs (♭ ♮ ♯), which Inter lacks: a 2 KB subset
+/// of DejaVu Sans, last in every family. Melody's key names need them.
+const MUSIC_SYMBOLS_DATA: &str = "music-symbols";
+const MUSIC_SYMBOLS_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/music-symbols"));
 
 pub fn font_definitions() -> FontDefinitions {
     let mut definitions = FontDefinitions::default();
@@ -260,6 +264,7 @@ pub fn font_definitions() -> FontDefinitions {
         (INTER_BOLD_DATA, INTER_BOLD_BYTES),
         (JETBRAINS_MONO_REGULAR_DATA, JETBRAINS_MONO_REGULAR_BYTES),
         (NOTO_HEBREW_DATA, NOTO_HEBREW_BYTES),
+        (MUSIC_SYMBOLS_DATA, MUSIC_SYMBOLS_BYTES),
     ] {
         definitions
             .font_data
@@ -275,6 +280,7 @@ pub fn font_definitions() -> FontDefinitions {
         let mut names: Vec<String> = atlas_faces.iter().map(|name| (*name).to_owned()).collect();
         names.push(NOTO_HEBREW_DATA.to_owned());
         names.extend(emoji_fallbacks.iter().cloned());
+        names.push(MUSIC_SYMBOLS_DATA.to_owned());
         names
     };
 

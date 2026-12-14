@@ -276,13 +276,15 @@ pub const ROSE_LIGHT: Palette = Palette {
 /// `theme::Theme::id`); the rest are room for more. Host palettes take ids above it.
 pub const BUILT_IN_LAST: u8 = 15;
 
-static HOST_PALETTES: OnceLock<Vec<(u8, &'static Palette)>> = OnceLock::new();
+// Every app in the process adds its own: Mosaic hosts Files and Melody side by side.
+static HOST_PALETTES: std::sync::RwLock<Vec<(u8, &'static Palette)>> =
+    std::sync::RwLock::new(Vec::new());
 
 /// Register one application-owned palette under an id outside Studio's built-in range.
 ///
 /// Repeating the exact same registration is harmless, which keeps startup helpers
-/// idempotent. A different second registration is a programming error: this process has
-/// only one host, and a theme id must have one stable meaning for its whole lifetime.
+/// idempotent. Giving an id a different palette is a programming error: a theme id must
+/// have one stable meaning for the whole process.
 pub fn install_host_palette(theme: u8, palette: &'static Palette) {
     install_host_palettes(&[(theme, palette)]);
 }
@@ -290,10 +292,11 @@ pub fn install_host_palette(theme: u8, palette: &'static Palette) {
 /// Register the application-owned palettes, as `(id, palette)` pairs.
 /// The registry owns the list; callers only need to keep the palettes themselves static.
 ///
-/// Every id must sit outside Studio's built-in range and appear once. Repeating the exact
-/// same registration is harmless, which keeps startup helpers idempotent; a different
-/// second registration is a programming error, because this process has only one host and
-/// a theme id must have one stable meaning for its whole lifetime.
+/// Every id must sit outside the built-in range and appear once. Several apps may
+/// register (Mosaic hosts many in one process), each under ids of its own. Repeating
+/// the exact same registration is harmless, which keeps startup helpers idempotent;
+/// giving an id a different palette is a programming error, because a theme id must
+/// have one stable meaning for the whole process.
 pub fn install_host_palettes(palettes: &[(u8, &'static Palette)]) {
     for (index, (theme, _)) in palettes.iter().enumerate() {
         assert!(
@@ -305,15 +308,18 @@ pub fn install_host_palettes(palettes: &[(u8, &'static Palette)]) {
             "host palette id {theme} registered twice"
         );
     }
-    let installed = HOST_PALETTES.get_or_init(|| palettes.to_vec());
-    assert!(
-        installed.len() == palettes.len()
-            && installed
-                .iter()
-                .zip(palettes)
-                .all(|((a, ap), (b, bp))| a == b && std::ptr::eq(*ap, *bp)),
-        "a different host palette set is already installed"
-    );
+    let mut installed = HOST_PALETTES
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for &(theme, palette) in palettes {
+        match installed.iter().find(|(id, _)| *id == theme) {
+            Some((_, existing)) => assert!(
+                std::ptr::eq(*existing, palette),
+                "host palette id {theme} already means another palette"
+            ),
+            None => installed.push((theme, palette)),
+        }
+    }
 }
 
 // ---- over-stage --------------------------------------------------------------------
@@ -498,7 +504,10 @@ pub fn palette(theme: u8) -> &'static Palette {
     if let Some(scene) = scene_palette::selected() {
         return scene;
     }
-    if let Some(hosts) = HOST_PALETTES.get() {
+    if theme > BUILT_IN_LAST {
+        let hosts = HOST_PALETTES
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((_, host_palette)) = hosts.iter().find(|(id, _)| *id == theme) {
             return host_palette;
         }

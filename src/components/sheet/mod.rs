@@ -160,7 +160,9 @@ pub fn show(
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             egui::Frame::NONE.inner_margin(INSET as i8).show(ui, |ui| {
-                                ui.set_width(w - 2.0 - 2.0 * INSET);
+                                // What the scroll bar leaves: a body that scrolls must not
+                                // push the bar past the sheet's edge.
+                                ui.set_width(ui.available_width().min(w - 2.0 - 2.0 * INSET));
                                 body(ui);
                             });
                         });

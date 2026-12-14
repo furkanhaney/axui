@@ -37,6 +37,7 @@ fn main() {
     for (source, name) in FACES.into_iter().chain(INDIC_FACES).chain([
         ("noto-unicode/NotoSansArabic-Regular.ttf", "noto-arabic"),
         ("noto-unicode/NotoSansHebrew-Regular.ttf", "noto-hebrew"),
+        ("music-symbols/MusicSymbols-DejaVu.ttf", "music-symbols"),
     ]) {
         let from = root.join(source);
         println!("cargo:rerun-if-changed={}", from.display());

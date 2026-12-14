@@ -149,6 +149,8 @@ pub enum Icon {
     Camera,
     /// Sounds: a speaker cone with two emitted arcs.
     Speaker,
+    /// Singing: a microphone on its stand (Melody).
+    Microphone,
     /// Cloud: the classic three-lobe contour on a flat base.
     Cloud,
     /// Developer: a trace pulse — the cadence diagnostics this plugin records, as a waveform.
@@ -202,7 +204,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 89] = [
+    pub const ALL: [Self; 90] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -275,6 +277,7 @@ impl Icon {
         Self::Language,
         Self::Camera,
         Self::Speaker,
+        Self::Microphone,
         Self::Cloud,
         Self::Pulse,
         Self::Gauge,
@@ -370,6 +373,7 @@ impl Icon {
             Self::Language => "Language",
             Self::Camera => "Camera",
             Self::Speaker => "Speaker",
+            Self::Microphone => "Microphone",
             Self::Cloud => "Cloud",
             Self::Pulse => "Pulse",
             Self::Gauge => "Gauge",

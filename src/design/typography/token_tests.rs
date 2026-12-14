@@ -339,6 +339,17 @@ mod tests {
         assert!(ctx.fonts_mut(|fonts| fonts.has_glyphs(&egui::FontId::monospace(14.0), "לשון")));
     }
 
+    /// The flat, natural and sharp signs render without an app installing a font.
+    #[test]
+    fn music_signs_are_a_bundled_fallback() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        for token in [Token::Body, Token::Caption] {
+            assert!(ctx.fonts_mut(|fonts| fonts.has_glyphs(&token.font_id(), "♭♮♯")));
+        }
+    }
+
     /// Lay out one probe string through a kit token, returning the width the galley took.
     /// This is the smallest thing that exercises a NAMED family, which is the whole point:
     /// `Token::Body` resolves to `FontFamily::Name("atlas-primary-400")`, and egui binds

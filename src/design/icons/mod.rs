@@ -896,6 +896,17 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             arc((11.5, 12.0), 4.5, -52.0, 52.0, color);
             arc((11.5, 12.0), 7.5, -52.0, 52.0, color);
         }
+        Icon::Microphone => {
+            // A capsule head (two half-circles joined by its sides), the cradle under it,
+            // and the stand on its foot.
+            arc((12.0, 6.5), 3.0, 180.0, 360.0, color);
+            arc((12.0, 10.5), 3.0, 0.0, 180.0, color);
+            line((9.0, 6.5), (9.0, 10.5));
+            line((15.0, 6.5), (15.0, 10.5));
+            arc((12.0, 10.5), 5.5, 10.0, 170.0, color);
+            line((12.0, 16.0), (12.0, 20.0));
+            line((8.5, 20.0), (15.5, 20.0));
+        }
         Icon::Cloud => {
             // Three top-half lobes standing ON a flat base, tallest in the middle. Drawn as
             // half-arcs (180°→360° is the upper half, y growing downward) rather than a

@@ -142,6 +142,24 @@ impl HostedApp {
                     .collect()
             })
             .unwrap_or_default();
+        // What the standalone runner gives an app before `new`, minus the shared fonts
+        // and theme the host already installed: the app's own named faces (a family of
+        // its own, so no other app's text changes) and its palettes (ids of its own).
+        for face in registration.spec.fonts {
+            creation
+                .egui_ctx
+                .add_font(egui::epaint::text::FontInsert::new(
+                    face.name,
+                    egui::FontData::from_static(face.bytes),
+                    vec![egui::epaint::text::InsertFontFamily {
+                        family: egui::FontFamily::Name(face.family.into()),
+                        priority: egui::epaint::text::FontPriority::Highest,
+                    }],
+                ));
+        }
+        if let Some(palettes) = registration.spec.host_palettes {
+            crate::design::palette::install_host_palettes(palettes);
+        }
         let inner = (registration.create)(
             HostContext {
                 creation,

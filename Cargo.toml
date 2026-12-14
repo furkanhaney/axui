@@ -6,7 +6,7 @@ license = "MIT"
 repository = "https://github.com/furkanhaney/axui"
 publish = true
 rust-version = "1.89"
-include = ["src/**", "build.rs", "README.md", "LICENSE", "NOTICE", "TRADEMARK.md", "CONTRIBUTING.md", "external/**", "assets/fonts/inter/**", "assets/fonts/jetbrains-mono/**", "assets/fonts/noto-indic/**", "assets/fonts/noto-unicode/NotoSansArabic-Regular.ttf", "assets/fonts/noto-unicode/NotoSansHebrew-Regular.ttf", "assets/fonts/noto-unicode/*.txt", "assets/fonts/noto-unicode/*.md", "assets/fonts/noto-unicode/OFL*", "assets/fonts/noto-unicode/copyright*"]
+include = ["src/**", "build.rs", "README.md", "LICENSE", "NOTICE", "TRADEMARK.md", "CONTRIBUTING.md", "external/**", "assets/fonts/inter/**", "assets/fonts/jetbrains-mono/**", "assets/fonts/noto-indic/**", "assets/fonts/noto-unicode/NotoSansArabic-Regular.ttf", "assets/fonts/noto-unicode/NotoSansHebrew-Regular.ttf", "assets/fonts/noto-unicode/*.txt", "assets/fonts/noto-unicode/*.md", "assets/fonts/noto-unicode/OFL*", "assets/fonts/noto-unicode/copyright*", "assets/fonts/music-symbols/**"]
 description = "An egui design system with shared controls, typography, Unicode text, and application hosting"
 
 [features]

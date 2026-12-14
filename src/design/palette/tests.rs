@@ -215,16 +215,9 @@ fn wcag_1_4_11_exceptions_are_explicit_and_do_not_hide_bad_essential_evidence() 
     assert!(faults[0].contains("nonempty reason"));
 }
 
-/// Shared across every `install_host_palette`/`install_host_palettes` test in this module:
-/// `HOST_PALETTES` is a single process-global `OnceLock` holding ONE slice for the whole test
-/// binary's lifetime, so it cannot hold two different "happy path" registrations — whichever
-/// call wins the race locks in its exact `(id, pointer)` content, and anything that later
-/// registers a DIFFERENT id set (even a compatible-looking superset) hits the "different host
-/// palette set" branch, because the conflict check compares length before it compares content.
-/// So every test in this file that wants a successful registration has to agree, byte for
-/// byte, on this one canonical batch — including registering BOTH ids at once, since there is
-/// no way to register 0xf0 in one call and 0xf1 in a later one without the second call being
-/// read as a conflicting set.
+/// Shared by the `install_host_palette`/`install_host_palettes` tests in this module:
+/// `HOST_PALETTES` is process-global, so tests that register agree on these ids and
+/// pointers; one id never gets two palettes.
 const SHARED_HOST_ID: u8 = 0xf0;
 const SHARED_HOST_ID_2: u8 = 0xf1;
 static SHARED_HOST: Palette = Palette {
@@ -335,17 +328,25 @@ fn a_host_palette_batch_registers_every_id_independently() {
     assert!(std::ptr::eq(palette(SHARED_HOST_ID_2), &SHARED_HOST_2));
 }
 
-/// A second registration under a DIFFERENT set than whatever this process already installed
-/// is a programming error: a theme id must have one stable meaning for its whole lifetime.
-/// The first call here is the documented idempotent no-op (harmless whether it is this test's
-/// own first registration or another test already did it), and the second — the same
-/// `SHARED_HOST_ID` alone, through the single-pair wrapper — always conflicts, because it is
-/// a different-length set even though its one pair is drawn from the batch.
+/// Several apps in one process (Mosaic hosts many) each add their own ids, and a
+/// registration of part of a set already there is harmless.
 #[test]
-#[should_panic(expected = "a different host palette set is already installed")]
+fn a_second_app_adds_its_own_palettes_beside_the_first() {
+    static OTHER_APP: [(u8, &Palette); 1] = [(0xe0, &SHARED_HOST_2)];
+    install_host_palettes(&SHARED_HOST_SET);
+    install_host_palettes(&OTHER_APP);
+    install_host_palette(SHARED_HOST_ID, &SHARED_HOST);
+    assert!(std::ptr::eq(palette(0xe0), &SHARED_HOST_2));
+    assert!(std::ptr::eq(palette(SHARED_HOST_ID), &SHARED_HOST));
+}
+
+/// Giving an id a second, different palette is a programming error: a theme id must
+/// have one stable meaning for the whole process.
+#[test]
+#[should_panic(expected = "already means another palette")]
 fn a_conflicting_second_host_palette_registration_panics() {
     install_host_palettes(&SHARED_HOST_SET);
-    install_host_palette(SHARED_HOST_ID, &SHARED_HOST);
+    install_host_palette(SHARED_HOST_ID, &SHARED_HOST_2);
 }
 
 /// `install_host_palettes` validates every id in the batch BEFORE it ever touches
