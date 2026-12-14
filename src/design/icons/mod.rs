@@ -911,7 +911,16 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             // The front card, upright, and the corner of the one fanned behind
             // it showing past its top right; a line of text on the front.
             poly(&[(4.0, 8.0), (15.0, 8.0), (15.0, 20.0), (4.0, 20.0)], true);
-            poly(&[(8.0, 8.0), (9.5, 4.0), (20.0, 6.5), (17.5, 17.0), (15.0, 16.4)], false);
+            poly(
+                &[
+                    (8.0, 8.0),
+                    (9.5, 4.0),
+                    (20.0, 6.5),
+                    (17.5, 17.0),
+                    (15.0, 16.4),
+                ],
+                false,
+            );
             line((7.0, 14.0), (12.0, 14.0));
         }
         Icon::Cloud => {

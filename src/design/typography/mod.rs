@@ -768,6 +768,29 @@ impl Token {
         )
     }
 
+    /// [`Self::wrapped_text_run`] at `scale` times the token's size, for text the
+    /// reader has asked to be larger (a study card's question). Tracking and line
+    /// height scale with it.
+    pub fn wrapped_text_run_scaled(
+        self,
+        painter: &egui::Painter,
+        text: impl Into<String>,
+        color: Color32,
+        max_width: f32,
+        max_rows: usize,
+        scale: f32,
+    ) -> crate::text::controls::TextRun {
+        crate::text::controls::text_run(
+            painter,
+            veil(text.into()),
+            self,
+            color,
+            scale.max(0.1),
+            Some(max_width),
+            max_rows,
+        )
+    }
+
     /// Lay out a single painter-backed line with the token's tracking and line
     /// height. `Painter::layout_no_wrap` accepts only a `FontId`, so using it
     /// directly would silently discard two required token properties.
