@@ -896,6 +896,29 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             arc((11.5, 12.0), 4.5, -52.0, 52.0, color);
             arc((11.5, 12.0), 7.5, -52.0, 52.0, color);
         }
+        Icon::Mute => {
+            // The Speaker's cone; a cross stands where its arcs of sound were.
+            poly(
+                &[
+                    (4.0, 9.5),
+                    (7.5, 9.5),
+                    (11.5, 5.5),
+                    (11.5, 18.5),
+                    (7.5, 14.5),
+                    (4.0, 14.5),
+                ],
+                true,
+            );
+            line((15.0, 9.5), (20.0, 14.5));
+            line((20.0, 9.5), (15.0, 14.5));
+        }
+        Icon::Eye => {
+            // Two lids, each an arc of the same circle mirrored, meeting at the corners;
+            // the pupil in the middle.
+            arc((12.0, 21.0), 13.0, -136.2, -43.8, color);
+            arc((12.0, 3.0), 13.0, 43.8, 136.2, color);
+            circle((12.0, 12.0), 2.6);
+        }
         Icon::Microphone => {
             // A capsule head (two half-circles joined by its sides), the cradle under it,
             // and the stand on its foot.

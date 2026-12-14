@@ -149,6 +149,10 @@ pub enum Icon {
     Camera,
     /// Sounds: a speaker cone with two emitted arcs.
     Speaker,
+    /// Muted: the speaker cone with a cross where its sound would be.
+    Mute,
+    /// Seeing, reading: an almond eye with its pupil.
+    Eye,
     /// Singing: a microphone on its stand (Melody).
     Microphone,
     /// Studying: two flash cards, one fanned behind the other (Lerneo).
@@ -206,7 +210,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 91] = [
+    pub const ALL: [Self; 93] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -279,6 +283,8 @@ impl Icon {
         Self::Language,
         Self::Camera,
         Self::Speaker,
+        Self::Mute,
+        Self::Eye,
         Self::Microphone,
         Self::Cards,
         Self::Cloud,
@@ -376,6 +382,8 @@ impl Icon {
             Self::Language => "Language",
             Self::Camera => "Camera",
             Self::Speaker => "Speaker",
+            Self::Mute => "Mute",
+            Self::Eye => "Eye",
             Self::Microphone => "Microphone",
             Self::Cards => "Cards",
             Self::Cloud => "Cloud",
