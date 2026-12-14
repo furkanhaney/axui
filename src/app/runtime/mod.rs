@@ -1030,6 +1030,11 @@ pub trait KitApp: eframe::App {
     /// The host has brought this retained page to the foreground. Restore any
     /// app-owned theme or presentation state here; construction runs only once.
     fn on_activate(&mut self, _ctx: &egui::Context) {}
+    /// The host closed this page's tab. The page stays retained and keeps its
+    /// state, so reopening is instant; an app holding something another
+    /// process may want (a single-writer lock, a device) can save and let go
+    /// of it here, and take it back when it next draws.
+    fn on_close(&mut self, _ctx: &egui::Context) {}
     /// Another app asked the host to show this one with `args` (a path, say):
     /// open it as a command line would. Called on the page that is kept, so an
     /// editor adds a tab rather than starting over.

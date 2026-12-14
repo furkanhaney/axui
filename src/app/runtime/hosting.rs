@@ -261,6 +261,9 @@ impl KitApp for HostedApp {
     fn on_activate(&mut self, ctx: &egui::Context) {
         self.inner.on_activate(ctx);
     }
+    fn on_close(&mut self, ctx: &egui::Context) {
+        self.inner.on_close(ctx);
+    }
     fn background_tick(&mut self, ctx: &egui::Context) {
         self.inner.background_tick(ctx);
     }
@@ -370,6 +373,9 @@ mod tests {
     impl KitApp for Probe {
         fn on_activate(&mut self, _: &egui::Context) {
             self.record("activate");
+        }
+        fn on_close(&mut self, _: &egui::Context) {
+            self.record("close");
         }
         fn background_tick(&mut self, _: &egui::Context) {
             self.record("background");
@@ -553,6 +559,7 @@ mod tests {
         page.update(&ctx, &mut eframe::Frame::_new_kittest());
         page.on_menu("save");
         page.on_titlebar_search("query".into(), true);
+        page.on_close(&ctx);
         page.on_exit(None);
         let events = ctx.data(|d| {
             d.get_temp::<Arc<Mutex<Vec<&'static str>>>>(egui::Id::new("events"))
@@ -567,6 +574,7 @@ mod tests {
                 "update",
                 "menu",
                 "search",
+                "close",
                 "exit"
             ]
         );
