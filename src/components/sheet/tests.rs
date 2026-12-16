@@ -653,3 +653,53 @@ fn outside_dismissal_and_reopening_keep_the_sheet_above_its_backdrop() {
         );
     }
 }
+
+/// Where each piece of text landed, by its text.
+fn text_positions(width: f32, rows: &[(&str, &str)]) -> std::collections::HashMap<String, Pos2> {
+    let ctx = context();
+    let out = ctx.run(input(800.0, 600.0), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.allocate_ui(Vec2::new(width, 600.0), |ui| shortcut_list(ui, rows));
+        });
+    });
+    out.shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.pos)),
+            _ => None,
+        })
+        .collect()
+}
+
+const KEYS: [(&str, &str); 3] = [
+    ("Space", "Pause"),
+    ("Ctrl+Shift+N", "New game"),
+    ("?", "Show these keys"),
+];
+
+#[test]
+fn a_shortcut_list_lines_every_action_up_past_the_widest_keys() {
+    let at = text_positions(500.0, &KEYS);
+    let xs: Vec<f32> = KEYS.iter().map(|(_, action)| at[*action].x).collect();
+    assert!(xs.windows(2).all(|w| (w[0] - w[1]).abs() < 0.5), "{xs:?}");
+    assert!(
+        xs[0] > at["Ctrl+Shift+N"].x + 40.0,
+        "actions sit right of the keys"
+    );
+    assert!(
+        (at["Pause"].y - at["Space"].y).abs() < 4.0,
+        "one line per row"
+    );
+}
+
+#[test]
+fn a_narrow_shortcut_list_stacks_each_action_under_its_keys() {
+    let at = text_positions(150.0, &KEYS);
+    for (keys, action) in KEYS {
+        assert!(
+            at[action].y > at[keys].y + 8.0,
+            "{action} sits under {keys}"
+        );
+        assert!((at[action].x - at[keys].x).abs() < 0.5);
+    }
+}

@@ -16,6 +16,7 @@ pub(super) const PAGE: Page = Page {
     api: &[
         "components::sheet::show",
         "components::sheet::shortcuts",
+        "components::sheet::shortcut_list",
         "components::sheet::SheetResponse",
         "components::tooltip",
     ],
@@ -30,6 +31,12 @@ pub(super) const PAGE: Page = Page {
             title: "Sheet",
             about: "Keep the open flag in your state; the sheet clears it when closed.",
             run: open_sheet,
+        },
+        Example {
+            id: "keys",
+            title: "Shortcut list",
+            about: "The body of a keyboard-help sheet: keys in one column, actions wrapping beside them, stacked when narrow.",
+            run: keys,
         },
         Example {
             id: "hint",
@@ -51,6 +58,20 @@ fn open_sheet(ui: &mut Ui, state: &mut State) {
         ui.label("A sheet holds a short side task.");
         ui.label("Esc, the close button or a tap outside dismisses it.");
     });
+}
+// end
+
+// example: keys
+fn keys(ui: &mut Ui, _state: &mut State) {
+    sheet::shortcut_list(
+        ui,
+        &[
+            ("Arrows", "Steer"),
+            ("Space", "Pause or resume"),
+            ("Ctrl+N", "Start a new game, keeping your best score"),
+            ("?", "Show these keys"),
+        ],
+    );
 }
 // end
 

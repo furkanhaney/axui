@@ -55,6 +55,53 @@ pub fn shortcuts(
     show(ctx, id, "Shortcuts", open, body)
 }
 
+/// The body of a keyboard-help sheet: one row per `(keys, action)` pair, in
+/// the order given. Keys sit in a monospace column as wide as the widest
+/// chord, so every action starts at the same edge, and an action wraps
+/// rather than running off the sheet. Where the sheet is too narrow for two
+/// columns, each action stacks under its keys. The caller owns the words
+/// (translated already) and what the keys do; this lays them out.
+pub fn shortcut_list(ui: &mut egui::Ui, rows: &[(&str, &str)]) {
+    const GAP: f32 = 16.0;
+    /// The narrowest an action column may be before the rows stack.
+    const MIN_ACTION: f32 = 140.0;
+    let pal = crate::design::palette::current();
+    let key_width = rows
+        .iter()
+        .map(|(keys, _)| {
+            Token::Mono
+                .layout_no_wrap(ui.painter(), (*keys).to_owned(), pal.fg)
+                .size()
+                .x
+        })
+        .fold(0.0_f32, f32::max);
+    let stacked = ui.available_width() < key_width + GAP + MIN_ACTION;
+    for (i, (keys, action)) in rows.iter().enumerate() {
+        if i > 0 {
+            ui.add_space(if stacked { 8.0 } else { 4.0 });
+        }
+        let action = egui::Label::new(Token::Body.rich(*action, pal).color(pal.fg_dim)).wrap();
+        if stacked {
+            ui.label(Token::Mono.rich(*keys, pal));
+            ui.add(action);
+        } else {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.allocate_ui_with_layout(
+                    Vec2::new(key_width, 0.0),
+                    egui::Layout::left_to_right(egui::Align::Min),
+                    |ui| {
+                        ui.set_min_width(key_width);
+                        ui.label(Token::Mono.rich(*keys, pal));
+                    },
+                );
+                ui.add_space(GAP);
+                ui.add(action);
+            });
+        }
+    }
+}
+
 /// Show a sheet titled `title` while `open` is true, with `body` inside a
 /// scrolling area. It sits on the page's content, the page's width up to
 /// 560 points, and never taller than the page: a longer body scrolls.
