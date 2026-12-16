@@ -1133,6 +1133,7 @@ pub use crate::components::controls::{
 pub use crate::components::action_bar::ActionBar;
 pub use crate::components::pane::{Pane, PaneMode};
 pub use crate::components::sidebar::{Sidebar, SidebarMode, SidebarResponse};
+pub use crate::components::table::{Column, SortValue, Table, TableResponse};
 
 pub mod action_bar;
 pub mod chart;
@@ -1161,5 +1162,6 @@ pub mod shell;
 pub mod sidebar;
 pub mod splitter;
 pub mod stat;
+pub mod table;
 pub mod tabs;
 pub mod titlebar;

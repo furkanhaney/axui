@@ -31,6 +31,7 @@ mod sliders;
 mod stats;
 mod surfaces;
 mod switches;
+mod table;
 mod tabs;
 mod text_fields;
 mod toolbar;
@@ -67,6 +68,7 @@ pub(super) static ALL: &[Page] = &[
     sheet::PAGE,
     feedback::PAGE,
     stats::PAGE,
+    table::PAGE,
     pills::PAGE,
     charts::PAGE,
     dials::PAGE,
