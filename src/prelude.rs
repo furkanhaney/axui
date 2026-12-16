@@ -82,4 +82,4 @@ pub use crate::components::{
 };
 
 // --- charts ---
-pub use crate::components::chart::{lines, series_color, stacked_area};
+pub use crate::components::chart::{categorical, lines, stacked_area};

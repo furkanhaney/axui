@@ -11,12 +11,16 @@ pub(super) const PAGE: Page = Page {
     group: Group::Data,
     icon: Icon::Pulse,
     summary: "Time-series charts on one shared grid: opaque stacked bands or plain \
-              overlaid lines, with nice axes. Use them for usage over time; the caller \
-              supplies the samples, the x-axis wording and any hover readout.",
+              overlaid lines, with nice axes, a legend from two series up, and a \
+              crosshair and tooltip on hover. Colours come from a fixed, colourblind-checked \
+              palette of eight; the caller supplies the samples and the x-axis wording.",
     api: &[
         "components::chart::lines",
         "components::chart::stacked_area",
-        "components::chart::series_color",
+        "components::chart::categorical",
+        "components::chart::CATEGORICAL_DARK",
+        "components::chart::CATEGORICAL_LIGHT",
+        "components::chart::CATEGORICAL_SLOTS",
         "components::chart::Series",
         "components::chart::ChartSpec",
         "components::chart::ChartResponse",
@@ -25,21 +29,23 @@ pub(super) const PAGE: Page = Page {
     ],
     accessibility: &[
         "The whole chart has one accessible name, taken from `accessible_name`; series are not announced individually.",
-        "The chart draws no hover cursor; `hovered_sample`, `hovered_series` and `hovered_value` let the caller write a readout.",
-        "`series_color` is stable per id, so a series keeps its colour across charts and frames.",
+        "From two series up a legend names every series, so identity never rests on colour alone; the tooltip names them again with their values.",
+        "The palette is validated for colour-vision deficiency: neighbouring slots stay apart under protan, deutan and tritan simulation.",
+        "Series past the eighth are grey, never a generated hue: fold a long tail into one \"Other\" series.",
+        "`hovered_sample`, `hovered_series` and `hovered_value` let the caller write a readout of its own as well.",
     ],
     playground: None,
     examples: &[
         Example {
             id: "lines",
             title: "Lines",
-            about: "One polyline per series, sharing one y scale.",
+            about: "One polyline per series, sharing one y scale. Hover for the crosshair and tooltip.",
             run: lines,
         },
         Example {
             id: "stacked",
             title: "Stacked area",
-            about: "Opaque bands stacked in series order, with a caption.",
+            about: "Opaque bands stacked in series order, with a caption; the legend lists the top band first.",
             run: stacked,
         },
         Example {
@@ -50,8 +56,8 @@ pub(super) const PAGE: Page = Page {
         },
         Example {
             id: "colors",
-            title: "Series colors",
-            about: "`series_color` gives the same hue to the same id, for legends.",
+            title: "Chosen colors",
+            about: "Give a series its own colour, or a fixed palette slot so it keeps its colour when a filter removes its neighbours.",
             run: colors,
         },
     ],
@@ -76,10 +82,12 @@ fn lines(ui: &mut Ui, _state: &mut State) {
             Series {
                 id: "cpu",
                 samples: &cpu,
+                color: None,
             },
             Series {
                 id: "disk",
                 samples: &disk,
+                color: None,
             },
         ],
         x_label: &|x| format!("{x:.0}h"),
@@ -101,14 +109,17 @@ fn stacked(ui: &mut Ui, _state: &mut State) {
             Series {
                 id: "user",
                 samples: &user,
+                color: None,
             },
             Series {
                 id: "system",
                 samples: &system,
+                color: None,
             },
             Series {
                 id: "io",
                 samples: &io,
+                color: None,
             },
         ],
         x_label: &|x| format!("{x:.0}h"),
@@ -129,10 +140,12 @@ fn hover(ui: &mut Ui, _state: &mut State) {
             Series {
                 id: "user",
                 samples: &user,
+                color: None,
             },
             Series {
                 id: "system",
                 samples: &system,
+                color: None,
             },
         ],
         x_label: &|x| format!("{x:.0}h"),
@@ -151,11 +164,27 @@ fn hover(ui: &mut Ui, _state: &mut State) {
 
 // example: colors
 fn colors(ui: &mut Ui, _state: &mut State) {
-    ui.horizontal(|ui| {
-        for id in ["cpu", "disk", "network", "memory"] {
-            ui.label(egui::RichText::new("\u{25A0}").color(kit::chart::series_color(id)));
-            ui.label(id);
-        }
-    });
+    let gold = wave(0.0, 8.0);
+    let silver = wave(1.5, 12.0);
+    let spec = ChartSpec {
+        series: &[
+            Series {
+                id: "silver",
+                samples: &silver,
+                color: Some(egui::Color32::from_rgb(0x9a, 0xa4, 0xb0)),
+            },
+            Series {
+                id: "gold",
+                samples: &gold,
+                // A palette slot of its own: slot 3 whatever else is shown.
+                color: Some(kit::chart::categorical(3)),
+            },
+        ],
+        x_label: &|x| format!("day {x:.0}"),
+        caption: None,
+        accessible_name: "Words learned by day",
+        compact: false,
+    };
+    kit::chart::stacked_area(ui, 160.0, &spec);
 }
 // end

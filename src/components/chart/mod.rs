@@ -9,8 +9,15 @@
 //! colour underneath at every seam ("the overlaps") — each band as ONE `egui::Mesh`
 //! triangle-strip rather than one shape per sample pair (egui feathers every shape's own
 //! edges for antialiasing, so hundreds of quads drew a fine vertical hatch where they met),
-//! and no vertical mark anywhere on the plot, not a quad seam, not a hover cursor, not a
-//! gridline ("Way too many vertical black lines... remove all").
+//! and no vertical mark anywhere on the plot, not a quad seam, not a gridline ("Way too
+//! many vertical black lines... remove all"). The one exception came later (owner,
+//! 2026-12-15): while the pointer is over the plot, a single hairline crosshair at the
+//! hovered sample, with a ringed dot on each series and a tooltip naming every value.
+//!
+//! Colour is a fixed categorical palette of eight ([`categorical`]), validated for
+//! colour-vision deficiency on both themes' chart wells, and from two series up the chart
+//! draws its own legend. It replaced a hue hashed from each series' name, which let
+//! neighbours collide ("code" and "tests" came out the same pink).
 //!
 //! What moved into the kit is exactly the geometry and the painting: resampling every
 //! series onto one shared grid (step/hold — a value holds between real samples, is zero
@@ -30,15 +37,18 @@ use crate::design::geometry::Radius;
 use crate::design::typography::Token;
 use crate::{design::palette, text::numerals};
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use std::hash::{Hash, Hasher};
 
-/// One series in DATA space: an id (used both as the accessible/legend key and as the
-/// [`series_color`] hash key, so the same id always paints the same colour) and its
+/// One series in DATA space: an id (its name in the legend and the tooltip), its
 /// samples, `(x, y)`, sorted ascending by `x`. An empty slice is legal — a series with no
 /// samples yet reads as zero everywhere on the shared grid.
 pub struct Series<'a> {
     pub id: &'a str,
     pub samples: &'a [(f64, f64)],
+    /// The series' colour. `None` takes [`categorical`] slot `k` for the `k`th series —
+    /// right for a fixed set (code and tests, gold and silver). A caller whose series come
+    /// and go with a filter passes each entity's own slot here, so a survivor keeps its
+    /// colour when its neighbours disappear: colour follows the entity, never its rank.
+    pub color: Option<Color32>,
 }
 
 /// How the series are painted.
@@ -68,8 +78,8 @@ pub struct ChartSpec<'a> {
 
 /// What painting a chart hands back: the allocated [`egui::Response`] plus, when the
 /// pointer is over it, the index into each series' resampled grid nearest the pointer — a
-/// caller builds its own hover readout from this; the chart itself draws no cursor (see the
-/// module doc: no vertical mark of any kind).
+/// caller can build a readout of its own from this, beside the chart's own crosshair and
+/// tooltip.
 pub struct ChartResponse {
     pub response: egui::Response,
     pub hovered_sample: Option<usize>,
@@ -98,7 +108,7 @@ pub const SAMPLES: usize = 600;
 /// (the first cut here, 0.6 toward `pal.well`) collapsed a nine-band stack into "one hovered
 /// band plus mud" — every non-hovered band converged on nearly the same murky tone, which
 /// reads as LESS information than no highlight at all (owner, `desk-hover.png`,
-/// 2026-09-22). Desaturating in place keeps each band's hue — [`series_color`]'s whole
+/// 2026-09-22). Desaturating in place keeps each band's hue — the series' whole
 /// identity signal — as the thing a reader still tells bands apart by.
 const MUTE_SATURATION: f32 = 0.4;
 
@@ -159,13 +169,33 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
     let margin_bottom = if spec.compact { 14.0 } else { 18.0 };
     // Extra headroom beyond the bottom margin: the corner caption lives here, clear of the
     // topmost y tick rather than printed over it.
-    let margin_top = margin_bottom + 16.0;
+    let mut margin_top = margin_bottom + 16.0;
+    // The legend: from two series up, so identity never rests on colour alone. It shares
+    // the caption's line when both fit, and takes a line of its own when they don't.
+    let legend = legend_entries(spec, mode);
+    let legend_width = legend_width(painter, &legend);
+    let caption_width = spec.caption.map_or(0.0, |c| {
+        Token::Caption.text_run(painter, c, pal.fg).size().x
+    });
+    let legend_own_line =
+        !legend.is_empty() && caption_width + LEGEND_GAP + legend_width > rect.width() - 16.0;
+    if legend_own_line {
+        margin_top += LEGEND_LINE;
+    }
     let plot = Rect::from_min_max(
         Pos2::new(rect.left() + margin_x, rect.top() + margin_top),
         Pos2::new(rect.right() - margin_x, rect.bottom() - margin_bottom),
     );
     let x0 = xs[0];
     let x1 = *xs.last().unwrap_or(&x0);
+    // Every sample at one x: `resample` widened the grid to draw it, but the axis and the
+    // tooltip name only that one real x.
+    let single_x = spec
+        .series
+        .iter()
+        .flat_map(|s| s.samples.iter())
+        .all(|&(x, _)| x == x0);
+    let shown_x = |x: f64| if single_x { x0 } else { x };
     let cum = cumulative(&values);
     let mut y_max = match mode {
         Mode::Stacked => cum
@@ -261,7 +291,7 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
                 // The hovered band keeps its full colour; every other band desaturates in
                 // place (hue unchanged — see `muted`'s own doc for why a blend toward one
                 // shared ground colour was wrong).
-                let full = series_color(s.id);
+                let full = color_of(s, k);
                 let color = if hovered_series.is_some_and(|h| h == k) {
                     full
                 } else {
@@ -296,8 +326,8 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
             }
         }
         Mode::Lines => {
-            for (s, v) in spec.series.iter().zip(values.iter()) {
-                let color = series_color(s.id);
+            for (k, (s, v)) in spec.series.iter().zip(values.iter()).enumerate() {
+                let color = color_of(s, k);
                 let pts: Vec<Pos2> = xs
                     .iter()
                     .zip(v.iter())
@@ -305,6 +335,35 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
                     .collect();
                 painter.add(egui::Shape::line(pts, Stroke::new(1.5, color)));
             }
+        }
+    }
+
+    // The hover layer: a crosshair at the hovered sample, a ringed dot where it meets each
+    // series, and a tooltip reading every series there. It is the one vertical mark the
+    // chart draws, and only while the pointer is over the plot.
+    if let (Some(sample), Some(pos)) = (hovered_sample, pointer) {
+        if plot.expand(4.0).contains(pos) {
+            let x = x_at(xs[sample]);
+            painter.line_segment(
+                [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
+                Stroke::new(1.0, pal.fg_faint),
+            );
+            for (k, s) in spec.series.iter().enumerate() {
+                let own = values[k][sample];
+                if own <= 0.0 && mode == Mode::Stacked {
+                    continue;
+                }
+                let y = match mode {
+                    Mode::Stacked => cum[k][sample],
+                    Mode::Lines => own,
+                };
+                let at = Pos2::new(x, y_at(y));
+                painter.circle_filled(at, 5.0, pal.well);
+                painter.circle_filled(at, 3.5, color_of(s, k));
+            }
+            let rows = tooltip_rows(spec, mode, &values, sample);
+            let title = (spec.x_label)(shown_x(xs[sample]));
+            paint_tooltip(painter, rect, plot, pos, &title, &rows, hovered_series);
         }
     }
 
@@ -319,9 +378,26 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
         );
     }
 
+    if !legend.is_empty() {
+        let (y, right) = if legend_own_line {
+            (
+                rect.top() + 4.0 + LEGEND_LINE,
+                rect.left() + 8.0 + legend_width,
+            )
+        } else {
+            (rect.top() + 4.0, rect.right() - 8.0)
+        };
+        paint_legend(painter, &legend, Pos2::new(right - legend_width, y));
+    }
+
     // X ticks: evenly spaced label positions, no tick mark, formatted by the caller.
     let x_tick_count = if spec.compact { 4 } else { 7 };
-    for x in linspace_ticks(x0, x1, x_tick_count) {
+    let ticks = if single_x {
+        vec![x0]
+    } else {
+        linspace_ticks(x0, x1, x_tick_count)
+    };
+    for x in ticks {
         let label = (spec.x_label)(x);
         let g = Token::Caption.text_run(painter, &label, pal.fg_faint);
         let px = x_at(x).clamp(rect.left(), rect.right() - g.size().x);
@@ -340,24 +416,246 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
     }
 }
 
-/// A colour for `id` that is the same every time this id is drawn — stable across frames,
-/// across which dimension is being stacked, and across charts, so "kit" is always the same
-/// swatch whether it labels a stacked-area band or an unstacked line. HSV off a hash of the
-/// id rather than a fixed palette table: the id set is open (a repo name, a metric key,
-/// whatever the caller's domain is) and a fixed table would run out.
-#[must_use]
-pub fn series_color(id: &str) -> Color32 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    id.hash(&mut hasher);
-    let bits = hasher.finish();
-    let hue = (bits % 360) as f32 / 360.0;
+/// Space between the caption and a legend sharing its line.
+const LEGEND_GAP: f32 = 24.0;
+/// A legend line's height, when it needs one of its own.
+const LEGEND_LINE: f32 = 18.0;
+/// The swatch beside each legend and tooltip name.
+const SWATCH: f32 = 9.0;
+/// The most series a tooltip lists by name; the rest are summed into one "+N more" row.
+const TOOLTIP_ROWS: usize = 10;
+
+/// The legend's names and colours, in the order a reader meets the series: top band first
+/// for a stack, given order for lines. Empty below two series — one needs no key.
+fn legend_entries<'s>(spec: &'s ChartSpec<'_>, mode: Mode) -> Vec<(&'s str, Color32)> {
+    if spec.series.len() < 2 {
+        return Vec::new();
+    }
+    let mut entries: Vec<(&str, Color32)> = spec
+        .series
+        .iter()
+        .enumerate()
+        .map(|(k, s)| (s.id, color_of(s, k)))
+        .collect();
+    if mode == Mode::Stacked {
+        entries.reverse();
+    }
+    entries
+}
+
+fn legend_item_width(painter: &egui::Painter, name: &str) -> f32 {
+    SWATCH
+        + 6.0
+        + Token::Caption
+            .text_run(painter, name, Color32::WHITE)
+            .size()
+            .x
+}
+
+fn legend_width(painter: &egui::Painter, entries: &[(&str, Color32)]) -> f32 {
+    let items: f32 = entries
+        .iter()
+        .map(|(name, _)| legend_item_width(painter, name))
+        .sum();
+    items + 14.0 * entries.len().saturating_sub(1) as f32
+}
+
+fn paint_legend(painter: &egui::Painter, entries: &[(&str, Color32)], at: Pos2) {
     let pal = palette::current();
-    let (s, v) = if pal.is_light {
-        (0.62, 0.62)
+    let mut x = at.x;
+    for (name, color) in entries {
+        let g = Token::Caption.text_run(painter, *name, pal.fg_dim);
+        let mid = at.y + g.size().y / 2.0;
+        painter.rect_filled(
+            Rect::from_center_size(Pos2::new(x + SWATCH / 2.0, mid), Vec2::splat(SWATCH)),
+            2.0,
+            *color,
+        );
+        let width = g.size().x;
+        g.paint(painter, Pos2::new(x + SWATCH + 6.0, at.y), pal.fg_dim);
+        x += SWATCH + 6.0 + width + 14.0;
+    }
+}
+
+/// One tooltip row: the series' index (`None` for a summary row), its name and its value.
+struct TooltipRow {
+    series: Option<usize>,
+    /// The swatch; `None` for a summary row.
+    color: Option<Color32>,
+    name: String,
+    value: f64,
+}
+
+/// The tooltip's rows at `sample`, in legend order: every series with a value there (a
+/// stack skips the empty ones), the tail past [`TOOLTIP_ROWS`] summed, and a stack's total.
+fn tooltip_rows(
+    spec: &ChartSpec<'_>,
+    mode: Mode,
+    values: &[Vec<f64>],
+    sample: usize,
+) -> Vec<TooltipRow> {
+    let mut order: Vec<usize> = (0..spec.series.len()).collect();
+    if mode == Mode::Stacked {
+        order.reverse();
+    }
+    let present: Vec<usize> = order
+        .into_iter()
+        .filter(|&k| mode == Mode::Lines || values[k][sample] > 0.0)
+        .collect();
+    let mut rows: Vec<TooltipRow> = present
+        .iter()
+        .take(TOOLTIP_ROWS)
+        .map(|&k| TooltipRow {
+            series: Some(k),
+            color: Some(color_of(&spec.series[k], k)),
+            name: spec.series[k].id.to_owned(),
+            value: values[k][sample],
+        })
+        .collect();
+    if present.len() > TOOLTIP_ROWS {
+        let rest = &present[TOOLTIP_ROWS..];
+        rows.push(TooltipRow {
+            series: None,
+            color: None,
+            name: format!("+{} more", rest.len()),
+            value: rest.iter().map(|&k| values[k][sample]).sum(),
+        });
+    }
+    if mode == Mode::Stacked && present.len() >= 2 {
+        rows.push(TooltipRow {
+            series: None,
+            color: None,
+            name: "Total".to_owned(),
+            value: present.iter().map(|&k| values[k][sample]).sum(),
+        });
+    }
+    rows
+}
+
+/// The tooltip: the hovered x as its title, then one row per series — swatch, name, value
+/// in text inks (the swatch carries identity, never the text). Beside the crosshair, on
+/// whichever side has room, kept inside the chart.
+fn paint_tooltip(
+    painter: &egui::Painter,
+    rect: Rect,
+    plot: Rect,
+    pointer: Pos2,
+    title: &str,
+    rows: &[TooltipRow],
+    hovered: Option<usize>,
+) {
+    let pal = palette::current();
+    let pad = Vec2::new(10.0, 8.0);
+    let line = Token::Caption.spec().line_height + 3.0;
+    let title_run = Token::Caption.text_run(painter, title, pal.fg);
+    let names: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            let ink = if r.series.is_some() && r.series == hovered {
+                pal.fg
+            } else {
+                pal.fg_dim
+            };
+            Token::Caption.text_run(painter, &r.name, ink)
+        })
+        .collect();
+    let numbers: Vec<_> = rows
+        .iter()
+        .map(|r| Token::Caption.text_run(painter, numerals::short_count(r.value), pal.fg))
+        .collect();
+    let name_w = names.iter().map(|g| g.size().x).fold(0.0, f32::max);
+    let number_w = numbers.iter().map(|g| g.size().x).fold(0.0, f32::max);
+    let body_w = SWATCH + 6.0 + name_w + 16.0 + number_w;
+    let size = Vec2::new(
+        body_w.max(title_run.size().x) + 2.0 * pad.x,
+        line * (rows.len() + 1) as f32 + 2.0 * pad.y,
+    );
+    let right_side = pointer.x + 14.0 + size.x <= rect.right() - 4.0;
+    let left = if right_side {
+        pointer.x + 14.0
     } else {
-        (0.60, 0.88)
+        (pointer.x - 14.0 - size.x).max(rect.left() + 4.0)
     };
-    egui::ecolor::Hsva::new(hue, s, v, 1.0).into()
+    let top =
+        (pointer.y - size.y / 2.0).clamp(plot.top(), (rect.bottom() - size.y).max(plot.top()));
+    let tip = Rect::from_min_size(Pos2::new(left, top), size);
+    painter.rect_filled(tip, Radius::Surface.pt(), pal.bg);
+    painter.rect_stroke(
+        tip,
+        Radius::Surface.pt(),
+        Stroke::new(1.0, pal.edge),
+        egui::StrokeKind::Inside,
+    );
+    let mut y = tip.top() + pad.y;
+    title_run.paint(painter, Pos2::new(tip.left() + pad.x, y), pal.fg);
+    y += line;
+    for ((row, name), number) in rows.iter().zip(names).zip(numbers) {
+        let x = tip.left() + pad.x;
+        if let Some(color) = row.color {
+            let mid = y + name.size().y / 2.0;
+            painter.rect_filled(
+                Rect::from_center_size(Pos2::new(x + SWATCH / 2.0, mid), Vec2::splat(SWATCH)),
+                2.0,
+                color,
+            );
+        }
+        let number_x = tip.right() - pad.x - number.size().x;
+        name.paint(painter, Pos2::new(x + SWATCH + 6.0, y), pal.fg_dim);
+        number.paint(painter, Pos2::new(number_x, y), pal.fg);
+        y += line;
+    }
+}
+
+/// The categorical palette, dark surfaces: eight hues in a fixed order, validated with the
+/// dataviz six-checks validator against the dark chart well (`#101010`): every adjacent
+/// pair at least ΔE 10.1 under colour-vision deficiency and 21.1 under normal vision, every
+/// hue at least 3:1 against the well.
+pub const CATEGORICAL_DARK: [Color32; 8] = [
+    Color32::from_rgb(0x33, 0x8c, 0xed), // blue
+    Color32::from_rgb(0xe7, 0x66, 0x24), // orange
+    Color32::from_rgb(0x00, 0xa8, 0x88), // aqua
+    Color32::from_rgb(0xd2, 0x8e, 0x05), // yellow
+    Color32::from_rgb(0xe2, 0x4d, 0x8b), // magenta
+    Color32::from_rgb(0x0a, 0xac, 0x23), // green
+    Color32::from_rgb(0x98, 0x87, 0xef), // violet
+    Color32::from_rgb(0xeb, 0x62, 0x63), // red
+];
+
+/// The same eight hues stepped for light surfaces. Against the light well (`#dcdcdc`)
+/// every adjacent pair clears ΔE 11.8 under colour-vision deficiency and 20.5 under normal
+/// vision, but five hues sit under 3:1 contrast with the well: the chart never lets colour
+/// carry identity alone there, which is what its legend and tooltip are for.
+pub const CATEGORICAL_LIGHT: [Color32; 8] = [
+    Color32::from_rgb(0x25, 0x7d, 0xe0),
+    Color32::from_rgb(0xf4, 0x72, 0x30),
+    Color32::from_rgb(0x00, 0xb8, 0x94),
+    Color32::from_rgb(0xf2, 0xa6, 0x00),
+    Color32::from_rgb(0xee, 0x7f, 0xac),
+    Color32::from_rgb(0x00, 0x8a, 0x17),
+    Color32::from_rgb(0x6a, 0x4c, 0xe2),
+    Color32::from_rgb(0xec, 0x46, 0x47),
+];
+
+/// How many distinct series colours there are. A chart with more series than this should
+/// fold its tail into one "Other" series; every slot past the last is that neutral grey.
+pub const CATEGORICAL_SLOTS: usize = 8;
+
+/// Categorical slot `slot` for the current theme, in the palette's fixed order. Slots past
+/// [`CATEGORICAL_SLOTS`] are never a generated hue: they are the neutral "Other" grey.
+#[must_use]
+pub fn categorical(slot: usize) -> Color32 {
+    let pal = palette::current();
+    let table = if pal.is_light {
+        &CATEGORICAL_LIGHT
+    } else {
+        &CATEGORICAL_DARK
+    };
+    table.get(slot).copied().unwrap_or(pal.fg_faint)
+}
+
+/// Series `k`'s colour: its own, or slot `k`.
+fn color_of(series: &Series<'_>, k: usize) -> Color32 {
+    series.color.unwrap_or_else(|| categorical(k))
 }
 
 /// The colour-space half of [`muted`]. Keeping it separate makes the exact invariant
@@ -422,6 +720,11 @@ fn resample(series: &[Series<'_>], n: usize) -> (Vec<f64>, Vec<Vec<f64>>) {
     }
     if !lo.is_finite() {
         return (Vec::new(), series.iter().map(|_| Vec::new()).collect());
+    }
+    // One x value (a first day's history) still spans the plot: a unit-wide grid on
+    // which every sample holds, rather than a zero-width range that draws nothing.
+    if hi <= lo {
+        hi = lo + 1.0;
     }
     let grid: Vec<f64> = (0..n)
         .map(|i| {

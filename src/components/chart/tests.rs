@@ -24,6 +24,7 @@ fn resample_of_an_empty_series_is_empty() {
     let series = [Series {
         id: "a",
         samples: &[],
+        color: None,
     }];
     let (xs, values) = resample(&series, SAMPLES);
     assert!(xs.is_empty(), "no series carries any sample at all");
@@ -36,10 +37,18 @@ fn resample_of_one_sample_holds_it_across_the_whole_grid() {
     let series = [Series {
         id: "a",
         samples: &[(5.0, 42.0)],
+        color: None,
     }];
     let (xs, values) = resample(&series, SAMPLES);
     assert_eq!(xs.len(), SAMPLES);
-    assert!(xs.iter().all(|&x| (x - 5.0).abs() < 1e-9));
+    assert!(
+        (xs[0] - 5.0).abs() < 1e-9,
+        "the grid starts at the one real x"
+    );
+    assert!(
+        xs[SAMPLES - 1] > xs[0],
+        "and has width, so the sample is drawn"
+    );
     assert!(values[0].iter().all(|&v| (v - 42.0).abs() < 1e-9));
 }
 
@@ -48,10 +57,12 @@ fn resample_reads_zero_before_a_series_first_sample_and_holds_after_its_last() {
     let long = Series {
         id: "long",
         samples: &[(0.0, 1.0), (100.0, 1.0)],
+        color: None,
     };
     let short = Series {
         id: "short",
         samples: &[(40.0, 10.0), (60.0, 20.0)],
+        color: None,
     };
     let (xs, values) = resample(&[long, short], 5);
     // Grid: 0, 25, 50, 75, 100.
@@ -74,14 +85,17 @@ fn stacked_bands_share_exact_boundaries_with_no_gap_or_overlap() {
     let a = Series {
         id: "a",
         samples: &[(0.0, 3.0), (10.0, 5.0)],
+        color: None,
     };
     let b = Series {
         id: "b",
         samples: &[(0.0, 2.0), (10.0, 1.0)],
+        color: None,
     };
     let c = Series {
         id: "c",
         samples: &[(0.0, 4.0), (10.0, 4.0)],
+        color: None,
     };
     let (xs, values) = resample(&[a, b, c], 11);
     assert_eq!(xs.len(), 11);
@@ -169,19 +183,110 @@ fn nearest_index_finds_the_closest_grid_point() {
     assert_eq!(nearest_index(&xs, 100.0), 3);
 }
 
-// --- series_color: stable, and distinct across a small fixed label set -----
+// --- the categorical palette ------------------------------------------------
 
 #[test]
-fn series_color_is_stable_across_calls() {
-    assert_eq!(series_color("kit"), series_color("kit"));
+fn the_palette_has_eight_distinct_slots_and_grey_past_them() {
+    for table in [CATEGORICAL_DARK, CATEGORICAL_LIGHT] {
+        for (i, a) in table.iter().enumerate() {
+            for b in &table[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+    }
+    assert_eq!(CATEGORICAL_SLOTS, CATEGORICAL_DARK.len());
+    let grey = palette::current().fg_faint;
+    assert_eq!(
+        categorical(CATEGORICAL_SLOTS),
+        grey,
+        "no generated ninth hue"
+    );
+    assert_ne!(categorical(0), grey);
 }
 
 #[test]
-fn series_color_differs_for_different_ids_almost_always() {
-    // Not a mathematical guarantee (hash collisions exist), but true for this small, fixed
-    // id set and worth catching a regression to a constant colour.
-    assert_ne!(series_color("kit"), series_color("lines"));
-    assert_ne!(series_color("kit"), series_color("system-monitor"));
+fn a_series_colour_overrides_its_slot() {
+    let s = Series {
+        id: "gold",
+        samples: &[],
+        color: Some(Color32::from_rgb(1, 2, 3)),
+    };
+    assert_eq!(color_of(&s, 0), Color32::from_rgb(1, 2, 3));
+    let plain = Series {
+        id: "silver",
+        samples: &[],
+        color: None,
+    };
+    assert_eq!(color_of(&plain, 2), categorical(2));
+}
+
+fn spec_of<'a>(series: &'a [Series<'a>]) -> ChartSpec<'a> {
+    ChartSpec {
+        series,
+        x_label: &|x| format!("{x}"),
+        caption: None,
+        accessible_name: "chart",
+        compact: false,
+    }
+}
+
+#[test]
+fn the_legend_needs_two_series_and_lists_a_stack_top_first() {
+    let one = [Series {
+        id: "a",
+        samples: &[],
+        color: None,
+    }];
+    assert!(legend_entries(&spec_of(&one), Mode::Stacked).is_empty());
+    let two = [
+        Series {
+            id: "code",
+            samples: &[],
+            color: None,
+        },
+        Series {
+            id: "tests",
+            samples: &[],
+            color: None,
+        },
+    ];
+    let spec = spec_of(&two);
+    let names = |mode| -> Vec<&str> {
+        legend_entries(&spec, mode)
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect()
+    };
+    assert_eq!(names(Mode::Stacked), vec!["tests", "code"]);
+    assert_eq!(names(Mode::Lines), vec!["code", "tests"]);
+}
+
+#[test]
+fn tooltip_rows_skip_empty_bands_fold_the_tail_and_total_a_stack() {
+    let ids = [
+        "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11",
+    ];
+    let series: Vec<Series<'_>> = ids
+        .iter()
+        .map(|id| Series {
+            id,
+            samples: &[],
+            color: None,
+        })
+        .collect();
+    // s0 is empty at the sample; the other eleven hold 1 each.
+    let values: Vec<Vec<f64>> = (0..ids.len())
+        .map(|k| vec![if k == 0 { 0.0 } else { 1.0 }])
+        .collect();
+    let rows = tooltip_rows(&spec_of(&series), Mode::Stacked, &values, 0);
+    let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names[0], "s11", "top band first");
+    assert!(!names.contains(&"s0"), "an empty band is not listed");
+    assert_eq!(names[TOOLTIP_ROWS], "+1 more");
+    assert_eq!(*names.last().unwrap(), "Total");
+    assert!((rows.last().unwrap().value - 11.0).abs() < 1e-9);
+    let lines = tooltip_rows(&spec_of(&series[..2]), Mode::Lines, &values, 0);
+    assert_eq!(lines.len(), 2, "lines list every series and have no total");
 }
 
 /// The concern the coordinator's correction named directly: muting several DIFFERENT
@@ -190,9 +295,9 @@ fn series_color_differs_for_different_ids_almost_always() {
 #[test]
 fn muted_colours_for_different_ids_stay_distinct_from_each_other() {
     let ground = palette::current().well;
-    let a = muted(series_color("kit"), ground);
-    let b = muted(series_color("lines"), ground);
-    let c = muted(series_color("system-monitor"), ground);
+    let a = muted(categorical(0), ground);
+    let b = muted(categorical(1), ground);
+    let c = muted(categorical(2), ground);
     assert_ne!(a, b, "{a:?} vs {b:?}");
     assert_ne!(b, c, "{b:?} vs {c:?}");
     assert_ne!(a, c, "{a:?} vs {c:?}");
@@ -204,12 +309,12 @@ fn muted_colours_for_different_ids_stay_distinct_from_each_other() {
 #[test]
 fn muting_preserves_hue() {
     let ground = palette::current().well;
-    for id in ["kit", "lines", "system-monitor"] {
-        let full = egui::ecolor::Hsva::from(series_color(id));
-        let dim = muted_hsva(series_color(id), ground);
+    for slot in 0..3 {
+        let full = egui::ecolor::Hsva::from(categorical(slot));
+        let dim = muted_hsva(categorical(slot), ground);
         assert!(
             full.h == dim.h,
-            "{id}: hue moved from {} to {}",
+            "slot {slot}: hue moved from {} to {}",
             full.h,
             dim.h
         );
@@ -260,10 +365,12 @@ fn a_populated_stacked_chart_paints_without_panicking() {
             Series {
                 id: "a",
                 samples: &[(0.0, 3.0), (10.0, 5.0)],
+                color: None,
             },
             Series {
                 id: "b",
                 samples: &[(0.0, 1.0), (10.0, 2.0)],
+                color: None,
             },
         ];
         let response = stacked_area(ui, 200.0, &spec(&series, Some("8 visible")));
@@ -279,6 +386,7 @@ fn a_populated_line_chart_paints_without_panicking() {
         let series = [Series {
             id: "a",
             samples: &[(0.0, 3.0), (10.0, 5.0)],
+            color: None,
         }];
         let response = lines(ui, 200.0, &spec(&series, None));
         assert!(response.hovered_sample.is_none());
@@ -301,10 +409,12 @@ fn y_gridlines_paint_before_any_band_mesh() {
         Series {
             id: "a",
             samples: &[(0.0, 3.0), (10.0, 5.0)],
+            color: None,
         },
         Series {
             id: "b",
             samples: &[(0.0, 1.0), (10.0, 2.0)],
+            color: None,
         },
     ];
     let s = spec(&series, Some("8 visible"));
@@ -388,10 +498,12 @@ fn hover_series() -> [Series<'static>; 2] {
         Series {
             id: "a",
             samples: &[(0.0, 10.0), (10.0, 10.0)],
+            color: None,
         },
         Series {
             id: "b",
             samples: &[(0.0, 10.0), (10.0, 10.0)],
+            color: None,
         },
     ]
 }
@@ -506,7 +618,7 @@ fn hovering_outside_the_plot_finds_no_band() {
 }
 
 /// The muting itself: with the pointer inside band "a", every `Shape::Mesh` vertex must
-/// carry either `series_color("a")` (full colour, the hovered band) or the SAME desaturated
+/// carry either `categorical(0)` (full colour, the hovered band) or the SAME desaturated
 /// colour `muted` produces for "b" — never anything in between, and never "a"'s colour on
 /// "b"'s mesh or vice versa. Exactly one of the two meshes keeps full colour.
 #[test]
@@ -519,8 +631,8 @@ fn muting_lands_on_exactly_the_non_hovered_band() {
         let inside_a = egui::Pos2::new(plot.center().x, plot.bottom() - 0.25 * plot.height());
         let run = run_hovering(Some(inside_a));
         let pal = palette::current();
-        let full_a = series_color("a");
-        let muted_b = muted(series_color("b"), pal.well);
+        let full_a = categorical(0);
+        let muted_b = muted(categorical(1), pal.well);
 
         let mesh_colors: Vec<Color32> = run
             .shapes
@@ -561,6 +673,7 @@ fn the_chart_declares_an_accessible_name() {
     let series = [Series {
         id: "a",
         samples: &[(0.0, 3.0), (10.0, 5.0)],
+        color: None,
     }];
     let tree = crate::testing::accessibility::tree_of(|ui| {
         stacked_area(ui, 200.0, &spec(&series, None));
@@ -585,6 +698,7 @@ fn chart_labels_use_the_platform_engine_without_egui_fonts() {
     let series = [Series {
         id: "sample",
         samples: &[(0.0, 1.0), (1.0, 2.0)],
+        color: None,
     }];
     let output = ctx.run(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
