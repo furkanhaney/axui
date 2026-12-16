@@ -4,6 +4,8 @@ pub mod catalogue;
 pub mod close_guard;
 #[cfg(feature = "app")]
 pub mod dome;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod enabled;
 pub mod host;
 pub mod identity;
 pub mod oracle;

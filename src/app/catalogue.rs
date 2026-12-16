@@ -28,8 +28,25 @@ pub fn install(apps: Vec<Application>) {
     });
 }
 
+/// The applications on offer: installed and not switched off
+/// ([`enabled`](super::enabled)).
 pub fn applications() -> Vec<Application> {
-    CATALOGUE.with(|c| c.borrow().apps.clone())
+    CATALOGUE
+        .with(|c| c.borrow().apps.clone())
+        .into_iter()
+        .filter(|a| offered(&a.id))
+        .collect()
+}
+
+/// Whether app `id` is switched on. Off the desktop there is no shared list.
+fn offered(id: &str) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    return super::enabled::is_enabled(id);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = id;
+        true
+    }
 }
 
 pub fn open(id: &str) -> bool {
@@ -42,7 +59,7 @@ pub fn open(id: &str) -> bool {
 pub fn open_with(id: &str, args: Vec<std::ffi::OsString>) -> bool {
     CATALOGUE.with(|c| {
         let mut c = c.borrow_mut();
-        if c.apps.iter().any(|a| a.id == id) {
+        if c.apps.iter().any(|a| a.id == id) && offered(id) {
             c.request = Some(id.to_owned());
             c.args = args;
             true
@@ -52,9 +69,9 @@ pub fn open_with(id: &str, args: Vec<std::ffi::OsString>) -> bool {
     })
 }
 
-/// Whether a host carries app `id`, so an "Open in…" command can work.
+/// Whether a host carries app `id`, switched on, so an "Open in…" command can work.
 pub fn can_open(id: &str) -> bool {
-    CATALOGUE.with(|c| c.borrow().apps.iter().any(|a| a.id == id))
+    CATALOGUE.with(|c| c.borrow().apps.iter().any(|a| a.id == id)) && offered(id)
 }
 
 pub fn take_request() -> Option<String> {
