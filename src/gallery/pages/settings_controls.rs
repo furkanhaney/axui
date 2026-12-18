@@ -15,6 +15,12 @@ pub(super) const PAGE: Page = Page {
               toggle chips in a wrapping grid, collapsible rows, counted filter chips and \
               plugin cards. `drag_source` makes any row draggable without losing its clicks.",
     api: &[
+        "components::settings::line",
+        "components::settings::switch_line",
+        "components::settings::choice_line",
+        "components::settings::slider_line",
+        "components::settings::radio_line",
+        "components::settings::LINE_H",
         "components::settings::seg_pick",
         "components::settings::chip_grid",
         "components::settings::toggle_chip",
@@ -28,6 +34,7 @@ pub(super) const PAGE: Page = Page {
         "components::dnd::drop_zone",
     ],
     accessibility: &[
+        "A line's control carries the line's label as its name: a switch line is one switch, a choice line's dropdown is named by the label.",
         "`seg_pick` and `toggle_chip` announce a label and their selected or on state.",
         "`seg_pick` only reports a click on an unselected segment.",
         "A counted band chip speaks its name and count together.",
@@ -36,6 +43,18 @@ pub(super) const PAGE: Page = Page {
     ],
     playground: None,
     examples: &[
+        Example {
+            id: "lines",
+            title: "Setting lines",
+            about: "Label left, control right, one height: a switch, a few short options as segments, many as a dropdown, ordered stops as a slider.",
+            run: lines,
+        },
+        Example {
+            id: "radio",
+            title: "One of a list",
+            about: "Radio lines: the chosen one is tinted and checked; a hint can say more about each.",
+            run: radio,
+        },
         Example {
             id: "segments",
             title: "Segmented picker",
@@ -76,6 +95,65 @@ pub(super) const PAGE: Page = Page {
     ],
     source: include_str!("settings_controls.rs"),
 };
+
+// example: lines
+fn lines(ui: &mut Ui, state: &mut State) {
+    let on = state.flag("tap");
+    if kit::settings::switch_line(ui, "Tap to click", None, *on) {
+        *on = !*on;
+    }
+    let side = state.pick("button");
+    let picks = [("Right", *side == 0), ("Left", *side == 1)];
+    if let Some(i) = kit::settings::choice_line(ui, "button", "Primary button", None, &picks) {
+        *side = i;
+    }
+    let blank = state.pick("blank");
+    let times = ["Never", "1 min", "2 min", "5 min", "10 min", "15 min"];
+    let picks: Vec<(&str, bool)> = times
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (*t, i == *blank))
+        .collect();
+    if let Some(i) = kit::settings::choice_line(
+        ui,
+        "blank",
+        "Blank screen",
+        Some("After this long without input"),
+        &picks,
+    ) {
+        *blank = i;
+    }
+    let speed = state.count("speed", 2);
+    let steps = [
+        (0.0, "Slowest"),
+        (1.0, "Slow"),
+        (2.0, "Normal"),
+        (3.0, "Fast"),
+        (4.0, "Fastest"),
+    ];
+    if let Some(i) = kit::settings::slider_line(ui, "Pointer speed", &steps, *speed) {
+        *speed = i;
+    }
+}
+// end
+
+// example: radio
+fn radio(ui: &mut Ui, state: &mut State) {
+    let chosen = state.pick("language");
+    for (i, (name, hint)) in [
+        ("English", "English"),
+        ("Türkçe", "Turkish"),
+        ("Français", "French"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if kit::settings::radio_line(ui, name, Some(hint), i == *chosen) {
+            *chosen = i;
+        }
+    }
+}
+// end
 
 // example: segments
 fn segments(ui: &mut Ui, state: &mut State) {

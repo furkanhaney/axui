@@ -288,3 +288,228 @@ pub fn fold_row(
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+/// One settings line's height, without a hint under its label.
+pub const LINE_H: f32 = 40.0;
+/// The same with a one-line hint.
+const LINE_HINT_H: f32 = 54.0;
+/// Room kept between a line's label and its control.
+const LINE_GAP: f32 = 16.0;
+
+/// The label and optional hint of a line, left-aligned and vertically centred in `rect`,
+/// wrapped to its width.
+fn line_text(ui: &egui::Ui, rect: egui::Rect, label: &str, hint: Option<&str>, strong: bool) {
+    let pal = crate::design::palette::current();
+    let p = ui.painter();
+    let width = rect.width().max(1.0);
+    let label =
+        Token::Control.layout_wrapped(p, label, if strong { pal.fg } else { pal.fg_dim }, width, 2);
+    let hint = hint.map(|h| Token::Subtitle.layout_wrapped(p, h, pal.fg_faint, width, 2));
+    let height = label.size().y + hint.as_ref().map_or(0.0, |h| h.size().y + 2.0);
+    let mut y = rect.center().y - height / 2.0;
+    let label_h = label.size().y;
+    p.galley(Pos2::new(rect.left(), y), label, pal.fg);
+    y += label_h + 2.0;
+    if let Some(hint) = hint {
+        p.galley(Pos2::new(rect.left(), y), hint, pal.fg_faint);
+    }
+}
+
+/// One setting as a line: its label (and an optional one-line hint under it) at the left,
+/// its control at the right, on the line's vertical centre. The control is drawn first, so
+/// the label wraps into whatever room it leaves. The grammar every row of a settings page
+/// shares, whatever its control: [`switch_line`], [`choice_line`], [`slider_line`], or a
+/// caller's own (a field, a button).
+pub fn line<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    hint: Option<&str>,
+    add_control: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let width = ui.available_width();
+    let height = if hint.is_some() { LINE_HINT_H } else { LINE_H };
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, height),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            let outer = ui.max_rect();
+            ui.set_min_size(Vec2::new(width, height));
+            let out = add_control(ui);
+            // Right to left: what is left of the control is the label's, the full height of
+            // the line, so the label centres on the same line as the control.
+            let rest = ui.available_rect_before_wrap();
+            let text = egui::Rect::from_min_max(
+                Pos2::new(outer.left(), outer.top()),
+                Pos2::new(
+                    (rest.right() - LINE_GAP).max(outer.left()),
+                    outer.top() + height,
+                ),
+            );
+            line_text(ui, text, label, hint, true);
+            out
+        },
+    )
+    .inner
+}
+
+/// A setting that is on or off, as a line with a switch at its right. The whole line is the
+/// control: a click anywhere on it flips the switch. Returns whether this frame's click asked
+/// to flip it; the caller writes the new state.
+pub fn switch_line(ui: &mut egui::Ui, label: &str, hint: Option<&str>, on: bool) -> bool {
+    let pal = crate::design::palette::current();
+    let width = ui.available_width();
+    let height = if hint.is_some() { LINE_HINT_H } else { LINE_H };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let t = hover_t(ui, &resp);
+    if t > 0.0 {
+        ui.painter().rect_filled(
+            rect.expand2(Vec2::new(6.0, 0.0)),
+            crate::design::geometry::Radius::Surface,
+            glass_btn_hover().gamma_multiply(t),
+        );
+    }
+    let track = egui::Rect::from_center_size(
+        Pos2::new(rect.right() - 18.0, rect.center().y),
+        Vec2::new(36.0, 20.0),
+    );
+    let text =
+        egui::Rect::from_min_max(rect.min, Pos2::new(track.left() - LINE_GAP, rect.bottom()));
+    line_text(ui, text, label, hint, true);
+    let k = ui.ctx().animate_bool(resp.id.with("knob"), on);
+    let p = ui.painter();
+    p.rect_filled(
+        track,
+        crate::design::geometry::pill(track.height()),
+        lerp_color(pal.edge, crate::design::palette::accent(), k),
+    );
+    p.circle_filled(
+        Pos2::new(
+            track.left() + 10.0 + k * (track.width() - 20.0),
+            track.center().y,
+        ),
+        7.0,
+        lerp_color(pal.fg, pal.on_accent, k),
+    );
+    crate::components::focus_ring(p, &resp, crate::design::geometry::Radius::Surface);
+    crate::components::a11y_switch(&resp, label, on);
+    resp.clicked()
+}
+
+/// The most a segmented control may take of a line before a dropdown is the better shape.
+const SEG_MAX_SHARE: f32 = 0.6;
+
+/// One choice among named options, as a line: a segmented control at its right when the
+/// options are few (three or fewer) and short enough to sit beside the label, a dropdown
+/// otherwise — so a list of eight timeouts is one tidy field, not a strip across the page.
+/// `picks` is `(label, selected)` in display order; returns the index chosen this frame
+/// (never the one already selected). `id` keeps the dropdown's state apart from others.
+pub fn choice_line(
+    ui: &mut egui::Ui,
+    id: &str,
+    label: &str,
+    hint: Option<&str>,
+    picks: &[(&str, bool)],
+) -> Option<usize> {
+    let measure = |ui: &egui::Ui, text: &str| {
+        Token::Control
+            .layout_no_wrap(ui.painter(), text, Color32::WHITE)
+            .size()
+            .x
+    };
+    let strip: f32 = picks.iter().map(|(text, _)| measure(ui, text) + 32.0).sum();
+    let segmented = picks.len() <= 3 && strip <= ui.available_width() * SEG_MAX_SHARE;
+    line(ui, label, hint, |ui| {
+        if segmented {
+            // Left to right inside the right-to-left line, or the options read backwards.
+            return ui
+                .allocate_ui_with_layout(
+                    Vec2::new(strip, ui.available_height()),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        // `seg_pick` starts its strip at the top of its row: pad it down
+                        // to the line's centre by hand.
+                        ui.add_space(((ui.available_height() - SEG_PICK_HEIGHT) / 2.0).max(0.0));
+                        seg_pick(ui, picks)
+                    },
+                )
+                .inner;
+        }
+        let before = picks.iter().position(|(_, selected)| *selected);
+        let mut value = before.unwrap_or(usize::MAX);
+        ui.scope(|ui| {
+            ui.set_max_width(220.0);
+            crate::components::inputs::choice_field(
+                ui,
+                crate::components::labels::Id(id),
+                &mut value,
+                crate::components::labels::A11y(label),
+                crate::components::labels::Placeholder("—"),
+                picks.iter().enumerate().map(|(i, (text, _))| (i, *text)),
+            );
+        });
+        (Some(value) != before && value != usize::MAX).then_some(value)
+    })
+}
+
+/// A setting with a few ordered stops (slowest to fastest), as a line naming the setting
+/// and the stop it is at, with a [`stepped_slider`](crate::components::stepped_slider) under
+/// it. Returns the stop chosen this frame.
+pub fn slider_line(
+    ui: &mut egui::Ui,
+    label: &str,
+    steps: &[(f64, &str)],
+    selected: usize,
+) -> Option<usize> {
+    let pal = crate::design::palette::current();
+    let current = steps.get(selected).map_or("", |s| s.1);
+    line(ui, label, None, |ui| {
+        ui.label(egui::RichText::new(current).color(pal.fg_faint));
+    });
+    let picked = crate::components::stepped_slider(ui, label, steps, selected);
+    picked.filter(|&p| p != selected)
+}
+
+/// One option of a list where exactly one is chosen (a language, a keyboard layout), as a
+/// line: its name, an optional hint under it, and a check at the right on the chosen one.
+/// The whole line is the control. Returns whether it was clicked this frame while not
+/// already chosen.
+pub fn radio_line(ui: &mut egui::Ui, label: &str, hint: Option<&str>, selected: bool) -> bool {
+    let pal = crate::design::palette::current();
+    let width = ui.available_width();
+    let height = if hint.is_some() { LINE_HINT_H } else { LINE_H };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let t = hover_t(ui, &resp);
+    let p = ui.painter();
+    if selected {
+        p.rect_filled(
+            rect.expand2(Vec2::new(6.0, 0.0)),
+            crate::design::geometry::Radius::Surface,
+            pal.accent_soft,
+        );
+    } else if t > 0.0 {
+        p.rect_filled(
+            rect.expand2(Vec2::new(6.0, 0.0)),
+            crate::design::geometry::Radius::Surface,
+            glass_btn_hover().gamma_multiply(t),
+        );
+    }
+    let mark = egui::Rect::from_center_size(
+        Pos2::new(rect.right() - 12.0, rect.center().y),
+        Vec2::splat(16.0),
+    );
+    if selected {
+        crate::design::icons::draw_icon(p, mark, Icon::Complete, pal.accent);
+    }
+    let text = egui::Rect::from_min_max(
+        Pos2::new(rect.left() + 4.0, rect.top()),
+        Pos2::new(mark.left() - LINE_GAP, rect.bottom()),
+    );
+    line_text(ui, text, label, hint, selected);
+    crate::components::focus_ring(
+        ui.painter(),
+        &resp,
+        crate::design::geometry::Radius::Surface,
+    );
+    a11y_toggle(&resp, label, selected);
+    resp.clicked() && !selected
+}
