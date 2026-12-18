@@ -21,6 +21,9 @@ pub(super) const PAGE: Page = Page {
         "components::page::body",
         "components::page::body_framed",
         "components::page::body_themed",
+        "components::page::scroll_body",
+        "components::page::scroll_column",
+        "components::page::MARGIN",
         "components::page::top",
         "components::page::top_framed",
         "components::page::bottom",
@@ -61,6 +64,12 @@ pub(super) const PAGE: Page = Page {
     ],
     playground: None,
     examples: &[
+        Example {
+            id: "scrolling",
+            title: "One scrollbar, at the edge",
+            about: "`scroll_column` (and `scroll_body`, its window form) keeps the bar on the body's right edge and the margin and width cap inside.",
+            run: scrolling,
+        },
         Example {
             id: "rows",
             title: "Leading and trailing clusters",
@@ -213,5 +222,19 @@ fn chrome(ui: &mut Ui, state: &mut State) {
     store.set_bool(kit::chrome::SHOW_APP_NAME_KEY, *flag);
     let on = kit::chrome::show_app_name(&store);
     ui.label(format!("show_app_name reads {on}"));
+}
+// end
+
+// example: scrolling
+fn scrolling(ui: &mut Ui, _state: &mut State) {
+    let size = egui::vec2(ui.available_width(), 200.0);
+    ui.allocate_ui(size, |ui| {
+        ui.set_min_size(size);
+        kit::page::scroll_column(ui, "gallery-scroll", Some(320.0), |ui| {
+            for n in 1..=12 {
+                ui.label(format!("Row {n}"));
+            }
+        });
+    });
 }
 // end

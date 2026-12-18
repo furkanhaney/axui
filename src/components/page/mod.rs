@@ -32,6 +32,69 @@ pub fn body_framed<R>(
     egui::CentralPanel::default().frame(frame).show(ctx, add)
 }
 
+/// The room between a scrolling page's content and the window, on every side.
+pub const MARGIN: f32 = 16.0;
+
+/// The page's main content when it is taller than the window: ONE scroll area, as wide and
+/// as tall as the body itself, so its bar runs down the window's right edge from the band
+/// above (an action bar, the tab strip) to the window's bottom (or a status band), wherever
+/// the content sits. The margin and the content's width limit live INSIDE the scroll area:
+/// a page that wraps its own scroll area in a padded panel, or narrows it to the content's
+/// width, puts the bar in the middle of the window, an inset away from every edge.
+///
+/// `max_width` caps the content's width (a settings column reads best at about 760 pt); the
+/// content stays at the left margin, the bar at the right edge. Nothing inside should scroll
+/// vertically again: one page, one scrollbar.
+pub fn scroll_body<R>(
+    ctx: &Context,
+    id: &str,
+    max_width: Option<f32>,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<R> {
+    let pal = crate::design::palette::current();
+    egui::CentralPanel::default()
+        .frame(Frame::NONE.fill(pal.bg))
+        .show(ctx, |ui| scroll_column(ui, id, max_width, add).inner)
+}
+
+/// [`scroll_body`]'s scroll area and column, for a body some other code already opened: the
+/// bar at the right of `ui`'s whole rect, the content inset by [`MARGIN`] and capped at
+/// `max_width`. `ui` should be the body's full rect, with no margin of its own.
+pub fn scroll_column<R>(
+    ui: &mut Ui,
+    id: &str,
+    max_width: Option<f32>,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<R> {
+    let rect = ui.max_rect();
+    let out = crate::components::scroll::ScrollArea::vertical()
+        .id_salt(("axui-page-scroll", id))
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            let full = ui.available_width();
+            let width = (full - 2.0 * MARGIN).max(0.0);
+            let width = max_width.map_or(width, |m| width.min(m));
+            Frame::NONE
+                .inner_margin(egui::Margin {
+                    left: MARGIN as i8,
+                    right: MARGIN as i8,
+                    top: MARGIN as i8,
+                    bottom: MARGIN as i8,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    add(ui)
+                })
+                .inner
+        });
+    let response = ui.interact(
+        rect,
+        ui.id().with(("axui-page-scroll", id)),
+        egui::Sense::hover(),
+    );
+    InnerResponse::new(out.inner, response)
+}
+
 /// The page's main content, egui's own default themed frame. Measured leftover after the
 /// page and [`Band`] ports (2026-09-22): Files has nine call sites and launcher's desk one
 /// that write `egui::CentralPanel::default().show(ctx, ..)` with no `.frame()` call at all,
