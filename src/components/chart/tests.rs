@@ -7,6 +7,7 @@ fn spec<'a>(series: &'a [Series<'a>], caption: Option<&'a str>) -> ChartSpec<'a>
         caption,
         accessible_name: "Test chart",
         compact: false,
+        x_ticks: None,
     }
 }
 
@@ -227,6 +228,7 @@ fn spec_of<'a>(series: &'a [Series<'a>]) -> ChartSpec<'a> {
         caption: None,
         accessible_name: "chart",
         compact: false,
+        x_ticks: None,
     }
 }
 
@@ -718,4 +720,34 @@ fn chart_labels_use_the_platform_engine_without_egui_fonts() {
         .shapes
         .iter()
         .any(|s| matches!(s.shape, egui::Shape::Text(_))));
+}
+
+#[test]
+fn given_x_ticks_are_the_only_labels_and_out_of_range_ones_are_skipped() {
+    let ctx = egui::Context::default();
+    let series = [Series {
+        id: "a",
+        samples: &[(0.0, 1.0), (1.0, 2.0), (2.0, 2.0)],
+        color: None,
+    }];
+    let asked = std::cell::RefCell::new(Vec::new());
+    let x_label = |x: f64| {
+        asked.borrow_mut().push(x);
+        format!("{x}")
+    };
+    let ticks = [0.5, 1.5, 7.0];
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            stacked_area(
+                ui,
+                200.0,
+                &ChartSpec {
+                    x_label: &x_label,
+                    x_ticks: Some(&ticks),
+                    ..spec(&series, None)
+                },
+            );
+        });
+    });
+    assert_eq!(*asked.borrow(), vec![0.5, 1.5]);
 }

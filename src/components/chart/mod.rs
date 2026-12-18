@@ -74,6 +74,12 @@ pub struct ChartSpec<'a> {
     pub accessible_name: &'a str,
     /// Thins the axes for a phone-width window: fewer ticks, a narrower label margin.
     pub compact: bool,
+    /// Where the x labels go, in data x. `None` spaces a few evenly across the range,
+    /// left-aligned on each tick. `Some` labels exactly these, each centred on its tick
+    /// (and kept inside the chart): one per day in the middle of its band, say, so no two
+    /// ticks name the same day. Ticks outside the data's range are skipped; thinning a
+    /// long list is the caller's choice.
+    pub x_ticks: Option<&'a [f64]>,
 }
 
 /// What painting a chart hands back: the allocated [`egui::Response`] plus, when the
@@ -392,15 +398,21 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
 
     // X ticks: evenly spaced label positions, no tick mark, formatted by the caller.
     let x_tick_count = if spec.compact { 4 } else { 7 };
-    let ticks = if single_x {
-        vec![x0]
-    } else {
-        linspace_ticks(x0, x1, x_tick_count)
+    let centred = spec.x_ticks.is_some();
+    let ticks = match spec.x_ticks {
+        Some(given) => given
+            .iter()
+            .copied()
+            .filter(|&x| x >= x0 && x <= x1)
+            .collect(),
+        None if single_x => vec![x0],
+        None => linspace_ticks(x0, x1, x_tick_count),
     };
     for x in ticks {
         let label = (spec.x_label)(x);
         let g = Token::Caption.text_run(painter, &label, pal.fg_faint);
-        let px = x_at(x).clamp(rect.left(), rect.right() - g.size().x);
+        let shift = if centred { g.size().x / 2.0 } else { 0.0 };
+        let px = (x_at(x) - shift).clamp(rect.left(), rect.right() - g.size().x);
         g.paint(
             painter,
             Pos2::new(px, rect.bottom() - g.size().y - 2.0),

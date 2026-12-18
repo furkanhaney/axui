@@ -60,6 +60,12 @@ pub(super) const PAGE: Page = Page {
             about: "Give a series its own colour, or a fixed palette slot so it keeps its colour when a filter removes its neighbours.",
             run: colors,
         },
+        Example {
+            id: "ticks",
+            title: "Chosen ticks",
+            about: "Place the x labels yourself: here one per day, centred under the day's band, rather than evenly spaced ones that can name a day twice.",
+            run: ticks,
+        },
     ],
     source: include_str!("charts.rs"),
 };
@@ -94,6 +100,7 @@ fn lines(ui: &mut Ui, _state: &mut State) {
         caption: None,
         accessible_name: "CPU and disk load over a day",
         compact: false,
+        x_ticks: None,
     };
     kit::chart::lines(ui, 180.0, &spec);
 }
@@ -126,6 +133,7 @@ fn stacked(ui: &mut Ui, _state: &mut State) {
         caption: Some("3 series"),
         accessible_name: "CPU time by kind over a day",
         compact: false,
+        x_ticks: None,
     };
     kit::chart::stacked_area(ui, 180.0, &spec);
 }
@@ -152,6 +160,7 @@ fn hover(ui: &mut Ui, _state: &mut State) {
         caption: None,
         accessible_name: "CPU time by kind",
         compact: true,
+        x_ticks: None,
     };
     let out = kit::chart::stacked_area(ui, 140.0, &spec);
     let readout = match (out.hovered_series, out.hovered_value) {
@@ -184,6 +193,32 @@ fn colors(ui: &mut Ui, _state: &mut State) {
         caption: None,
         accessible_name: "Words learned by day",
         compact: false,
+        x_ticks: None,
+    };
+    kit::chart::stacked_area(ui, 160.0, &spec);
+}
+// end
+
+// example: ticks
+fn ticks(ui: &mut Ui, _state: &mut State) {
+    // A value per day, held over the day: day `d` spans `[d, d + 1)`, and a closing
+    // sample at the end of the last day gives that day its full width.
+    let words = [12.0, 30.0, 34.0, 41.0, 52.0];
+    let samples: Vec<(f64, f64)> = (0..=words.len())
+        .map(|d| (d as f64, words[d.min(words.len() - 1)]))
+        .collect();
+    let middles: Vec<f64> = (0..words.len()).map(|d| d as f64 + 0.5).collect();
+    let spec = ChartSpec {
+        series: &[Series {
+            id: "words",
+            samples: &samples,
+            color: None,
+        }],
+        x_label: &|x| format!("day {}", x.floor() as i64 + 1),
+        caption: None,
+        accessible_name: "Words learned on each of five days",
+        compact: false,
+        x_ticks: Some(&middles),
     };
     kit::chart::stacked_area(ui, 160.0, &spec);
 }
