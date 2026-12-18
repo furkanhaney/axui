@@ -395,3 +395,88 @@ fn enter_pressed_and_key_pressed_read_their_own_key() {
     assert!(enter_seen, "an Enter key event should read as pressed");
     assert!(!tab_seen, "Tab was never pressed this frame");
 }
+
+fn rasat_bar(ctx: &egui::Context) {
+    ctx.style_mut(|style| {
+        style.spacing.scroll.floating = false;
+        style.spacing.scroll.bar_width = crate::components::scroll::BAR_WIDTH;
+        style.spacing.scroll.bar_inner_margin = 0.0;
+        style.spacing.scroll.bar_outer_margin = 0.0;
+    });
+}
+
+/// A page taller than the window keeps its content clear of the bar: the content's right
+/// edge sits a margin inside the bar's 20 pt lane, never under it.
+#[test]
+fn scroll_body_content_stays_left_of_the_bar() {
+    let ctx = egui::Context::default();
+    rasat_bar(&ctx);
+    let mut content = None;
+    // The bar eases in over a few frames before it takes its full lane.
+    for _ in 0..30 {
+        let _ = ctx.run(raw_input(600.0, 400.0), |ctx| {
+            scroll_body(ctx, "tall", None, |ui| {
+                content = Some(ui.max_rect());
+                ui.add_space(2000.0);
+            });
+        });
+    }
+    let content = content.unwrap();
+    let edge = 600.0 - crate::components::scroll::BAR_WIDTH - MARGIN;
+    assert!(
+        (content.right() - edge).abs() < 1.0,
+        "content right {} should sit at {edge}",
+        content.right()
+    );
+    assert!((content.left() - MARGIN).abs() < 1.0);
+}
+
+/// `rows_column` draws its header, then only the rows in view; scrolled down, the range
+/// moves past the header and the rows still land at their place in the whole list.
+#[test]
+fn rows_column_lays_out_only_the_rows_in_view_below_its_header() {
+    let ctx = egui::Context::default();
+    rasat_bar(&ctx);
+    let run = |ctx: &egui::Context| {
+        let mut seen = None;
+        let mut first_top = None;
+        let _ = ctx.run(raw_input(400.0, 300.0), |ctx| {
+            rows_body(
+                ctx,
+                "rows",
+                None,
+                |ui| {
+                    ui.add_space(100.0);
+                },
+                20.0,
+                1000,
+                |ui, range| {
+                    seen = Some(range.clone());
+                    for _ in range {
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::vec2(10.0, 20.0), egui::Sense::hover());
+                        first_top.get_or_insert(r.top());
+                    }
+                },
+            );
+        });
+        (seen.unwrap(), first_top)
+    };
+    let (range, top) = run(&ctx);
+    assert_eq!(range.start, 0);
+    assert!(range.end < 20, "{range:?} lays out far more rows than fit");
+    // Header 100 + margin 16: the first row starts there.
+    assert!((top.unwrap() - (MARGIN + 100.0)).abs() < 1.0, "{top:?}");
+}
+
+#[test]
+fn visible_rows_skips_the_header_and_clamps_to_the_list() {
+    let view = |a: f32, b: f32| egui::Rect::from_x_y_ranges(0.0..=10.0, a..=b);
+    assert_eq!(visible_rows(view(0.0, 50.0), 100.0, 10.0, 1000), (0, 1));
+    assert_eq!(
+        visible_rows(view(200.0, 250.0), 100.0, 10.0, 1000),
+        (10, 16)
+    );
+    assert_eq!(visible_rows(view(0.0, 10_000.0), 100.0, 10.0, 30), (0, 30));
+    assert_eq!(visible_rows(view(0.0, 50.0), 0.0, 10.0, 0), (0, 0));
+}

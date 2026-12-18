@@ -95,6 +95,95 @@ pub fn scroll_column<R>(
     InnerResponse::new(out.inner, response)
 }
 
+/// [`scroll_column`] for a long, even list: only the rows in view are laid out, as egui's
+/// `show_rows` does, but `header` (a summary line, filter chips, a column head) is drawn
+/// first INSIDE the same scroll area and the same margin, so it scrolls away with the list
+/// and the bar still runs the body's full height. `row_height` excludes the item spacing,
+/// like `show_rows`; `add_rows` gets the visible range and lays the rows out top-down.
+pub fn rows_column<R>(
+    ui: &mut Ui,
+    id: &str,
+    max_width: Option<f32>,
+    header: impl FnOnce(&mut Ui),
+    row_height: f32,
+    total_rows: usize,
+    add_rows: impl FnOnce(&mut Ui, std::ops::Range<usize>) -> R,
+) -> InnerResponse<R> {
+    let rect = ui.max_rect();
+    let out = crate::components::scroll::ScrollArea::vertical()
+        .id_salt(("axui-page-scroll", id))
+        .auto_shrink(false)
+        .show_viewport(ui, |ui, viewport| {
+            let origin = ui.max_rect().top();
+            let full = ui.available_width();
+            let width = (full - 2.0 * MARGIN).max(0.0);
+            let width = max_width.map_or(width, |m| width.min(m));
+            Frame::NONE
+                .inner_margin(egui::Margin::same(MARGIN as i8))
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    header(ui);
+                    let stride = row_height + ui.spacing().item_spacing.y;
+                    let top = ui.cursor().top();
+                    let list_h =
+                        (stride * total_rows as f32 - ui.spacing().item_spacing.y).max(0.0);
+                    let (first, last) = visible_rows(viewport, top - origin, stride, total_rows);
+                    let rows = egui::Rect::from_min_size(
+                        egui::pos2(ui.cursor().left(), top + first as f32 * stride),
+                        egui::vec2(width, (last - first) as f32 * stride),
+                    );
+                    let inner = ui
+                        .scope_builder(egui::UiBuilder::new().max_rect(rows), |ui| {
+                            ui.skip_ahead_auto_ids(first);
+                            add_rows(ui, first..last)
+                        })
+                        .inner;
+                    ui.advance_cursor_after_rect(egui::Rect::from_min_size(
+                        egui::pos2(ui.cursor().left(), top),
+                        egui::vec2(width, list_h),
+                    ));
+                    inner
+                })
+                .inner
+        });
+    let response = ui.interact(
+        rect,
+        ui.id().with(("axui-page-scroll", id)),
+        egui::Sense::hover(),
+    );
+    InnerResponse::new(out.inner, response)
+}
+
+/// [`rows_column`] as the whole body: the window form, as [`scroll_body`] is of
+/// [`scroll_column`].
+pub fn rows_body<R>(
+    ctx: &Context,
+    id: &str,
+    max_width: Option<f32>,
+    header: impl FnOnce(&mut Ui),
+    row_height: f32,
+    total_rows: usize,
+    add_rows: impl FnOnce(&mut Ui, std::ops::Range<usize>) -> R,
+) -> InnerResponse<R> {
+    let pal = crate::design::palette::current();
+    egui::CentralPanel::default()
+        .frame(Frame::NONE.fill(pal.bg))
+        .show(ctx, |ui| {
+            rows_column(ui, id, max_width, header, row_height, total_rows, add_rows).inner
+        })
+}
+
+/// The rows of a list starting `list_top` into the content that a `viewport` (content
+/// coordinates) shows, one extra each side so a half row is never missing.
+fn visible_rows(viewport: egui::Rect, list_top: f32, stride: f32, total: usize) -> (usize, usize) {
+    if total == 0 || stride <= 0.0 {
+        return (0, 0);
+    }
+    let first = ((viewport.min.y - list_top) / stride).floor().max(0.0) as usize;
+    let last = ((viewport.max.y - list_top) / stride).ceil().max(0.0) as usize + 1;
+    (first.min(total), last.min(total).max(first.min(total)))
+}
+
 /// The page's main content, egui's own default themed frame. Measured leftover after the
 /// page and [`Band`] ports (2026-09-22): Files has nine call sites and launcher's desk one
 /// that write `egui::CentralPanel::default().show(ctx, ..)` with no `.frame()` call at all,

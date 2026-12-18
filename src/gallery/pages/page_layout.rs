@@ -23,6 +23,8 @@ pub(super) const PAGE: Page = Page {
         "components::page::body_themed",
         "components::page::scroll_body",
         "components::page::scroll_column",
+        "components::page::rows_body",
+        "components::page::rows_column",
         "components::page::MARGIN",
         "components::page::top",
         "components::page::top_framed",
@@ -69,6 +71,12 @@ pub(super) const PAGE: Page = Page {
             title: "One scrollbar, at the edge",
             about: "`scroll_column` (and `scroll_body`, its window form) keeps the bar on the body's right edge and the margin and width cap inside.",
             run: scrolling,
+        },
+        Example {
+            id: "long_list",
+            title: "A long list under its header",
+            about: "`rows_column` (and `rows_body`) lays out only the rows in view, with the header inside the same scroll, so the bar still runs the full height.",
+            run: long_list,
         },
         Example {
             id: "rows",
@@ -235,6 +243,30 @@ fn scrolling(ui: &mut Ui, _state: &mut State) {
                 ui.label(format!("Row {n}"));
             }
         });
+    });
+}
+// end
+
+// example: long_list
+fn long_list(ui: &mut Ui, _state: &mut State) {
+    let size = egui::vec2(ui.available_width(), 200.0);
+    ui.allocate_ui(size, |ui| {
+        ui.set_min_size(size);
+        kit::page::rows_column(
+            ui,
+            "gallery-rows",
+            Some(320.0),
+            |ui| {
+                ui.label("10,000 rows; only the visible ones are laid out.");
+            },
+            18.0,
+            10_000,
+            |ui, range| {
+                for n in range {
+                    ui.label(format!("Row {}", n + 1));
+                }
+            },
+        );
     });
 }
 // end
