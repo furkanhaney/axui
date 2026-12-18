@@ -99,6 +99,7 @@ fn every_vector_icon_and_orb_state_produces_paint_shapes() {
         Icon::Play,
         Icon::Pause,
         Icon::Nonogram,
+        Icon::Dots,
         Icon::Undescribed,
     ];
     let ctx = egui::Context::default();
@@ -497,6 +498,7 @@ const ALL_ICONS: &[(Icon, &str)] = &[
     (Icon::Play, "Play"),
     (Icon::Pause, "Pause"),
     (Icon::Nonogram, "Nonogram"),
+    (Icon::Dots, "Dots"),
     (Icon::Undescribed, "Undescribed"),
     (Icon::Ellipse, "Ellipse"),
     (Icon::Pen, "Pen"),
@@ -746,6 +748,7 @@ const ALL_ICONS_FOR_IDENTITY: &[(Icon, &str)] = &[
     (Icon::Play, "Play"),
     (Icon::Pause, "Pause"),
     (Icon::Nonogram, "Nonogram"),
+    (Icon::Dots, "Dots"),
     (Icon::Undescribed, "Undescribed"),
 ];
 

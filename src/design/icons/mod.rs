@@ -1027,6 +1027,18 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 line((3.5, y), (5.5, y));
             }
         }
+        Icon::Dots => {
+            // Dots and Boxes: dots at 4, 12 and 20 each way. The upper-left box is
+            // closed and filled; the box to its right has two more sides drawn.
+            p.rect_filled(Rect::from_min_max(pt(4.0, 4.0), pt(12.0, 12.0)), 0.0, color);
+            poly(&[(12.0, 4.0), (20.0, 4.0), (20.0, 12.0)], false);
+            line((4.0, 12.0), (4.0, 20.0));
+            for y in [4.0, 12.0, 20.0] {
+                for x in [4.0, 12.0, 20.0] {
+                    p.circle_filled(pt(x, y), 1.6 * scale, color);
+                }
+            }
+        }
         Icon::Undescribed => {
             // A question mark: the hook's arc from upper-left round to the right and down to
             // the stem, then a detached dot. Drawn rather than typed so it sits on the same
