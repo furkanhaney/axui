@@ -17,6 +17,7 @@ mod file_icons;
 mod headers;
 mod helpers;
 mod icons;
+mod levels;
 mod menus;
 mod nav_rows;
 mod page_layout;
@@ -68,6 +69,7 @@ pub(super) static ALL: &[Page] = &[
     sheet::PAGE,
     feedback::PAGE,
     stats::PAGE,
+    levels::PAGE,
     table::PAGE,
     pills::PAGE,
     charts::PAGE,

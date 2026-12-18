@@ -1145,6 +1145,7 @@ pub mod dnd;
 pub mod explorer;
 pub mod inputs;
 pub mod labels;
+pub mod level;
 pub mod menu;
 pub mod metric;
 pub mod notification;
