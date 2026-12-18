@@ -14,7 +14,8 @@ pub(super) const PAGE: Page = Page {
     summary: "Cards are the surfaces a dashboard is made of. `card` is the clickable glass \
               card: it lifts and rings on hover and you paint its contents. Pair it with \
               `card_grid` for a responsive 1 to 4 column layout, `choice_card` when the \
-              user picks one path out of a few, and `one_level_card` when the page tracks \
+              user picks one path out of a few, `picture_card` when a drawing names each \
+              choice better than an icon (a board size, a puzzle shape), and `one_level_card` when the page tracks \
               its nesting depth.",
     api: &[
         "components::card",
@@ -22,6 +23,7 @@ pub(super) const PAGE: Page = Page {
         "components::card_grid",
         "components::one_level_card",
         "components::choice_card",
+        "components::picture_card",
         "components::panel::selectable_card",
         "components::thumb_tile",
         "components::dashboard_card_grid",
@@ -61,6 +63,13 @@ pub(super) const PAGE: Page = Page {
             about: "Square choice cards behave like radio buttons: the caller keeps the \
                     selection.",
             run: choices,
+        },
+        Example {
+            id: "pictures",
+            title: "Choose by picture",
+            about: "`picture_card` hands you a square and an ink; paint the choice there. \
+                    The selected card's ink is the accent.",
+            run: pictures,
         },
         Example {
             id: "stats",
@@ -160,6 +169,33 @@ fn choices(ui: &mut Ui, state: &mut State) {
         for (i, (icon, title, text)) in options.into_iter().enumerate() {
             if kit::choice_card(ui, 150.0, icon, title, text, *path == i) {
                 *path = i;
+            }
+        }
+    });
+}
+// end
+
+// example: pictures
+fn pictures(ui: &mut Ui, state: &mut State) {
+    let size = state.pick("board");
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        for (i, (side, about)) in [(4, "A quick one"), (8, "The usual"), (12, "A long sitting")]
+            .into_iter()
+            .enumerate()
+        {
+            let title = format!("{side} × {side}");
+            let card = Vec2::new(170.0, 180.0);
+            if kit::picture_card(ui, card, &title, about, *size == i, |p, rect, ink| {
+                let step = rect.width() / side as f32;
+                for k in 0..=side {
+                    let t = k as f32 * step;
+                    let stroke = egui::Stroke::new(1.0, ink);
+                    p.hline(rect.x_range(), rect.top() + t, stroke);
+                    p.vline(rect.left() + t, rect.y_range(), stroke);
+                }
+            }) {
+                *size = i;
             }
         }
     });

@@ -545,6 +545,68 @@ pub fn choice_card(
     card.resp.clicked()
 }
 
+/// A selectable card with a picture over a title and a short explanation: the setup page's
+/// way to choose among a few sizes or kinds when a drawing says it best (a board's grid, a
+/// puzzle's outline). The caller paints the picture into the square it is handed, in the ink
+/// it is handed (the accent when selected, the faint ink otherwise). It reports itself as a
+/// selectable item, so a screen reader hears the title and whether it is chosen. Returns
+/// whether it was clicked.
+pub fn picture_card(
+    ui: &mut egui::Ui,
+    size: Vec2,
+    title: &str,
+    explanation: &str,
+    selected: bool,
+    picture: impl FnOnce(&egui::Painter, Rect, Color32),
+) -> bool {
+    let card = card(ui, size);
+    let pal = crate::design::palette::current();
+    let radius = crate::design::geometry::Radius::Surface.pt();
+    let painter = ui.painter();
+    if selected {
+        painter.rect_filled(card.rect, radius, pal.accent_soft);
+        painter.rect_stroke(
+            card.rect,
+            radius,
+            Stroke::new(1.8, crate::design::palette::accent()),
+            egui::StrokeKind::Middle,
+        );
+    }
+    let rect = card.rect;
+    let side = (rect.width() * 0.5).min(rect.height() - 92.0).max(24.0);
+    let art = Rect::from_center_size(
+        Pos2::new(rect.center().x, rect.top() + 14.0 + side / 2.0),
+        Vec2::splat(side),
+    );
+    let ink = if selected {
+        crate::design::palette::accent()
+    } else {
+        pal.fg_faint
+    };
+    picture(painter, art, ink);
+    Token::CardTitle.paint(
+        painter,
+        Pos2::new(rect.center().x, art.bottom() + 22.0),
+        Align2::CENTER_CENTER,
+        title,
+        if selected {
+            crate::design::palette::accent()
+        } else {
+            pal.fg
+        },
+    );
+    let galley = painter.layout(
+        explanation.to_owned(),
+        Token::Metadata.font_id(),
+        pal.fg_dim,
+        rect.width() - 24.0,
+    );
+    let at = Pos2::new(rect.center().x - galley.size().x / 2.0, art.bottom() + 38.0);
+    painter.galley(at, galley, pal.fg_dim);
+    a11y_toggle(&card.resp, title, selected);
+    card.resp.clicked()
+}
+
 /// The dashboard page title. The surface below shows what the page does; headers do not
 /// repeat that purpose as explanatory subtitle copy.
 pub fn page_header(ui: &mut egui::Ui, title: &str) {
