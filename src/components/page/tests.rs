@@ -480,3 +480,32 @@ fn visible_rows_skips_the_header_and_clamps_to_the_list() {
     assert_eq!(visible_rows(view(0.0, 10_000.0), 100.0, 10.0, 30), (0, 30));
     assert_eq!(visible_rows(view(0.0, 50.0), 0.0, 10.0, 0), (0, 0));
 }
+
+/// `list_column`'s `List` draws content before and after its rows through the same `Ui`,
+/// and the cursor lands below the whole list, not just the rows laid out.
+#[test]
+fn a_list_leaves_room_for_every_row_and_content_follows_it() {
+    let ctx = egui::Context::default();
+    rasat_bar(&ctx);
+    let mut after = None;
+    let mut range = None;
+    let _ = ctx.run(raw_input(400.0, 300.0), |ctx| {
+        list_body(ctx, "list", None, |list| {
+            list.add_space(40.0);
+            range = Some(list.rows(20.0, 100, |ui, range| {
+                for _ in range.clone() {
+                    ui.allocate_exact_size(egui::vec2(10.0, 20.0), egui::Sense::hover());
+                }
+                range
+            }));
+            after = Some(list.cursor().top());
+        });
+    });
+    let gap = egui::Style::default().spacing.item_spacing.y;
+    let expected = MARGIN + 40.0 + 100.0 * (20.0 + gap) - gap;
+    assert!(
+        (after.unwrap() - expected).abs() < 1.0 + gap,
+        "{after:?} vs {expected}"
+    );
+    assert!(range.unwrap().end < 20);
+}

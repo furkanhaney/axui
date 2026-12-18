@@ -100,6 +100,9 @@ pub fn scroll_column<R>(
 /// first INSIDE the same scroll area and the same margin, so it scrolls away with the list
 /// and the bar still runs the body's full height. `row_height` excludes the item spacing,
 /// like `show_rows`; `add_rows` gets the visible range and lays the rows out top-down.
+///
+/// When the header and the rows both need the same `&mut` state, use [`list_column`]: one
+/// closure that draws the header and then calls [`List::rows`].
 pub fn rows_column<R>(
     ui: &mut Ui,
     id: &str,
@@ -108,6 +111,83 @@ pub fn rows_column<R>(
     row_height: f32,
     total_rows: usize,
     add_rows: impl FnOnce(&mut Ui, std::ops::Range<usize>) -> R,
+) -> InnerResponse<R> {
+    list_column(ui, id, max_width, |list| {
+        header(list);
+        list.rows(row_height, total_rows, add_rows)
+    })
+}
+
+/// A page column being filled by [`list_column`]: a `Ui` (it derefs to one) that also knows
+/// what part of the page is in view, so [`List::rows`] can lay out only the visible rows.
+pub struct List<'a> {
+    ui: &'a mut Ui,
+    origin: f32,
+    viewport: egui::Rect,
+}
+
+impl List<'_> {
+    /// The column's `Ui`, for a call that wants `&mut Ui` by name.
+    pub fn ui(&mut self) -> &mut Ui {
+        self.ui
+    }
+
+    /// `total_rows` rows of `row_height` (spacing excluded) from the cursor down, laying out
+    /// only the ones in view: `add_rows` gets their range and draws them top-down. The
+    /// cursor then moves past the whole list, so more content may follow.
+    pub fn rows<R>(
+        &mut self,
+        row_height: f32,
+        total_rows: usize,
+        add_rows: impl FnOnce(&mut Ui, std::ops::Range<usize>) -> R,
+    ) -> R {
+        let ui = &mut *self.ui;
+        let gap = ui.spacing().item_spacing.y;
+        let stride = row_height + gap;
+        let top = ui.cursor().top();
+        let left = ui.cursor().left();
+        let width = ui.available_width();
+        let list_h = (stride * total_rows as f32 - gap).max(0.0);
+        let (first, last) = visible_rows(self.viewport, top - self.origin, stride, total_rows);
+        let rows = egui::Rect::from_min_size(
+            egui::pos2(left, top + first as f32 * stride),
+            egui::vec2(width, (last - first) as f32 * stride),
+        );
+        let inner = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(rows), |ui| {
+                ui.skip_ahead_auto_ids(first);
+                add_rows(ui, first..last)
+            })
+            .inner;
+        ui.advance_cursor_after_rect(egui::Rect::from_min_size(
+            egui::pos2(left, top),
+            egui::vec2(width, list_h),
+        ));
+        inner
+    }
+}
+
+impl std::ops::Deref for List<'_> {
+    type Target = Ui;
+    fn deref(&self) -> &Ui {
+        self.ui
+    }
+}
+
+impl std::ops::DerefMut for List<'_> {
+    fn deref_mut(&mut self) -> &mut Ui {
+        self.ui
+    }
+}
+
+/// [`scroll_column`] whose content may hold long lists: `add` gets a [`List`], draws what
+/// it likes through it, and calls [`List::rows`] for each list, which lays out only the
+/// rows in view. One scroll area, one bar at the body's right edge, the margin inside.
+pub fn list_column<R>(
+    ui: &mut Ui,
+    id: &str,
+    max_width: Option<f32>,
+    add: impl FnOnce(&mut List<'_>) -> R,
 ) -> InnerResponse<R> {
     let rect = ui.max_rect();
     let out = crate::components::scroll::ScrollArea::vertical()
@@ -122,27 +202,11 @@ pub fn rows_column<R>(
                 .inner_margin(egui::Margin::same(MARGIN as i8))
                 .show(ui, |ui| {
                     ui.set_width(width);
-                    header(ui);
-                    let stride = row_height + ui.spacing().item_spacing.y;
-                    let top = ui.cursor().top();
-                    let list_h =
-                        (stride * total_rows as f32 - ui.spacing().item_spacing.y).max(0.0);
-                    let (first, last) = visible_rows(viewport, top - origin, stride, total_rows);
-                    let rows = egui::Rect::from_min_size(
-                        egui::pos2(ui.cursor().left(), top + first as f32 * stride),
-                        egui::vec2(width, (last - first) as f32 * stride),
-                    );
-                    let inner = ui
-                        .scope_builder(egui::UiBuilder::new().max_rect(rows), |ui| {
-                            ui.skip_ahead_auto_ids(first);
-                            add_rows(ui, first..last)
-                        })
-                        .inner;
-                    ui.advance_cursor_after_rect(egui::Rect::from_min_size(
-                        egui::pos2(ui.cursor().left(), top),
-                        egui::vec2(width, list_h),
-                    ));
-                    inner
+                    add(&mut List {
+                        ui,
+                        origin,
+                        viewport,
+                    })
                 })
                 .inner
         });
@@ -152,6 +216,19 @@ pub fn rows_column<R>(
         egui::Sense::hover(),
     );
     InnerResponse::new(out.inner, response)
+}
+
+/// [`list_column`] as the whole body.
+pub fn list_body<R>(
+    ctx: &Context,
+    id: &str,
+    max_width: Option<f32>,
+    add: impl FnOnce(&mut List<'_>) -> R,
+) -> InnerResponse<R> {
+    let pal = crate::design::palette::current();
+    egui::CentralPanel::default()
+        .frame(Frame::NONE.fill(pal.bg))
+        .show(ctx, |ui| list_column(ui, id, max_width, add).inner)
 }
 
 /// [`rows_column`] as the whole body: the window form, as [`scroll_body`] is of

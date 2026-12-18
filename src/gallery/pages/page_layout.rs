@@ -25,6 +25,9 @@ pub(super) const PAGE: Page = Page {
         "components::page::scroll_column",
         "components::page::rows_body",
         "components::page::rows_column",
+        "components::page::list_body",
+        "components::page::list_column",
+        "components::page::List",
         "components::page::MARGIN",
         "components::page::top",
         "components::page::top_framed",
@@ -77,6 +80,12 @@ pub(super) const PAGE: Page = Page {
             title: "A long list under its header",
             about: "`rows_column` (and `rows_body`) lays out only the rows in view, with the header inside the same scroll, so the bar still runs the full height.",
             run: long_list,
+        },
+        Example {
+            id: "lists_and_more",
+            title: "Lists among other content",
+            about: "`list_column` (and `list_body`) gives one closure a `List`: draw anything through it, and call `rows` for each long list.",
+            run: lists_and_more,
         },
         Example {
             id: "rows",
@@ -267,6 +276,28 @@ fn long_list(ui: &mut Ui, _state: &mut State) {
                 }
             },
         );
+    });
+}
+// end
+
+// example: lists_and_more
+fn lists_and_more(ui: &mut Ui, state: &mut State) {
+    let size = egui::vec2(ui.available_width(), 200.0);
+    ui.allocate_ui(size, |ui| {
+        ui.set_min_size(size);
+        kit::page::list_column(ui, "gallery-list", Some(320.0), |list| {
+            let short = state.flag("short-list");
+            if list.button("Toggle").clicked() {
+                *short = !*short;
+            }
+            let count = if *short { 50 } else { 5_000 };
+            list.rows(18.0, count, |ui, range| {
+                for n in range {
+                    ui.label(format!("Row {} of {count}", n + 1));
+                }
+            });
+            list.label("After the list.");
+        });
     });
 }
 // end
