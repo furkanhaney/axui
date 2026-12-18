@@ -106,6 +106,9 @@ pub fn search_field(
             edit.request_focus();
         }
     }
+    // The editor's scope left the layout cursor at the end of the editor lane, short of the
+    // capsule's right edge; the next widget in a row belongs after the capsule.
+    ui.advance_cursor_after_rect(rect);
     // Callers that attach chrome beneath the field need the WHOLE capsule geometry, while the
     // response's id/focus/interaction still belong to the text editor inside it.
     let mut response = edit;
@@ -233,6 +236,8 @@ fn capsule_text_input(
         egui::StrokeKind::Inside,
     );
     crate::components::focus_ring_at(ui.painter(), rect, active, crate::design::geometry::pill(HEIGHT));
+    // As in [`search_field`]: the next widget in a row goes after the capsule, not the lane.
+    ui.advance_cursor_after_rect(rect);
     let mut response = edit;
     response.rect = rect;
     response

@@ -2235,3 +2235,46 @@ fn band_chip_without_its_painted_shapes_fails_the_focus_visible_contract() {
         "band_chip · shapes withheld (red witness)",
     );
 }
+
+/// A text field or search field in a row leaves the next widget after its capsule. Its
+/// editor lane ends inside the capsule, and the cursor used to stop there, so a button
+/// placed beside a field overlapped the field's right end.
+#[test]
+fn fields_in_a_row_advance_past_their_capsule() {
+    let ctx = egui::Context::default();
+    crate::design::typography::install_fonts(&ctx);
+    let gaps = std::cell::RefCell::new(Vec::new());
+    let _ = ctx.run(raw_input(600.0, 100.0), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let spacing = ui.spacing().item_spacing.x;
+                let mut text = "value".to_string();
+                let field = crate::components::controls::text_field(
+                    ui,
+                    &mut text,
+                    160.0,
+                    crate::components::labels::A11y("Name"),
+                    crate::components::labels::Placeholder("Name"),
+                );
+                gaps.borrow_mut()
+                    .push(ui.next_widget_position().x - field.rect.right() - spacing);
+                let search = crate::components::controls::search_field(
+                    ui,
+                    &mut text,
+                    160.0,
+                    crate::components::labels::A11y("Search"),
+                    crate::components::labels::ClearLabel("Clear"),
+                    crate::components::labels::Placeholder("Search"),
+                );
+                gaps.borrow_mut()
+                    .push(ui.next_widget_position().x - search.rect.right() - spacing);
+            });
+        });
+    });
+    for gap in gaps.borrow().iter() {
+        assert!(
+            gap.abs() < 0.5,
+            "the next widget starts {gap} pt off the capsule's end plus spacing"
+        );
+    }
+}
