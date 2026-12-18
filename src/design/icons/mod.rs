@@ -1004,6 +1004,29 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line((12.0, 13.5), (16.5, 8.5));
             p.circle_filled(pt(12.0, 13.5), sw * 0.9, color);
         }
+        Icon::Nonogram => {
+            // The grid, lower right: three columns at x 9..21, three rows at y 9..21.
+            poly(&[(9.0, 9.0), (21.0, 9.0), (21.0, 21.0), (9.0, 21.0)], true);
+            line((13.0, 9.0), (13.0, 21.0));
+            line((17.0, 9.0), (17.0, 21.0));
+            line((9.0, 13.0), (21.0, 13.0));
+            line((9.0, 17.0), (21.0, 17.0));
+            // The picture: a few cells filled.
+            for (cx, cy) in [(9.0, 9.0), (13.0, 13.0), (17.0, 13.0), (13.0, 17.0)] {
+                p.rect_filled(
+                    Rect::from_min_max(pt(cx, cy), pt(cx + 4.0, cy + 4.0)),
+                    0.0,
+                    color,
+                );
+            }
+            // The clues: a tick above each column, one left of each row.
+            for x in [11.0, 15.0, 19.0] {
+                line((x, 3.5), (x, 5.5));
+            }
+            for y in [11.0, 15.0, 19.0] {
+                line((3.5, y), (5.5, y));
+            }
+        }
         Icon::Undescribed => {
             // A question mark: the hook's arc from upper-left round to the right and down to
             // the stem, then a detached dot. Drawn rather than typed so it sits on the same

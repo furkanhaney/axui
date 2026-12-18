@@ -200,6 +200,9 @@ pub enum Icon {
     Play,
     /// Pause: two upright bars — hold playback where it is.
     Pause,
+    /// Nonograms: a 3×3 grid with a picture's cells filled, its clue ticks above
+    /// and to the left.
+    Nonogram,
     /// A capability this build cannot describe: a question mark. Deliberately the ONE glyph
     /// that names an absence — it labels the badge a plugin earns by requesting an authority
     /// newer than the reader's Atlas, where inventing a friendlier icon would misreport what
@@ -210,7 +213,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 93] = [
+    pub const ALL: [Self; 94] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -303,6 +306,7 @@ impl Icon {
         Self::Keycap,
         Self::Play,
         Self::Pause,
+        Self::Nonogram,
         Self::Undescribed,
     ];
 
@@ -402,6 +406,7 @@ impl Icon {
             Self::Keycap => "Keycap",
             Self::Play => "Play",
             Self::Pause => "Pause",
+            Self::Nonogram => "Nonogram",
             Self::Undescribed => "Undescribed",
         }
     }
