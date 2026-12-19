@@ -343,23 +343,6 @@ pub fn stage_bg_for(theme: u8) -> Color32 {
     }
 }
 
-/// Stable and development channel colors for the vector brandmark. The desktop assets use
-/// the same identities: stable is teal/blue, continuously updated development is green.
-///
-/// These are BRAND identity, not chrome: they are the same in both themes, and a brandmark
-/// that followed the app theme would stop being the brandmark. They live here anyway, beside
-/// the theme literals, because this module is the one place a colour literal is allowed to be
-/// written — and `icons.rs` re-exports them, so every caller keeps the name it already used.
-///
-/// That placement is also the paydown: stating one identity took one waiver and stating the
-/// second took another, purely because the waiver lookback reaches three lines and the second
-/// pair sat past it. Two waivers for one decision is the thing the waiver count exists to
-/// discourage, and a colour definition belongs with the colour definitions.
-pub const STABLE_BRAND_ACCENT: Color32 = Color32::from_rgb(0x4a, 0xe0, 0xcd);
-pub const STABLE_BRAND_BODY: Color32 = Color32::from_rgb(0x18, 0x2e, 0x54);
-pub const DEVELOPMENT_BRAND_ACCENT: Color32 = Color32::from_rgb(0x4a, 0xe6, 0x7e);
-pub const DEVELOPMENT_BRAND_BODY: Color32 = Color32::from_rgb(0x14, 0x3d, 0x37);
-
 /// The stage backdrop for the active theme.
 pub fn stage_bg() -> Color32 {
     stage_bg_for(current_theme())
@@ -843,7 +826,7 @@ pub fn layer_legend_polygon_ink() -> Color32 {
     Color32::from_rgb(0xf0, 0xb4, 0x4a)
 }
 
-/// See [`layer_legend_point_ink`]. The Atlas brandmark teal the Paint icon is itself drawn in
+/// See [`layer_legend_point_ink`]. The teal the Paint icon is itself drawn in
 /// (`icons::draw_icon`), so glyph and legend cannot drift apart.
 pub fn layer_legend_paint_ink() -> Color32 {
     Color32::from_rgb(0x4a, 0xe0, 0xcd)

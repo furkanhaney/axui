@@ -1144,19 +1144,6 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
     }
 }
 
-/// The brand mark — the living orb — lives in its own file so both stay short; the public
-/// half is re-exported here so every caller keeps the `icons::` path it already uses.
-#[path = "brandmark.rs"]
-mod icons_brandmark;
-pub use icons_brandmark::{
-    draw_brandmark_anim, OrbPaint, DEVELOPMENT_BRAND_ACCENT, DEVELOPMENT_BRAND_BODY,
-    STABLE_BRAND_ACCENT, STABLE_BRAND_BODY,
-};
-// Only `icons_tests` reaches for the colour lerp; the runtime callers all live inside
-// the brandmark file itself.
-#[cfg(test)]
-pub(crate) use icons_brandmark::lerp_col;
-
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
