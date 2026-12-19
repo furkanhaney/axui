@@ -1039,6 +1039,19 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 }
             }
         }
+        Icon::Scale => {
+            // Drift: a bathroom scale from above. The platform is a rounded square; near
+            // its top edge a dial window, an upper arc, with the needle leaning right.
+            p.rect_stroke(
+                Rect::from_min_max(pt(4.0, 4.0), pt(20.0, 20.0)),
+                3.0 * scale,
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+            arc((12.0, 12.0), 4.5, 200.0, 340.0, color);
+            line((12.0, 12.0), (14.2, 8.4));
+            line((9.0, 16.5), (15.0, 16.5));
+        }
         Icon::Undescribed => {
             // A question mark: the hook's arc from upper-left round to the right and down to
             // the stem, then a detached dot. Drawn rather than typed so it sits on the same

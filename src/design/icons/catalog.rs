@@ -205,6 +205,8 @@ pub enum Icon {
     Nonogram,
     /// Dots and Boxes: a 3×3 grid of dots, one box closed and a second half drawn.
     Dots,
+    /// Drift: a bathroom scale seen from above, a dial window with its needle.
+    Scale,
     /// A capability this build cannot describe: a question mark. Deliberately the ONE glyph
     /// that names an absence — it labels the badge a plugin earns by requesting an authority
     /// newer than the reader's Atlas, where inventing a friendlier icon would misreport what
@@ -215,7 +217,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 95] = [
+    pub const ALL: [Self; 96] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -310,6 +312,7 @@ impl Icon {
         Self::Pause,
         Self::Nonogram,
         Self::Dots,
+        Self::Scale,
         Self::Undescribed,
     ];
 
@@ -411,6 +414,7 @@ impl Icon {
             Self::Pause => "Pause",
             Self::Nonogram => "Nonogram",
             Self::Dots => "Dots",
+            Self::Scale => "Scale",
             Self::Undescribed => "Undescribed",
         }
     }
