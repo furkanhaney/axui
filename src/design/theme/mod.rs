@@ -53,10 +53,18 @@ pub enum Family {
     Forest,
     /// Raspberry and blush: lively, with some strength in it.
     Rose,
+    /// Cosmic latte and its negative: the colour of starlight, and of the space between.
+    Cosmic,
 }
 
 impl Family {
-    pub const ALL: [Self; 4] = [Self::Graphite, Self::Deep, Self::Forest, Self::Rose];
+    pub const ALL: [Self; 5] = [
+        Self::Graphite,
+        Self::Deep,
+        Self::Forest,
+        Self::Rose,
+        Self::Cosmic,
+    ];
 
     /// The name a card or a menu shows.
     #[must_use]
@@ -66,6 +74,7 @@ impl Family {
             Self::Deep => "Deep",
             Self::Forest => "Forest",
             Self::Rose => "Rose",
+            Self::Cosmic => "Cosmic",
         }
     }
 
@@ -77,6 +86,7 @@ impl Family {
             Self::Deep => "deep",
             Self::Forest => "forest",
             Self::Rose => "rose",
+            Self::Cosmic => "cosmic",
         }
     }
 
@@ -143,7 +153,7 @@ impl Theme {
     pub const LIGHT: Self = Family::Graphite.light();
 
     /// Every look, family by family, light before dark.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Family::Graphite.light(),
         Family::Graphite.dark(),
         Family::Deep.light(),
@@ -152,6 +162,8 @@ impl Theme {
         Family::Forest.dark(),
         Family::Rose.light(),
         Family::Rose.dark(),
+        Family::Cosmic.light(),
+        Family::Cosmic.dark(),
     ];
 
     #[must_use]
@@ -184,6 +196,8 @@ impl Theme {
             (Family::Forest, Mode::Light) => 5,
             (Family::Rose, Mode::Dark) => 6,
             (Family::Rose, Mode::Light) => 7,
+            (Family::Cosmic, Mode::Dark) => 8,
+            (Family::Cosmic, Mode::Light) => 9,
         }
     }
 
@@ -209,6 +223,8 @@ impl Theme {
             (Family::Forest, Mode::Light) => "Forest Light",
             (Family::Rose, Mode::Dark) => "Rose Dark",
             (Family::Rose, Mode::Light) => "Rose Light",
+            (Family::Cosmic, Mode::Dark) => "Cosmic Dark",
+            (Family::Cosmic, Mode::Light) => "Cosmic Light",
         }
     }
 
@@ -224,6 +240,8 @@ impl Theme {
             (Family::Forest, Mode::Light) => "forest-light",
             (Family::Rose, Mode::Dark) => "rose-dark",
             (Family::Rose, Mode::Light) => "rose-light",
+            (Family::Cosmic, Mode::Dark) => "cosmic-dark",
+            (Family::Cosmic, Mode::Light) => "cosmic-light",
         }
     }
 

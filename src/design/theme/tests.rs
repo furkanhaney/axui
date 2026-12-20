@@ -50,7 +50,7 @@ fn every_family_has_both_modes_with_matching_palettes() {
 
 #[test]
 fn unknown_ids_and_values_fall_back_to_dark() {
-    assert_eq!(Theme::from_id(8), Theme::DARK);
+    assert_eq!(Theme::from_id(10), Theme::DARK);
     assert_eq!(Theme::from_id(255), Theme::DARK);
     assert_eq!(Theme::from_value("mauve"), None);
     assert_eq!(Theme::default(), Theme::DARK);
@@ -99,6 +99,8 @@ fn the_canonical_pref_is_uniform() {
             "forest-dark",
             "rose-light",
             "rose-dark",
+            "cosmic-light",
+            "cosmic-dark",
             "dark",
             "light",
             "deep",

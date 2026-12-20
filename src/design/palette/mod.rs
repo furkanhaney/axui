@@ -261,6 +261,62 @@ pub const ROSE_LIGHT: Palette = Palette {
     is_light: true,
 };
 
+/// Cosmic light: the ground is cosmic latte, `#FFF8E7`, the average colour of the
+/// universe's starlight (Baldry and Glazebrook, 2002). Every other value follows a rule:
+/// cards sit halfway from the latte to white, the well and the edge step down from it by
+/// Graphite light's own offsets, and the ink is the latte's negative, `#000718`. The text
+/// tiers are that ink mixed 25% and 42% of the way toward the ground. The accent is the
+/// latte's complementary hue (42.5° + 180° = 222.5°), deep enough for 7:1 on a card.
+pub const COSMIC_LIGHT: Palette = Palette {
+    bg: Color32::from_rgb(0xff, 0xf8, 0xe7),
+    panel: Color32::from_rgb(0xff, 0xfc, 0xf3),
+    well: Color32::from_rgb(0xf5, 0xee, 0xdd),
+    edge: Color32::from_rgb(0xe1, 0xda, 0xc9),
+    fg: Color32::from_rgb(0x00, 0x07, 0x18),
+    fg_dim: Color32::from_rgb(0x40, 0x43, 0x4c),
+    fg_faint: Color32::from_rgb(0x6b, 0x6c, 0x6f),
+    accent: Color32::from_rgb(0x27, 0x4c, 0xa5),
+    accent_soft: Color32::from_rgb(0xcf, 0xd5, 0xe2),
+    ok: Color32::from_rgb(0x26, 0x6c, 0x43),
+    danger: Color32::from_rgb(0xb5, 0x3a, 0x2a),
+    danger_fill: Color32::from_rgb(0x9a, 0x30, 0x22),
+    danger_wash: Color32::from_rgb(0xfa, 0xdf, 0xda),
+    danger_edge: Color32::from_rgb(0x8f, 0x2a, 0x1d),
+    warn: Color32::from_rgb(0xe0, 0xa0, 0x50),
+    // The ground itself: the latte reads 7.45:1 on the accent.
+    on_accent: Color32::from_rgb(0xff, 0xf8, 0xe7),
+    star: Color32::from_rgb(0xff, 0xd6, 0x0a),
+    is_light: true,
+};
+
+/// Cosmic dark: Cosmic light's photographic negative, value for value, so the ground is
+/// `255 − cosmic latte` = `#000718`, the dark between the stars, and the ink is the latte.
+/// Negating reverses depth, so the panel is the negative of the light well and the well the
+/// negative of the light panel: cards still rise and wells still sink. The accent cannot
+/// be negated (that would give orange), so it keeps the complementary hue, 222.5°, lifted
+/// to 7:1 on a card. The danger, warn and star tokens are Dark's, as in every dark theme.
+pub const COSMIC: Palette = Palette {
+    bg: Color32::from_rgb(0x00, 0x07, 0x18),
+    panel: Color32::from_rgb(0x0a, 0x11, 0x22),
+    well: Color32::from_rgb(0x00, 0x03, 0x0c),
+    edge: Color32::from_rgb(0x1e, 0x25, 0x36),
+    fg: Color32::from_rgb(0xff, 0xf8, 0xe7),
+    fg_dim: Color32::from_rgb(0xbf, 0xbc, 0xb3),
+    fg_faint: Color32::from_rgb(0x94, 0x93, 0x90),
+    accent: Color32::from_rgb(0x76, 0x9c, 0xf9),
+    accent_soft: Color32::from_rgb(0x22, 0x30, 0x51),
+    ok: Color32::from_rgb(0x7f, 0xb8, 0x8a),
+    danger: Color32::from_rgb(0xe0, 0x62, 0x5a),
+    danger_fill: Color32::from_rgb(0x8f, 0x2f, 0x28),
+    danger_wash: Color32::from_rgb(0x3a, 0x1c, 0x1a),
+    danger_edge: Color32::from_rgb(0xd0, 0x55, 0x4c),
+    warn: Color32::from_rgb(0xe0, 0xa0, 0x50),
+    // The ground again: navy on the accent, 7.56:1.
+    on_accent: Color32::from_rgb(0x00, 0x07, 0x18),
+    star: Color32::from_rgb(0xff, 0xd6, 0x0a),
+    is_light: false,
+};
+
 /// The palettes supplied by an application that embeds the kit.
 ///
 /// The built-in ids are a closed set (`0..=BUILT_IN_LAST`). A host reserves ids above that
@@ -272,7 +328,7 @@ pub const ROSE_LIGHT: Palette = Palette {
 /// The first host that did not — Lernara Desktop, which carries six user-selectable themes
 /// from its web app — could register only one of them and had no way to express the rest.
 /// A slice costs the same at the one-palette call site and does not cap the host at one.
-/// The highest id reserved for built-in themes. 0..=7 are in use (see
+/// The highest id reserved for built-in themes. 0..=9 are in use (see
 /// `theme::Theme::id`); the rest are room for more. Host palettes take ids above it.
 pub const BUILT_IN_LAST: u8 = 15;
 
@@ -503,6 +559,8 @@ pub fn palette(theme: u8) -> &'static Palette {
         5 => &FOREST_LIGHT,
         6 => &ROSE,
         7 => &ROSE_LIGHT,
+        8 => &COSMIC,
+        9 => &COSMIC_LIGHT,
         _ => &DARK,
     }
 }

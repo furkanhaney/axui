@@ -95,6 +95,8 @@ fn wcag_1_4_11_non_text_contrast_matrix_is_green() {
         ("forest-light", &FOREST_LIGHT),
         ("rose", &ROSE),
         ("rose-light", &ROSE_LIGHT),
+        ("cosmic", &COSMIC),
+        ("cosmic-light", &COSMIC_LIGHT),
     ] {
         let faults = non_text_contrast_faults(&non_text_contrast_matrix(palette));
         assert!(
@@ -115,6 +117,8 @@ fn wcag_1_4_11_matrix_colours_are_emitted_by_real_kit_paint() {
         ("forest-light", &FOREST_LIGHT),
         ("rose", &ROSE),
         ("rose-light", &ROSE_LIGHT),
+        ("cosmic", &COSMIC),
+        ("cosmic-light", &COSMIC_LIGHT),
     ] {
         let theme_id = match theme {
             "dark" => 0,
@@ -125,6 +129,8 @@ fn wcag_1_4_11_matrix_colours_are_emitted_by_real_kit_paint() {
             "forest-light" => 5,
             "rose" => 6,
             "rose-light" => 7,
+            "cosmic" => 8,
+            "cosmic-light" => 9,
             _ => unreachable!(),
         };
         let matrix = non_text_contrast_matrix(palette);
