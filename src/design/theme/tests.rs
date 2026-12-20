@@ -86,7 +86,12 @@ fn the_canonical_pref_is_uniform() {
     let PrefKind::Choice { options } = &pref.kind else {
         panic!("theme is a Choice");
     };
-    let values: Vec<&str> = options.iter().map(|o| o.value.as_str()).collect();
+    // Theme files the user tests write run in this process too; their slugs start "test-".
+    let values: Vec<&str> = options
+        .iter()
+        .map(|o| o.value.as_str())
+        .filter(|value| !value.starts_with("test-"))
+        .collect();
     assert_eq!(
         values,
         [
@@ -114,7 +119,12 @@ fn the_canonical_pref_is_uniform() {
     let PrefKind::Choice { options } = &end.kind else {
         panic!("fleet theme is a Choice");
     };
-    let values: Vec<&str> = options.iter().map(|o| o.value.as_str()).collect();
+    // Theme files the user tests write run in this process too; their slugs start "test-".
+    let values: Vec<&str> = options
+        .iter()
+        .map(|o| o.value.as_str())
+        .filter(|value| !value.starts_with("test-"))
+        .collect();
     assert_eq!(
         values.len(),
         Theme::ALL.len() + 4,

@@ -93,7 +93,7 @@ fn parse_scalar_reads_back_every_shape_render_scalar_writes() {
 fn render_values_then_parse_flat_toml_round_trips_every_pref() {
     let schema = test_schema();
     let values = vec![PrefValue::Bool(false), PrefValue::Str("deep".to_string())];
-    let text = render_values(&schema, &values);
+    let text = render_values(&schema, &values, &[None, None]);
 
     let parsed = parse_flat_toml(&text).expect("rendered values must always parse");
     let resolved = resolve_values(&schema, &parsed);
@@ -366,6 +366,40 @@ fn a_choice_value_outside_its_options_falls_back_to_default() {
         "dark",
         "an out-of-list choice must fall back to default"
     );
+    assert_eq!(store.stored_choice("theme"), "purple", "but it is kept");
+}
+
+#[test]
+fn an_unknown_choice_survives_a_write_to_another_pref() {
+    let dir = Scratch::new("choice-kept");
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let path = dir.0.join("settings.toml");
+    std::fs::write(&path, "theme = \"purple\"\nlive_io_rates = true\n").unwrap();
+
+    let mut store = Store::open(&dir.0, test_schema());
+    store.set_bool("live_io_rates", false);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("theme = \"purple\""), "{text}");
+
+    // Choosing a known value replaces it.
+    store.set_choice("theme", "dark");
+    assert_eq!(store.stored_choice("theme"), "dark");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("theme = \"dark\""), "{text}");
+}
+
+#[test]
+fn poll_reports_a_change_between_two_unknown_choices() {
+    let dir = Scratch::new("choice-kept-poll");
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let path = dir.0.join("settings.toml");
+    std::fs::write(&path, "theme = \"purple\"\n").unwrap();
+
+    let mut store = Store::open(&dir.0, test_schema());
+    std::fs::write(&path, "theme = \"mauve\"\n").unwrap();
+    assert_eq!(store.poll(), vec!["theme"]);
+    assert_eq!(store.stored_choice("theme"), "mauve");
+    assert_eq!(store.get_choice("theme"), "dark");
 }
 
 #[test]

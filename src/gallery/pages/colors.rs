@@ -17,6 +17,8 @@ pub(super) const PAGE: Page = Page {
         "design::palette::current",
         "design::palette::accent",
         "design::palette::Palette",
+        "components::theme_thumbnail::paint",
+        "components::theme_thumbnail::ASPECT",
     ],
     accessibility: &[
         "Text roles (fg, fg_dim, fg_faint) keep WCAG contrast against bg, panel and well \
@@ -37,6 +39,13 @@ pub(super) const PAGE: Page = Page {
             about: "The accent marks selection and the primary action; the rest carry status.",
             run: signals,
         },
+        Example {
+            id: "thumbnails",
+            title: "Theme thumbnails",
+            about: "A whole palette as a tiny window, for a theme picker: any palette, \
+                    not only the one in use.",
+            run: thumbnails,
+        },
     ],
     source: include_str!("colors.rs"),
 };
@@ -55,6 +64,18 @@ fn surfaces(ui: &mut Ui, _state: &mut State) {
             ("fg_faint", pal.fg_faint),
         ] {
             swatch(ui, name, color);
+        }
+    });
+}
+// end
+
+// example: thumbnails
+fn thumbnails(ui: &mut Ui, _state: &mut State) {
+    ui.horizontal(|ui| {
+        for theme in [0, 9] {
+            let size = Vec2::new(160.0, 160.0 * crate::components::theme_thumbnail::ASPECT);
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            crate::components::theme_thumbnail::paint(ui.painter(), rect, palette::palette(theme));
         }
     });
 }

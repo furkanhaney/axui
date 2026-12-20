@@ -337,6 +337,12 @@ pub struct Store {
     /// reports no change.
     values_path: Option<PathBuf>,
     values: Vec<PrefValue>,
+    /// Per pref, a `Choice` value found on disk that is not among the options this build
+    /// knows. It reads as the default ([`Store::get_choice`]) but is kept: written back
+    /// unchanged by any later write, and readable through [`Store::stored_choice`]. So a
+    /// value written by something that knows more (a theme made after this app started, a
+    /// newer build) is never erased by something that knows less.
+    kept: Vec<Option<String>>,
     /// When [`Store::poll_throttled`] last actually polled — `None` until its first call, so
     /// the first call always polls. Untouched by [`Store::poll`], which stays raw on purpose.
     last_throttled_poll: Option<Instant>,
@@ -396,10 +402,12 @@ impl Store {
                 dir.display()
             );
             let values = default_values(&schema);
+            let kept = vec![None; values.len()];
             return Self {
                 schema,
                 values_path: None,
                 values,
+                kept,
                 last_throttled_poll: None,
                 last_write: 0,
             };
@@ -407,11 +415,15 @@ impl Store {
 
         let path = dir.join(VALUES_FILE);
         let existed = path.exists();
+        let mut kept = vec![None; schema.prefs.len()];
         let values = match std::fs::read_to_string(&path)
             .ok()
             .and_then(|text| parse_flat_toml(&text))
         {
-            Some(parsed) => resolve_values(&schema, &parsed),
+            Some(parsed) => {
+                kept = kept_choices(&schema, &parsed);
+                resolve_values(&schema, &parsed)
+            }
             None => {
                 // A file that exists but failed to parse is left untouched — never clobbered —
                 // and the seed is not applied to it either: never-clobber wins over seeding.
@@ -421,7 +433,8 @@ impl Store {
                     apply_seed(&schema, default_values(&schema), seed)
                 };
                 if !existed {
-                    if let Err(err) = write_atomic(&path, &render_values(&schema, &values)) {
+                    let text = render_values(&schema, &values, &kept);
+                    if let Err(err) = write_atomic(&path, &text) {
                         eprintln!(
                             "prefs({}): could not write {}: {err}",
                             schema.app,
@@ -441,6 +454,7 @@ impl Store {
             schema,
             values_path: Some(path),
             values,
+            kept,
             last_throttled_poll: None,
             last_write: 0,
         }
@@ -452,10 +466,12 @@ impl Store {
     #[must_use]
     pub fn ephemeral(schema: PrefSchema) -> Self {
         let values = default_values(&schema);
+        let kept = vec![None; values.len()];
         Self {
             schema,
             values_path: None,
             values,
+            kept,
             last_throttled_poll: None,
             last_write: 0,
         }
@@ -485,6 +501,21 @@ impl Store {
         match self.value_of(key) {
             Some(PrefValue::Str(value)) => value.as_str(),
             _ => "",
+        }
+    }
+
+    /// A `Choice` pref's value as it stands on disk, even one outside the options this
+    /// build declares (which [`Self::get_choice`] reads as the default). For a reader that
+    /// can learn new options at run time, such as the theme, which reloads the theme
+    /// files when it meets a name it does not know.
+    #[must_use]
+    pub fn stored_choice(&self, key: &str) -> &str {
+        let Some(index) = self.schema.prefs.iter().position(|pref| pref.key == key) else {
+            return "";
+        };
+        match &self.kept[index] {
+            Some(value) => value.as_str(),
+            None => self.get_choice(key),
         }
     }
 
@@ -526,14 +557,16 @@ impl Store {
             return Vec::new();
         };
         let fresh = resolve_values(&self.schema, &parsed);
+        let fresh_kept = kept_choices(&self.schema, &parsed);
         let mut changed = Vec::new();
         for (index, pref) in self.schema.prefs.iter().enumerate() {
-            if self.values[index] != fresh[index] {
+            if self.values[index] != fresh[index] || self.kept[index] != fresh_kept[index] {
                 changed.push(pref.key);
             }
         }
         if !changed.is_empty() {
             self.values = fresh;
+            self.kept = fresh_kept;
         }
         changed
     }
@@ -579,12 +612,13 @@ impl Store {
         let Some(index) = self.schema.prefs.iter().position(|pref| pref.key == key) else {
             return;
         };
-        if self.values[index] == value {
+        if self.values[index] == value && self.kept[index].is_none() {
             return;
         }
         self.values[index] = value;
+        self.kept[index] = None;
         if let Some(path) = &self.values_path {
-            let text = render_values(&self.schema, &self.values);
+            let text = render_values(&self.schema, &self.values, &self.kept);
             if let Err(err) = write_atomic(path, &text) {
                 eprintln!(
                     "prefs({}): could not write {}: {err}",
@@ -677,13 +711,42 @@ fn resolve_values(schema: &PrefSchema, parsed: &[(String, RawScalar)]) -> Vec<Pr
 /// The values file's rendered text: the format marker, then every schema pref in order. Always
 /// writes every declared pref — never a partial file — so the file on disk is a complete,
 /// self-describing snapshot a person can diff against the schema file beside it.
-fn render_values(schema: &PrefSchema, values: &[PrefValue]) -> String {
+fn render_values(schema: &PrefSchema, values: &[PrefValue], kept: &[Option<String>]) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{SCHEMA_VERSION_KEY} = {VALUES_FORMAT_VERSION}");
-    for (pref, value) in schema.prefs.iter().zip(values) {
-        let _ = writeln!(out, "{} = {}", pref.key, render_scalar(value));
+    for ((pref, value), kept) in schema.prefs.iter().zip(values).zip(kept) {
+        let scalar = match kept {
+            Some(kept) => toml_quote(kept),
+            None => render_scalar(value),
+        };
+        let _ = writeln!(out, "{} = {}", pref.key, scalar);
     }
     out
+}
+
+/// Per pref, the on-disk `Choice` value that `resolve_values` replaced with the default
+/// because it is not among the options: see `Store::kept`.
+fn kept_choices(schema: &PrefSchema, parsed: &[(String, RawScalar)]) -> Vec<Option<String>> {
+    schema
+        .prefs
+        .iter()
+        .map(|pref| {
+            let PrefKind::Choice { options } = &pref.kind else {
+                return None;
+            };
+            parsed
+                .iter()
+                .find(|(key, _)| key == pref.key)
+                .and_then(|(_, value)| match value {
+                    RawScalar::Str(value)
+                        if !options.iter().any(|option| &option.value == value) =>
+                    {
+                        Some(value.clone())
+                    }
+                    _ => None,
+                })
+        })
+        .collect()
 }
 
 fn render_scalar(value: &PrefValue) -> String {

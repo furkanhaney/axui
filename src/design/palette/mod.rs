@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 #[path = "scene.rs"]
 mod scene_palette;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     /// window / canvas backdrop
     pub bg: Color32,
@@ -360,6 +361,10 @@ pub fn install_host_palettes(palettes: &[(u8, &'static Palette)]) {
             "host palette ids must not overlap the built-in ids 0..=15"
         );
         assert!(
+            *theme < crate::design::theme::user::USER_FIRST,
+            "host palette ids stop below 128, where theme files' ids begin"
+        );
+        assert!(
             !palettes[..index].iter().any(|(other, _)| other == theme),
             "host palette id {theme} registered twice"
         );
@@ -542,6 +547,9 @@ pub fn application_icon_ink(name: &str) -> Color32 {
 pub fn palette(theme: u8) -> &'static Palette {
     if let Some(scene) = scene_palette::selected() {
         return scene;
+    }
+    if theme >= crate::design::theme::user::USER_FIRST {
+        return crate::design::theme::user::palette(theme).unwrap_or(&DARK);
     }
     if theme > BUILT_IN_LAST {
         let hosts = HOST_PALETTES

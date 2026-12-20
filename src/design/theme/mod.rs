@@ -36,6 +36,8 @@
 use crate::app::prefs::{ChoiceOption, PrefDef, PrefKind, PrefValue, Store};
 use crate::design::palette;
 
+pub mod user;
+
 /// The canonical key the theme pref is stored under — what [`theme_pref`]
 /// declares and [`Theme::read`]/[`Theme::write`] address.
 pub const THEME_KEY: &str = "theme";
@@ -55,9 +57,12 @@ pub enum Family {
     Rose,
     /// Cosmic latte and its negative: the colour of starlight, and of the space between.
     Cosmic,
+    /// A family read from a theme file (see [`user`]), by its index in load order.
+    User(u8),
 }
 
 impl Family {
+    /// The built-in families. [`Family::all`] adds those from theme files.
     pub const ALL: [Self; 5] = [
         Self::Graphite,
         Self::Deep,
@@ -66,10 +71,26 @@ impl Family {
         Self::Cosmic,
     ];
 
+    /// Every family a picker offers: the built-ins, then theme files' by name.
+    #[must_use]
+    pub fn all() -> Vec<Self> {
+        Self::ALL
+            .into_iter()
+            .chain(user::families().into_iter().map(Self::User))
+            .collect()
+    }
+
+    /// Whether this family is one of the compiled-in ones.
+    #[must_use]
+    pub const fn is_builtin(self) -> bool {
+        !matches!(self, Self::User(_))
+    }
+
     /// The name a card or a menu shows.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
+            Self::User(index) => user::name(index),
             Self::Graphite => "Graphite",
             Self::Deep => "Deep",
             Self::Forest => "Forest",
@@ -80,8 +101,9 @@ impl Family {
 
     /// The lowercase name stored values are built from.
     #[must_use]
-    pub const fn value(self) -> &'static str {
+    pub fn value(self) -> &'static str {
         match self {
+            Self::User(index) => user::slug(index),
             Self::Graphite => "graphite",
             Self::Deep => "deep",
             Self::Forest => "forest",
@@ -152,7 +174,7 @@ impl Theme {
     /// Graphite, light.
     pub const LIGHT: Self = Family::Graphite.light();
 
-    /// Every look, family by family, light before dark.
+    /// Every built-in look, family by family, light before dark.
     pub const ALL: [Self; 10] = [
         Family::Graphite.light(),
         Family::Graphite.dark(),
@@ -165,6 +187,15 @@ impl Theme {
         Family::Cosmic.light(),
         Family::Cosmic.dark(),
     ];
+
+    /// Every look a picker offers: the built-ins, then theme files'.
+    #[must_use]
+    pub fn all() -> Vec<Self> {
+        Family::all()
+            .into_iter()
+            .flat_map(|family| Mode::ALL.map(|mode| Self::new(family, mode)))
+            .collect()
+    }
 
     #[must_use]
     pub const fn new(family: Family, mode: Mode) -> Self {
@@ -198,6 +229,8 @@ impl Theme {
             (Family::Rose, Mode::Light) => 7,
             (Family::Cosmic, Mode::Dark) => 8,
             (Family::Cosmic, Mode::Light) => 9,
+            (Family::User(index), Mode::Dark) => user::USER_FIRST + index * 2,
+            (Family::User(index), Mode::Light) => user::USER_FIRST + index * 2 + 1,
         }
     }
 
@@ -205,6 +238,17 @@ impl Theme {
     /// the same rule `palette::palette` applies to an unknown index.
     #[must_use]
     pub fn from_id(id: u8) -> Self {
+        if let Some(offset) = id.checked_sub(user::USER_FIRST) {
+            if !user::exists(offset / 2) {
+                return Self::default();
+            }
+            let mode = if offset % 2 == 0 {
+                Mode::Dark
+            } else {
+                Mode::Light
+            };
+            return Self::new(Family::User(offset / 2), mode);
+        }
         Self::ALL
             .into_iter()
             .find(|theme| theme.id() == id)
@@ -213,8 +257,9 @@ impl Theme {
 
     /// The human name a menu shows, such as "Forest Light".
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match (self.family, self.mode) {
+            (Family::User(index), mode) => user::label(index, mode),
             (Family::Graphite, Mode::Dark) => "Graphite Dark",
             (Family::Graphite, Mode::Light) => "Graphite Light",
             (Family::Deep, Mode::Dark) => "Deep Dark",
@@ -230,8 +275,9 @@ impl Theme {
 
     /// The string this look is stored as: family and mode, such as "rose-dark".
     #[must_use]
-    pub const fn value(self) -> &'static str {
+    pub fn value(self) -> &'static str {
         match (self.family, self.mode) {
+            (Family::User(index), mode) => user::value(index, mode),
             (Family::Graphite, Mode::Dark) => "graphite-dark",
             (Family::Graphite, Mode::Light) => "graphite-light",
             (Family::Deep, Mode::Dark) => "deep-dark",
@@ -248,8 +294,19 @@ impl Theme {
     /// The inverse of [`Theme::value`], also accepting the values stored before
     /// themes had modes ("dark", "light", "deep", "forest"). `None` for anything
     /// else; callers fall back to [`Theme::default`].
+    ///
+    /// A value naming no built-in is looked up among the theme files, and on a miss the
+    /// folder is rescanned once, so a theme saved since this process started is found.
     #[must_use]
     pub fn from_value(value: &str) -> Option<Self> {
+        Self::builtin_from_value(value).or_else(|| {
+            user::find_or_reload(value).map(|(index, mode)| Self::new(Family::User(index), mode))
+        })
+    }
+
+    /// [`Self::from_value`] among the built-ins and legacy values only.
+    #[must_use]
+    pub fn builtin_from_value(value: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
             .find(|theme| theme.value() == value)
@@ -265,7 +322,11 @@ impl Theme {
     /// schema carries no [`theme_pref`] at all (an unknown key reads as `""`).
     #[must_use]
     pub fn read(store: &Store) -> Self {
-        Self::from_value(store.get_choice(THEME_KEY)).unwrap_or_default()
+        // `stored_choice`, not `get_choice`: a theme file made after this store opened is
+        // not among its options, and the store keeps such a value rather than erasing it.
+        Self::from_value(store.stored_choice(THEME_KEY))
+            .or_else(|| Self::from_value(store.get_choice(THEME_KEY)))
+            .unwrap_or_default()
     }
 
     /// Persist this theme to the store's canonical pref. All of the store's
@@ -289,7 +350,7 @@ impl Theme {
 /// settings file written before modes still loads (the store resets a value
 /// that is not among the options).
 fn theme_options() -> impl Iterator<Item = ChoiceOption> {
-    Theme::ALL
+    Theme::all()
         .into_iter()
         .map(|theme| ChoiceOption::new(theme.value(), theme.label()))
         .chain(

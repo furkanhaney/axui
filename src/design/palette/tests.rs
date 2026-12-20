@@ -224,8 +224,8 @@ fn wcag_1_4_11_exceptions_are_explicit_and_do_not_hide_bad_essential_evidence() 
 /// Shared by the `install_host_palette`/`install_host_palettes` tests in this module:
 /// `HOST_PALETTES` is process-global, so tests that register agree on these ids and
 /// pointers; one id never gets two palettes.
-const SHARED_HOST_ID: u8 = 0xf0;
-const SHARED_HOST_ID_2: u8 = 0xf1;
+const SHARED_HOST_ID: u8 = 0x70;
+const SHARED_HOST_ID_2: u8 = 0x71;
 static SHARED_HOST: Palette = Palette {
     bg: Color32::from_rgb(1, 2, 3),
     panel: Color32::from_rgb(4, 5, 6),
@@ -325,7 +325,7 @@ fn a_host_palette_batch_registers_every_id_independently() {
     assert_eq!(tokens(palette(1)), tokens(&LIGHT));
     assert_eq!(tokens(palette(2)), tokens(&DEEP));
     // An id nobody registered still falls back to dark, batch or no batch.
-    assert_eq!(tokens(palette(0xef)), tokens(&DARK));
+    assert_eq!(tokens(palette(0x6f)), tokens(&DARK));
 
     // Repeating the exact same batch (same ids, same pointers) is the documented idempotent
     // path startup helpers rely on — it must not panic.
@@ -338,11 +338,11 @@ fn a_host_palette_batch_registers_every_id_independently() {
 /// registration of part of a set already there is harmless.
 #[test]
 fn a_second_app_adds_its_own_palettes_beside_the_first() {
-    static OTHER_APP: [(u8, &Palette); 1] = [(0xe0, &SHARED_HOST_2)];
+    static OTHER_APP: [(u8, &Palette); 1] = [(0x60, &SHARED_HOST_2)];
     install_host_palettes(&SHARED_HOST_SET);
     install_host_palettes(&OTHER_APP);
     install_host_palette(SHARED_HOST_ID, &SHARED_HOST);
-    assert!(std::ptr::eq(palette(0xe0), &SHARED_HOST_2));
+    assert!(std::ptr::eq(palette(0x60), &SHARED_HOST_2));
     assert!(std::ptr::eq(palette(SHARED_HOST_ID), &SHARED_HOST));
 }
 
@@ -367,12 +367,19 @@ fn install_host_palette_rejects_the_last_built_in_id() {
     install_host_palette(BUILT_IN_LAST, &SHARED_HOST);
 }
 
+/// Ids from 128 up belong to theme files (`theme::user`); a host may not take one.
+#[test]
+#[should_panic(expected = "host palette ids stop below 128")]
+fn install_host_palette_rejects_a_theme_file_id() {
+    install_host_palette(crate::design::theme::user::USER_FIRST, &SHARED_HOST);
+}
+
 /// The other half of the same pre-`HOST_PALETTES` validation: two pairs in ONE batch sharing
 /// an id. Every other test in this module registers ids through a batch where every id is
 /// distinct, so the intra-batch loop's `!palettes[..index].iter().any(...)` duplicate check
 /// has otherwise never been exercised with a real duplicate. Also safe in any test order,
 /// for the same reason as `install_host_palette_rejects_the_last_built_in_id`.
-static DUPLICATE_ID_BATCH: [(u8, &Palette); 2] = [(0xf3, &SHARED_HOST), (0xf3, &SHARED_HOST)];
+static DUPLICATE_ID_BATCH: [(u8, &Palette); 2] = [(0x73, &SHARED_HOST), (0x73, &SHARED_HOST)];
 
 #[test]
 #[should_panic(expected = "registered twice")]

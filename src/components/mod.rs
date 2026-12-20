@@ -1227,4 +1227,5 @@ pub mod splitter;
 pub mod stat;
 pub mod table;
 pub mod tabs;
+pub mod theme_thumbnail;
 pub mod titlebar;
