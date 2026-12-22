@@ -9,6 +9,14 @@ struct Snapshot {
     anchor: usize,
 }
 
+/// Empties `text` and overwrites what it held, so that a secret is not left in
+/// freed memory.
+pub(crate) fn wipe(text: &mut String) {
+    let mut bytes = std::mem::take(text).into_bytes();
+    bytes.fill(0);
+    std::hint::black_box(&bytes);
+}
+
 /// A document with grapheme-aligned selection and bounded undo/redo history.
 /// No GUI, clipboard, filesystem, locale or normalization side effects.
 #[derive(Clone, Debug)]
@@ -32,6 +40,23 @@ impl Document {
             redo: Vec::new(),
             preedit: None,
         }
+    }
+    /// Overwrites every copy of the text and drops the history. The selection
+    /// stays, for [`Document::remember`].
+    pub(crate) fn forget(&mut self) {
+        for snapshot in self.undo.iter_mut().chain(&mut self.redo) {
+            wipe(&mut snapshot.text);
+        }
+        self.undo.clear();
+        self.redo.clear();
+        wipe(&mut self.state.text);
+    }
+    /// Takes the text up again after [`Document::forget`].
+    pub(crate) fn remember(&mut self, text: &str) {
+        let (caret, anchor) = (self.state.caret, self.state.anchor);
+        self.state.text = text.to_owned();
+        self.set_caret(anchor, false);
+        self.set_caret(caret, true);
     }
     pub fn text(&self) -> &str {
         &self.state.text

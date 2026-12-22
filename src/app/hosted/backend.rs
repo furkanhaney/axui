@@ -98,6 +98,7 @@ pub trait Page {
     fn focused(&self) -> bool;
     fn menu_open(&self) -> bool;
     fn modal_open(&self) -> bool;
+    fn copy_text(&self, value: String);
     fn copy_image(&self, image: &Image);
     /// Whether a text field is taking what is typed.
     fn typing(&self) -> bool;

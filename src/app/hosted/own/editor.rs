@@ -11,7 +11,7 @@ use crate::app::hosted::Key;
 use crate::design::palette::{self, Color};
 use crate::surface::{Point, Rect};
 use crate::text::unicode::{
-    keys, Did, Document, EditKey, EditMods, Layout, LayoutOptions, Presentation,
+    keys, wipe, Did, Document, EditKey, EditMods, Layout, LayoutOptions, Presentation,
 };
 use std::ops::Range;
 use std::rc::Rc;
@@ -31,6 +31,8 @@ pub struct Style<'a> {
     pub wrap: bool,
     /// Whether Tab types one.
     pub tabs: bool,
+    /// No copy of the words is kept between frames, so nothing can be undone.
+    pub private: bool,
 }
 
 /// What happened to a field this frame.
@@ -117,6 +119,12 @@ impl Editor {
         }
     }
 
+    /// Leaves no copy of the words behind, only where the caret is.
+    pub fn forget(&mut self) {
+        self.document.forget();
+        (self.laid, self.drawn, self.counted) = (None, None, None);
+    }
+
     /// The layout of what the field shows now.
     fn lay_out<'l>(
         laid: &'l mut Option<Laid>,
@@ -166,7 +174,11 @@ impl Editor {
         style: &Style<'_>,
         words: &mut String,
     ) -> Edited {
-        self.agree(words);
+        if style.private {
+            self.document.remember(words);
+        } else {
+            self.agree(words);
+        }
         let options = options(rect, style, s.scale);
         if response.hover.is_some() || self.choosing {
             s.out.cursor = Cursor::Text;
@@ -179,6 +191,9 @@ impl Editor {
             self.document.cancel_preedit();
         }
         if self.document.text() != words {
+            if style.private {
+                wipe(words);
+            }
             self.document.text().clone_into(words);
             self.counted = None;
             edited.changed = true;
@@ -471,9 +486,10 @@ impl Editor {
         };
         let corner = Point::new(rect.x, rect.y);
         // The words of a secret are nowhere in the picture's list either.
-        let read: Rc<str> = match style.presentation {
-            Presentation::Password if !hint => "\u{2022}".repeat(words.chars().count()).into(),
-            _ => drawn.words.clone(),
+        let read: Rc<str> = if style.private && !hint {
+            "\u{2022}".repeat(words.chars().count()).into()
+        } else {
+            drawn.words.clone()
         };
         let inside = brush.within(rect);
         if let Some(ground) = &drawn.ground {
@@ -504,7 +520,7 @@ impl Editor {
         }
         // It may stand right after the last pixel of the words.
         brush.fill(at, 0.0, pal.fg);
-        let secret = style.presentation == Presentation::Password;
+        let secret = style.private;
         core.with(|s| s.out.typing = Some(Typing { id, at, secret }));
     }
 

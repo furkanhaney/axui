@@ -53,6 +53,7 @@ pub fn is_boundary(text: &str, byte: usize) -> bool {
 }
 
 mod document;
+pub(crate) use document::wipe;
 pub use document::Document;
 mod presentation;
 pub use presentation::Presentation;

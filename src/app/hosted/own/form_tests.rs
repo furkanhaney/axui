@@ -625,3 +625,55 @@ fn a_shortcut_is_the_pages_even_while_typing() {
     });
     assert_eq!((found, name.as_str()), (1, "a"));
 }
+
+/// Neither the words of a secret nor a history of them stay in its field,
+/// masked or shown, while the caret does.
+#[test]
+fn a_secret_leaves_no_copy_between_frames() {
+    for (secret, revealed) in [(true, false), (false, true), (false, false)] {
+        let private = secret || revealed;
+        let (mut bench, mut words) = (Bench::new(), String::new());
+        let mut give = |events: &[Event]| {
+            go(&mut bench, events, |ctx| {
+                ctx.body(false, |ui| {
+                    let mut entry = Entry::new("Key", 200.0).focus(words.is_empty());
+                    (entry.secret, entry.revealed) = (secret, revealed);
+                    ui.enter(entry, &mut words);
+                });
+            });
+            let kept = bench.core.with(|s| {
+                let kept = s.fields.values().map(|field| field.text().to_owned());
+                kept.collect::<String>()
+            });
+            (words.clone(), kept, bench.wrote("hunt"))
+        };
+        give(&[]);
+        give(&typed("hut"));
+        give(&[key(Key::ArrowLeft)]);
+        let (words, kept, wrote) = give(&typed("n"));
+        assert_eq!(words, "hunt");
+        assert_eq!((kept.is_empty(), wrote), (private, !private));
+        let (undone, ..) = give(&[ctrl(Key::Z)]);
+        assert_eq!(undone, if private { "hunt" } else { "hut" });
+    }
+}
+
+/// A field that always asks for the keyboard still lets Tab leave it.
+#[test]
+fn tab_leaves_a_field_that_asks_for_the_keyboard() {
+    let (mut bench, mut words) = (Bench::new(), String::new());
+    let mut give = |events: &[Event]| {
+        let mut held = false;
+        bench.frame(events, |ctx| {
+            ctx.body(false, |ui| {
+                ui.enter(Entry::new("Key", 200.0).focus(true), &mut words);
+                ui.button(100.0, "Beside");
+            });
+            held = ctx.typing();
+        });
+        held
+    };
+    give(&[]);
+    assert!(give(&[]));
+    assert!(!give(&[key(Key::Tab)]));
+}

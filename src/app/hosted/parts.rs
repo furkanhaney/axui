@@ -40,6 +40,11 @@ pub struct Entry<'a> {
     pub hint: &'a str,
     /// What is typed is hidden, as for a password.
     pub secret: bool,
+    /// Fixed-width, for a code or a key.
+    pub mono: bool,
+    /// A secret shown as it is, fixed-width: like a `secret`, no copy of it is
+    /// kept to undo with.
+    pub revealed: bool,
     /// More than one line of prose, this many of them in view.
     pub lines: Option<usize>,
     /// Takes the keyboard, if it does not have it yet.
@@ -54,6 +59,8 @@ impl<'a> Entry<'a> {
             width,
             hint: "",
             secret: false,
+            mono: false,
+            revealed: false,
             lines: None,
             focus: false,
             prompt: None,
@@ -66,6 +73,15 @@ impl<'a> Entry<'a> {
     pub fn secret(self) -> Self {
         Self {
             secret: true,
+            ..self
+        }
+    }
+    pub fn mono(self) -> Self {
+        Self { mono: true, ..self }
+    }
+    pub fn revealed(self) -> Self {
+        Self {
+            revealed: true,
             ..self
         }
     }

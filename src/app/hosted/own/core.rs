@@ -271,6 +271,8 @@ pub struct State {
     before: Option<(Id, f64)>,
     focus: Option<Id>,
     focus_moved: bool,
+    /// What Tab just took the keyboard from.
+    pub tabbed_from: Option<Id>,
     /// The layer the focus is kept in and what had it before, for every
     /// sheet or menu that is open.
     under: Vec<(u8, Option<Id>)>,
@@ -342,6 +344,7 @@ impl State {
             before: None,
             focus: None,
             focus_moved: false,
+            tabbed_from: None,
             under: Vec::new(),
             measured: HashMap::new(),
             warmth: HashMap::new(),
@@ -392,6 +395,7 @@ impl State {
         self.clicked = None;
         self.double = false;
         self.focus_moved = false;
+        self.tabbed_from = None;
         self.wheel = (0.0, 0.0);
         self.zoom = 1.0;
         self.trail.clear();
@@ -678,6 +682,7 @@ impl State {
             .collect();
         stops.sort_by_key(|region| region.layer);
         let at = stops.iter().position(|r| Some(r.id) == self.focus);
+        self.tabbed_from = self.focus;
         let next = match (at, back) {
             (None, false) => 0,
             (None, true) => stops.len().saturating_sub(1),

@@ -30,6 +30,9 @@ impl Page for Core {
     fn modal_open(&self) -> bool {
         self.with(|s| s.modal_open())
     }
+    fn copy_text(&self, value: String) {
+        self.with(|s| s.clipboard.copy(value));
+    }
     fn copy_image(&self, image: &Image) {
         let (width, height) = image.size();
         let pixels = image.pixels().to_vec();

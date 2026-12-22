@@ -3,7 +3,8 @@ use crate::{
     components::labels::A11y,
     design::typography::Token,
     text::unicode::{
-        press, Did, Document, EditKey, EditMods, Layout, LayoutOptions, Presentation, TextSystem,
+        press, wipe, Did, Document, EditKey, EditMods, Layout, LayoutOptions, Presentation,
+        TextSystem,
     },
 };
 use egui::{Color32, Event, Key, Pos2, Rect, Response, Sense, TextureHandle, Vec2};
@@ -466,6 +467,8 @@ struct EditorStyle {
     token: Token,
     presentation: Presentation,
     capture_tab: bool,
+    /// Nothing of the text is kept between frames, nor any history to undo.
+    private: bool,
 }
 
 /// A multiline prose editor. Text, clipboard and undo retain exact logical UTF-8.
@@ -487,6 +490,7 @@ pub fn editor(
             token,
             presentation: Presentation::Paragraphs,
             capture_tab: false,
+            private: false,
         },
     )
 }
@@ -503,12 +507,14 @@ pub fn code_editor(ui: &mut egui::Ui, text: &mut String, size: Vec2, name: A11y<
             token: Token::Mono,
             presentation: Presentation::Paragraphs,
             capture_tab: true,
+            private: false,
         },
     )
 }
 
 /// Single-line field inside a caller-owned capsule. Existing source stays exact.
 /// New hard separators become spaces; passwords paint one bullet per grapheme.
+/// A password keeps no copy of its text between frames, so it cannot be undone.
 pub fn single_line(
     ui: &mut egui::Ui,
     text: &mut String,
@@ -518,28 +524,51 @@ pub fn single_line(
     placeholder: &str,
     password: bool,
 ) -> Response {
+    let presentation = if password {
+        Presentation::Password
+    } else {
+        Presentation::SingleLine
+    };
+    let style = EditorStyle {
+        token,
+        presentation,
+        capture_tab: false,
+        private: password,
+    };
+    line_with_style(ui, text, rect, name, placeholder, style)
+}
+
+/// [`single_line`] for a secret that is shown as it is.
+pub(crate) fn revealed_line(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    rect: Rect,
+    token: Token,
+    name: A11y<'_>,
+    placeholder: &str,
+) -> Response {
+    let style = EditorStyle {
+        token,
+        presentation: Presentation::SingleLine,
+        capture_tab: false,
+        private: true,
+    };
+    line_with_style(ui, text, rect, name, placeholder, style)
+}
+
+fn line_with_style(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    rect: Rect,
+    name: A11y<'_>,
+    placeholder: &str,
+    style: EditorStyle,
+) -> Response {
     ui.scope_builder(
         egui::UiBuilder::new()
             .max_rect(rect)
             .layout(egui::Layout::top_down(egui::Align::Min)),
-        |ui| {
-            editor_with_style(
-                ui,
-                text,
-                rect.size(),
-                name,
-                placeholder,
-                EditorStyle {
-                    token,
-                    presentation: if password {
-                        Presentation::Password
-                    } else {
-                        Presentation::SingleLine
-                    },
-                    capture_tab: false,
-                },
-            )
-        },
+        |ui| editor_with_style(ui, text, rect.size(), name, placeholder, style),
     )
     .inner
 }
@@ -556,6 +585,7 @@ fn editor_with_style(
         token,
         presentation,
         capture_tab,
+        private,
     } = style;
     let scale = ui.ctx().pixels_per_point();
     let size = Vec2::new(
@@ -584,7 +614,9 @@ fn editor_with_style(
         .clone()
     });
     let mut state = state.lock().unwrap();
-    if state.document.text() != text {
+    if private {
+        state.document.remember(text);
+    } else if state.document.text() != text {
         state.document = Document::new(text.clone());
     }
     let EditorState {
@@ -731,6 +763,9 @@ fn editor_with_style(
         document.cancel_preedit();
     }
     if document.text() != text {
+        if private {
+            wipe(text);
+        }
         *text = document.text().into();
         response.mark_changed();
     }
@@ -801,6 +836,10 @@ fn editor_with_style(
     });
     #[cfg(feature = "accesskit")]
     accessibility_output(ui, &response, document, presentation);
+    if private {
+        document.forget();
+        *surface = Surface::default();
+    }
     response
 }
 
@@ -846,10 +885,17 @@ fn key_action(
         word: modifiers.ctrl || modifiers.alt,
     };
     let how = opts.presentation;
-    let did = press(document, key, mods, how, tabs, |document, motion, extend| {
-        let layout = surface.layout(system, document.text(), opts);
-        document.navigate(layout, system, motion, extend);
-    });
+    let did = press(
+        document,
+        key,
+        mods,
+        how,
+        tabs,
+        |document, motion, extend| {
+            let layout = surface.layout(system, document.text(), opts);
+            document.navigate(layout, system, motion, extend);
+        },
+    );
     if matches!(did, Did::Submit | Did::Leave) {
         response.surrender_focus();
     }
@@ -973,6 +1019,54 @@ fn accessibility_output(
 #[cfg(test)]
 mod zoom_tests {
     use super::*;
+
+    /// A password can be typed over several frames, with the caret kept, while
+    /// neither its text nor a history of it stays behind; other text undoes.
+    #[test]
+    fn a_password_leaves_no_copy_between_frames() {
+        for private in [true, false] {
+            let ctx = egui::Context::default();
+            crate::design::typography::install_fonts(&ctx);
+            let mut text = String::new();
+            let mut id = None;
+            let mut frame = |events: Vec<Event>| {
+                let input = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let rect =
+                            Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(200.0, 30.0));
+                        let name = A11y("Secret");
+                        let r = single_line(ui, &mut text, rect, Token::Body, name, "", private);
+                        r.request_focus();
+                        id = Some(r.id);
+                    });
+                });
+                text.clone()
+            };
+            let press = |key, modifiers| Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            };
+            frame(Vec::new());
+            frame(vec![Event::Text("hut".into())]);
+            frame(vec![press(Key::ArrowLeft, egui::Modifiers::NONE)]);
+            assert_eq!(frame(vec![Event::Text("n".into())]), "hunt");
+            let undone = frame(vec![press(Key::Z, egui::Modifiers::COMMAND)]);
+            assert_eq!(undone, if private { "hunt" } else { "hut" });
+            let key = id.unwrap().with("unicode-editor");
+            let state = ctx.data(|d| d.get_temp::<Arc<Mutex<EditorState>>>(key));
+            let state = state.unwrap();
+            let kept = state.lock().unwrap().document.clone();
+            assert_eq!(kept.text().is_empty(), private);
+            assert_eq!(format!("{kept:?}").contains("hu"), !private);
+        }
+    }
 
     #[test]
     fn replacing_fallback_fonts_invalidates_cached_layouts() {

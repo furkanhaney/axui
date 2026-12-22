@@ -41,6 +41,7 @@ pub fn line(hint: &str) -> Style<'_> {
         limit: None,
         wrap: false,
         tabs: false,
+        private: false,
     }
 }
 
@@ -72,7 +73,8 @@ pub fn field(pane: &mut Pane<'_>, field: Field<'_>, words: &mut String) -> Field
 fn ask(pane: &Pane<'_>, own: Id, wanted: bool, response: &Response) {
     if wanted && pane.enabled && !response.focused {
         pane.core.with(|s| {
-            if s.in_front() {
+            // One that the person just left with Tab is not taken back at once.
+            if s.in_front() && s.tabbed_from != Some(own) {
                 s.focus_on(own);
             }
         });
@@ -93,6 +95,9 @@ pub fn edit(
     let mut editor = kept.unwrap_or_else(|| Editor::new(words));
     let edited = core.with(|s| editor.update(s, own, response, rect, style, words));
     editor.draw(&pane.brush(), own, rect, style);
+    if style.private {
+        editor.forget();
+    }
     core.with(|s| s.fields.insert(own, editor));
     edited
 }
@@ -125,7 +130,10 @@ fn capsule(pane: &mut Pane<'_>, entry: &Entry<'_>, words: &mut String) -> Edited
     let mut style = line(entry.hint);
     if entry.secret {
         style.presentation = Presentation::Password;
+    } else if entry.mono || entry.revealed {
+        style.face = Token::Mono.into();
     }
+    style.private = entry.secret || entry.revealed;
     let lane = lane(rect, style.face, PAD, PAD);
     let edited = edit(pane, own, &response, lane, &style, words);
     focus_ring(&brush, rect, RADIUS, &response);
@@ -221,6 +229,7 @@ fn prompt(pane: &mut Pane<'_>, entry: &Entry<'_>, scale: f32, words: &mut String
     let style = Style {
         face: Face::scaled(Token::Mono, scale),
         hint_stays: true,
+        private: entry.secret || entry.revealed,
         presentation: if entry.secret {
             Presentation::Password
         } else {
