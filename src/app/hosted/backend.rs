@@ -8,7 +8,7 @@
 //! [`Ui`]: super::Ui
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
-use super::{Edge, Entry, FieldResponse, Input, Key, Place, Row, Shortcut, Waker};
+use super::{Edge, Entry, FieldResponse, Input, Key, Place, Row, Shortcut, Span, Waker};
 use crate::app::runtime::Harness;
 use crate::components::level::Level;
 use crate::components::stat::Stat;
@@ -59,10 +59,11 @@ pub enum Panel<'a> {
         width: f32,
         between: (f32, f32),
     },
-    /// Scrolls.
+    /// Scrolls. Its edge can be dragged unless the two widths are the same.
     Detail {
         id: &'a str,
         width: f32,
+        between: (f32, f32),
     },
     Floating {
         id: &'a str,
@@ -203,7 +204,17 @@ pub enum Control<'a> {
     ListRow {
         icon: Option<Icon>,
         label: &'a str,
+        /// At the row's far end; empty for none.
+        note: &'a str,
         selected: bool,
+    },
+    /// A setting's switch, as wide as its room. The flag says the note is a
+    /// warning.
+    Setting {
+        label: &'a str,
+        about: &'a str,
+        note: Option<(&'a str, bool)>,
+        on: bool,
     },
 }
 
@@ -251,6 +262,11 @@ pub trait Parts: Pictures {
     fn separator(&mut self);
     fn group_rule(&mut self);
     fn shortcuts(&mut self, rows: &[(&str, &str)]);
+    /// Wrapping text of several inks. Answers the link clicked.
+    fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize>;
+    fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink);
+    /// What something is called, then what it is.
+    fn fact(&mut self, label: &str, value: &str);
     fn stats(&mut self, stats: &[Stat<'_>]);
 
     /// `clicked` also stands for a switch that changed.

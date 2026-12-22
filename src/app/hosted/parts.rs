@@ -67,6 +67,17 @@ impl<'a> Entry<'a> {
     }
 }
 
+/// A stretch of [`Ui::prose`].
+#[derive(Clone, Copy, Debug)]
+pub struct Span<'a> {
+    pub text: &'a str,
+    pub ink: Ink,
+    /// What it is marked with, such as a search's match.
+    pub ground: Option<Ink>,
+    /// Neighbours with the same number are one link.
+    pub link: Option<usize>,
+}
+
 /// Wakes a sleeping page from another thread, when work it waits for is done.
 #[derive(Clone)]
 pub struct Waker(pub(super) Arc<dyn Fn() + Send + Sync>);
@@ -142,7 +153,17 @@ impl Context<'_> {
     /// What is chosen on the page, in a scrolling panel of fixed width down
     /// the right side.
     pub fn detail_panel(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.panel(Panel::Detail { id, width }, draw);
+        self.detail_panel_between(id, width, (width, width), draw);
+    }
+    /// [`Context::detail_panel`] that the person can drag between two widths.
+    pub fn detail_panel_between(
+        &self,
+        id: &str,
+        width: f32,
+        between: (f32, f32),
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) {
+        self.panel(Panel::Detail { id, width, between }, draw);
     }
     /// [`Context::side_panel`]'s place on a page too narrow for one.
     pub fn bottom_panel(&self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
@@ -303,6 +324,20 @@ impl Ui<'_> {
     pub fn text_in(&mut self, style: Token, s: impl Into<String>, ink: Ink) {
         self.0.words(Words::Styled(style, Some(ink)), &s.into());
     }
+    /// Reading text that changes ink on the way and may hold links. Answers the
+    /// number of the link clicked. `reveal` scrolls the page to it.
+    pub fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize> {
+        self.0.prose(style, spans, reveal)
+    }
+    /// What something is called, then what it is, on one line of a list.
+    pub fn fact(&mut self, label: &str, value: &str) {
+        self.0.fact(label, value);
+    }
+    /// An icon in a place of its own, over what is painted there. The words
+    /// beside it must say what it means.
+    pub fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink) {
+        self.0.icon_at(rect, icon, ink);
+    }
     /// The heading of a group of settings or figures.
     pub fn section(&mut self, title: &str) {
         self.0.words(Words::Section, title);
@@ -339,6 +374,24 @@ impl Ui<'_> {
         let changed = self.0.press(switch).clicked;
         *on ^= changed;
         changed
+    }
+    /// A setting on a card as wide as its room: its switch, what it does, and a
+    /// note, which is a warning when its flag is set. Answers a click, so the
+    /// page can refuse the change.
+    pub fn setting(
+        &mut self,
+        label: &str,
+        about: &str,
+        note: Option<(&str, bool)>,
+        on: bool,
+    ) -> bool {
+        let setting = Control::Setting {
+            label,
+            about,
+            note,
+            on,
+        };
+        self.0.press(setting).clicked
     }
     /// A place on a line of `last` + 1 steps. Answers whether it moved.
     pub fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool {
@@ -435,20 +488,25 @@ impl Ui<'_> {
     /// [`Ui::list_item`] that also says when it is pointed at, for a page that
     /// previews what the row would do.
     pub fn list_row(&mut self, label: &str, selected: bool) -> Row {
-        let icon = None;
         let row = Control::ListRow {
-            icon,
+            icon: None,
             label,
+            note: "",
             selected,
         };
         self.0.press(row)
     }
     /// [`Ui::list_item`] with a picture of what kind of thing it is.
     pub fn list_item_with(&mut self, icon: Icon, label: &str, selected: bool) -> bool {
-        let icon = Some(icon);
+        self.list_item_noted(icon, label, "", selected)
+    }
+    /// [`Ui::list_item_with`] with a short quiet note at its far end, such as a
+    /// count.
+    pub fn list_item_noted(&mut self, icon: Icon, label: &str, note: &str, selected: bool) -> bool {
         let row = Control::ListRow {
-            icon,
+            icon: Some(icon),
             label,
+            note,
             selected,
         };
         self.0.press(row).clicked

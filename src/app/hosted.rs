@@ -10,6 +10,7 @@ use crate::surface::{
     Canvas, Grab, Pictures, Point, Pointer, Readout, Rect, Stroke, Surface, Tile,
 };
 use crate::text::strings::Lang;
+use std::ffi::OsString;
 use std::time::Duration;
 
 mod backend;
@@ -17,7 +18,7 @@ mod desktop;
 mod parts;
 use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
-pub use parts::{Entry, Place, Row, Waker};
+pub use parts::{Entry, Place, Row, Span, Waker};
 
 pub trait App {
     fn frame(&mut self, ctx: &Context<'_>);
@@ -45,6 +46,8 @@ pub trait App {
     fn may_close(&mut self) -> bool {
         true
     }
+    /// Another app opened this one on these things, such as documents.
+    fn open_args(&mut self, _args: Vec<OsString>) {}
     /// Work that goes on while the page is hidden behind another tab. Draw
     /// nothing here.
     fn background(&mut self, _ctx: &Context<'_>) {}

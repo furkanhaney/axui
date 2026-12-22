@@ -57,9 +57,10 @@ fn the_scan_catches_a_leak() {
 
 #[cfg(feature = "app")]
 mod desktop {
-    use axui::app::hosted::Ui;
     #[cfg(feature = "accesskit")]
     use axui::app::hosted::{Context, Place};
+    use axui::app::hosted::{Span, Ui};
+    use axui::design::typography::Token;
     use axui::surface::{Grab, Grid, Ink, Pictures, Point, Readout, Rect, Role, Side, Style};
     use axui::surface::{Surface, Tile, Tone};
     use egui::{Event, Key, Modifiers, PointerButton, Pos2};
@@ -667,6 +668,86 @@ mod desktop {
         }
         assert_eq!(clicks, 1);
         assert_eq!((hovers[0], hovers[2], hovers[3]), (false, true, false));
+    }
+
+    /// A match inside a link splits its text but not the link.
+    #[test]
+    fn a_link_in_prose_answers_its_number_wherever_it_is_pressed() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let span = |text, link, ground| Span {
+            text,
+            ink: Ink::STRONG,
+            ground,
+            link,
+        };
+        let spans = [
+            span("Read ", None, None),
+            span("the gar", Some(3), None),
+            span("den", Some(3), Some(Ink::ACCENT)),
+            span(" first.", None, None),
+        ];
+        let mut runs = Vec::new();
+        let read = |ui: &mut Ui<'_>| ui.prose(Token::Body, &spans, false);
+        for _ in 0..2 {
+            let output = frame(&ctx, Vec::new(), |ui| _ = read(ui), true);
+            // The first row alone: a galley's own box takes in the indent.
+            let row = |s: &egui::epaint::ClippedShape| match &s.shape {
+                egui::Shape::Text(t) => Some(
+                    t.galley.rows[0]
+                        .rect_without_leading_space()
+                        .translate(t.pos.to_vec2()),
+                ),
+                _ => None,
+            };
+            runs = output.shapes.iter().filter_map(row).collect();
+        }
+        assert_eq!(runs.len(), 3, "before, the link, after");
+        let press = |at: Pos2| {
+            let mut answer = None;
+            for events in [button(at, true), button(at, false)] {
+                let _ = frame(&ctx, events, |ui| answer = answer.or(read(ui)), true);
+            }
+            answer
+        };
+        let link = runs[1];
+        assert_eq!(press(link.left_center() + egui::vec2(3., 0.)), Some(3));
+        assert_eq!(press(link.right_center() - egui::vec2(3., 0.)), Some(3));
+        assert_eq!(press(runs[0].center()), None);
+    }
+
+    /// What a page is scrolled to is on screen on the next frames.
+    #[test]
+    fn revealed_prose_is_scrolled_into_view() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut seen = false;
+        for n in 0..30 {
+            let output = frame(
+                &ctx,
+                Vec::new(),
+                |ui| {
+                    ui.scroll("page", 200., |ui| {
+                        for i in 0..60 {
+                            let line = format!("line {i}");
+                            let span = Span {
+                                text: &line,
+                                ink: Ink::STRONG,
+                                ground: None,
+                                link: None,
+                            };
+                            ui.prose(Token::Body, &[span], n == 1 && i == 50);
+                        }
+                    });
+                },
+                true,
+            );
+            seen = output.shapes.iter().any(|s| match &s.shape {
+                egui::Shape::Text(t) => t.galley.text() == "line 50" && s.clip_rect.contains(t.pos),
+                _ => false,
+            });
+        }
+        assert!(seen);
     }
 
     #[cfg(feature = "accesskit")]

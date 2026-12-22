@@ -2,20 +2,22 @@
 //! [`super`] to a toolkit is in this file.
 use super::backend::{Control, Draw, Field, Nest, Page, Panel, Parts, Start, Words};
 use super::{
-    App, Context, Edge, Entry, FieldResponse, Host, Input, Key, Place, Row, Saved, Shortcut, Ui,
-    Waker,
+    App, Context, Edge, Entry, FieldResponse, Host, Input, Key, Place, Row, Saved, Shortcut, Span,
+    Ui, Waker,
 };
 use crate::app::runtime::hosting::HostContext;
 use crate::app::runtime::{self, Harness, KitApp};
-use crate::components::labels::{A11y, ClearLabel, Id, Placeholder, Primary, Secondary, Tooltip};
+use crate::components::labels::{
+    A11y, ClearLabel, Desc, Id, Placeholder, Primary, Secondary, Tooltip,
+};
 use crate::components::level::{self, Level};
 use crate::components::stat::{self, Stat};
 use crate::components::table::{SortValue, Table, TableResponse};
 use crate::components::{self, menu::Menu, titlebar::Mark};
 use crate::components::{ActionBar, DialogFooter, Sidebar, ToolbarActionKind};
 use crate::design::geometry::Pad;
-use crate::design::icons::Icon;
-use crate::design::{palette, theme::Theme, typography::Token};
+use crate::design::icons::{self, Icon};
+use crate::design::{palette, theme::Theme, typography, typography::Token};
 use crate::surface::{Canvas, Grab, Ink, Pictures, Point, Pointer, Press, Readout, Rect, Role};
 use crate::surface::{Side, Stroke, Style, Surface, Tile, Tone};
 use crate::text::strings::Lang;
@@ -83,6 +85,9 @@ impl<A: App> KitApp for Hosted<A> {
     }
     fn on_activate(&mut self, ctx: &egui::Context) {
         self.0.on_activate(&Context(ctx));
+    }
+    fn open_args(&mut self, args: Vec<OsString>) {
+        self.0.open_args(args);
     }
     fn background_tick(&mut self, ctx: &egui::Context) {
         self.0.background(&Context(ctx));
@@ -332,10 +337,11 @@ impl Page for egui::Context {
                         components::page::scroll_column(ui, id, None, |ui| draw(ui));
                     });
             }
-            Panel::Detail { id, width } => {
+            Panel::Detail { id, width, between } => {
                 egui::SidePanel::right(id.to_owned())
-                    .resizable(false)
-                    .exact_width(width)
+                    .resizable(between.0 < between.1)
+                    .default_width(width)
+                    .width_range(between.0..=between.1)
                     .frame(egui::Frame::NONE.fill(palette::current().panel))
                     .show(self, |ui| {
                         components::page::scroll_column(ui, id, None, |ui| draw(ui));
@@ -644,6 +650,19 @@ impl Parts for egui::Ui {
         self.interact(at, id, Sense::hover())
             .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, s));
     }
+    fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize> {
+        let (response, clicked) = prose(self, style, spans);
+        if reveal {
+            response.scroll_to_me(Some(egui::Align::Center));
+        }
+        clicked
+    }
+    fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink) {
+        icons::draw_icon(self.painter(), native(rect), icon, color(ink));
+    }
+    fn fact(&mut self, label: &str, value: &str) {
+        components::label_value_row(self, label, value);
+    }
     fn separator(&mut self) {
         self.separator();
     }
@@ -717,8 +736,30 @@ impl Parts for egui::Ui {
             Control::ListRow {
                 icon,
                 label,
+                note,
                 selected,
-            } => components::list_item_icon(self, label, icon, selected, 0.),
+            } => {
+                let r = components::list_item_icon(self, label, icon, selected, 0.);
+                if !note.is_empty() {
+                    let end = r.rect.right_center() - Vec2::new(12., 0.);
+                    let (side, dim) = (egui::Align2::RIGHT_CENTER, palette::current().fg_dim);
+                    let room = Token::Caption.paint(self.painter(), end, side, note, dim);
+                    self.interact(room, r.id.with("note"), Sense::hover())
+                        .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, note));
+                }
+                r
+            }
+            Control::Setting {
+                label,
+                about,
+                note,
+                on,
+            } => {
+                return Row {
+                    clicked: components::switch_row(self, on, label, Desc(about), note),
+                    pointed: false,
+                }
+            }
             Control::Chip { label, selected } => {
                 return Row {
                     clicked: components::band_chip(self, label, selected),
@@ -1030,6 +1071,43 @@ impl Pictures for egui::Ui {
 }
 
 struct Painting(egui::Painter);
+/// One paragraph, and the number of the link clicked in it.
+fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response, Option<usize>) {
+    let font = style.font_id();
+    let lay = |spans: &[Span<'_>]| {
+        let mut job = egui::text::LayoutJob::default();
+        for span in spans {
+            let ink = color(span.ink);
+            let mut format = egui::TextFormat::simple(font.clone(), ink);
+            format.line_height = Some(font.size * 1.45);
+            format.background = span.ground.map_or(egui::Color32::TRANSPARENT, color);
+            if span.link.is_some() {
+                format.underline = egui::Stroke::new(1., ink);
+            }
+            job.append(&typography::veil(span.text.to_owned()), 0., format);
+        }
+        job
+    };
+    if spans.iter().all(|s| s.link.is_none()) {
+        return (ui.label(lay(spans)), None);
+    }
+    let mut clicked = None;
+    let line = ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.;
+        for run in spans.chunk_by(|a, b| a.link == b.link) {
+            match run[0].link {
+                None => _ = ui.label(lay(run)),
+                link => {
+                    if ui.add(egui::Link::new(lay(run))).clicked() {
+                        clicked = link;
+                    }
+                }
+            }
+        }
+    });
+    (line.response, clicked)
+}
+
 fn color(ink: Ink) -> egui::Color32 {
     let pal = palette::current();
     let full = match ink.role {
