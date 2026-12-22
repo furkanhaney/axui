@@ -35,6 +35,7 @@
 
 use crate::design::geometry::Radius;
 use crate::design::typography::Token;
+use crate::surface::Ink;
 use crate::{design::palette, text::numerals};
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 
@@ -48,7 +49,7 @@ pub struct Series<'a> {
     /// right for a fixed set (code and tests, gold and silver). A caller whose series come
     /// and go with a filter passes each entity's own slot here, so a survivor keeps its
     /// colour when its neighbours disappear: colour follows the entity, never its rank.
-    pub color: Option<Color32>,
+    pub color: Option<Ink>,
 }
 
 /// How the series are painted.
@@ -667,7 +668,10 @@ pub fn categorical(slot: usize) -> Color32 {
 
 /// Series `k`'s colour: its own, or slot `k`.
 fn color_of(series: &Series<'_>, k: usize) -> Color32 {
-    series.color.unwrap_or_else(|| categorical(k))
+    match series.color {
+        Some(ink) => crate::app::hosted::color(ink),
+        None => categorical(k),
+    }
 }
 
 /// The colour-space half of [`muted`]. Keeping it separate makes the exact invariant

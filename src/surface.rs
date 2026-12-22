@@ -132,6 +132,9 @@ pub enum Role {
     /// A colour that belongs to the thing drawn, such as a gem or a flag:
     /// red, green and blue, the same in every theme.
     Own(u8, u8, u8),
+    /// One of the colours that tell a chart's series apart, by its place in
+    /// their fixed order. Places past the eighth are one neutral grey.
+    Series(u8),
 }
 
 /// A role and how opaque it is, from 0 to 255.

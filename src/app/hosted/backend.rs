@@ -9,13 +9,16 @@
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
 use super::{
-    Cursor, Edge, Entry, FieldResponse, Handled, Image, Input, Key, KeyMove, Place, Row, Shortcut,
-    Span, Waker,
+    Captured, Charted, Cursor, Edge, Entry, FieldResponse, Handled, Image, Input, Key, KeyMove,
+    Notice, Place, Row, Shortcut, Span, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
+use crate::components::chart::ChartSpec;
 use crate::components::level::Level;
 use crate::components::menu::Item;
+use crate::components::search;
+use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
 use crate::components::{DialogFooter, ToolbarActionKind};
@@ -98,6 +101,15 @@ pub trait Page {
     fn waker(&self) -> Waker;
     fn set_theme(&self, theme: Theme);
     fn close(&self);
+    fn notice(&self, notice: &Notice<'_>) -> bool;
+    fn filter_band(
+        &self,
+        mark: Icon,
+        facets: &[Facet],
+        state: &mut ShellState,
+        search: &search::Context,
+    ) -> ShellEvent;
+    fn set_fullscreen(&self, on: bool);
     fn set_title(&self, title: &str);
     fn dropped_files(&self) -> Vec<PathBuf>;
     fn close_question(&self, prompt: &ClosePrompt<'_>) -> Option<CloseChoice>;
@@ -292,6 +304,7 @@ pub trait Parts: Pictures {
     fn repaint_after(&self, delay: Duration);
     fn copy_text(&self, value: String);
     fn open_url(&self, url: &str);
+    fn capture_input(&mut self, rect: Rect, name: &str) -> Captured;
     fn trail(&self) -> Vec<Point>;
     fn show_cursor(&mut self, rect: Rect, cursor: Cursor);
 
@@ -326,6 +339,7 @@ pub trait Parts: Pictures {
     fn image_at(&mut self, rect: Rect, image: &Image, part: Rect);
     /// What something is called, then what it is.
     fn fact(&mut self, label: &str, value: &str);
+    fn chart(&mut self, height: f32, stacked: bool, chart: &ChartSpec<'_>) -> Charted;
     fn stats(&mut self, stats: &[Stat<'_>]);
 
     /// `clicked` also stands for a switch that changed.

@@ -4,6 +4,8 @@
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
 use crate::components::menu::Menu;
+use crate::components::search;
+use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::{DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
@@ -15,6 +17,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
+pub(crate) use desktop::color;
 mod backend;
 mod desktop;
 mod image;
@@ -22,7 +25,9 @@ mod parts;
 use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
 pub use image::Image;
-pub use parts::{Cursor, Entry, Handled, Place, Row, Span, Waker};
+pub use parts::{
+    Button, Captured, Charted, Cursor, Entry, Handled, Notice, Place, Row, Span, Taken, Waker,
+};
 
 pub trait App {
     fn frame(&mut self, ctx: &Context<'_>);
@@ -124,6 +129,19 @@ pub enum Key {
     Home,
     End,
     Tab,
+    Insert,
+    PageUp,
+    PageDown,
+    F2,
+    F3,
+    F4,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
     Semicolon,
     Quote,
     OpenBracket,
@@ -169,6 +187,8 @@ pub struct KeyMove {
     /// The key at this place on a US keyboard, whatever the person's own
     /// layout prints on it.
     pub place: Key,
+    /// What the person's layout makes of it.
+    pub key: Key,
     pub down: bool,
     /// The system pressed it again because it is being held.
     pub repeat: bool,
@@ -176,6 +196,9 @@ pub struct KeyMove {
     pub alt: bool,
     /// Ctrl, or Command on a Mac.
     pub command: bool,
+    pub ctrl: bool,
+    /// Command on a Mac. Other desktops keep this key to themselves.
+    pub meta: bool,
 }
 
 /// A backend may call what it draws with more than once; the app's own
@@ -221,6 +244,10 @@ impl Context<'_> {
     pub fn close(&self) {
         self.0.close();
     }
+    /// Gives the app's own window the whole screen, or takes it back.
+    pub fn set_fullscreen(&self, on: bool) {
+        self.0.set_fullscreen(on);
+    }
     /// Names the app's own window, as the desktop lists it. A host keeps its
     /// own name.
     pub fn set_title(&self, title: &str) {
@@ -229,6 +256,23 @@ impl Context<'_> {
     /// Files the person dropped on the page this frame.
     pub fn dropped_files(&self) -> Vec<PathBuf> {
         self.0.dropped_files()
+    }
+    /// A message over the page's corner that does not stop the person. Draw it
+    /// each frame while it lasts. Answers whether they sent it away.
+    pub fn notice(&self, notice: &Notice<'_>) -> bool {
+        self.0.notice(notice)
+    }
+    /// A band with a search and a sheet of filters, for a page of data.
+    /// `facets` are the filters, `state` what is typed and picked, `search`
+    /// what the search is about.
+    pub fn filter_band(
+        &self,
+        mark: Icon,
+        facets: &[Facet],
+        state: &mut ShellState,
+        search: &search::Context,
+    ) -> ShellEvent {
+        self.0.filter_band(mark, facets, state, search)
     }
     /// The card that asks what to do with unsaved work, over the page. Draw it
     /// each frame until it answers, then keep, discard or stay.

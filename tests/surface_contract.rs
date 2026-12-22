@@ -778,6 +778,133 @@ mod desktop {
     }
 
     #[test]
+    fn a_notice_is_sent_away_by_its_button() {
+        use axui::app::hosted::{Context, Notice};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let (mut at, mut gone) = (None, false);
+        for step in 0..6 {
+            let events = match (step, at) {
+                (4, Some(at)) => button(at, true),
+                (5, Some(at)) => button(at, false),
+                _ => Vec::new(),
+            };
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.body(false, |ui| ui.label("Page"));
+                gone |= page.notice(&Notice {
+                    id: "loading",
+                    message: "Still reading",
+                    error: None,
+                    dismiss: "Dismiss",
+                    remaining: None,
+                });
+            });
+            at = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "Dismiss" => {
+                        Some(t.pos + t.galley.size() / 2.)
+                    }
+                    _ => None,
+                })
+                .or(at);
+            assert!(step < 5 || gone, "{at:?}");
+            assert!(step >= 5 || !gone);
+        }
+    }
+
+    #[test]
+    fn a_stacked_chart_says_which_band_is_pointed_at() {
+        use axui::components::chart::{ChartSpec, Series};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let (low, high) = ([(0., 10.), (1., 10.)], [(0., 30.), (1., 30.)]);
+        let series = [("low", &low), ("high", &high)].map(|(id, samples)| Series {
+            id,
+            samples,
+            color: None,
+        });
+        let spec = ChartSpec {
+            series: &series,
+            x_label: &|x| x.to_string(),
+            caption: None,
+            accessible_name: "Lines",
+            compact: false,
+            x_ticks: None,
+        };
+        let mut seen = Vec::new();
+        for y in [172., 172., 60., 60.] {
+            let moved = vec![Event::PointerMoved(Pos2::new(200., y))];
+            let draw = |ui: &mut Ui<'_>| seen.push(ui.chart(200., true, &spec));
+            let _ = frame(&ctx, moved, draw, true);
+        }
+        assert_eq!((seen[1].series, seen[1].value), (Some(0), Some(10.)));
+        assert_eq!((seen[3].series, seen[3].value), (Some(1), Some(30.)));
+        assert_eq!(seen[3].room.height, 200.);
+    }
+
+    /// Arrows and Escape go to it like any key; Tab still lets go.
+    #[test]
+    fn a_part_that_captures_input_holds_it_until_let_go() {
+        use axui::app::hosted::{Button, Key as K, Taken};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let on = Pos2::new(60., 50.);
+        let steps = [
+            (Vec::new(), false),
+            (button(on, true), true),
+            (button(on, false), true),
+            (key(Key::ArrowUp, true), true),
+            (key(Key::Escape, true), true),
+            (vec![Event::Text("ğü".to_owned())], true),
+            (key(Key::F7, false), true),
+            (key(Key::Tab, true), false),
+            (Vec::new(), false),
+            (button(on, true), true),
+            (button(on, false), true),
+            (button(Pos2::new(300., 250.), true), false),
+        ];
+        let mut seen = Vec::new();
+        for (step, (events, held)) in steps.into_iter().enumerate() {
+            let mut now = None;
+            let draw = |ui: &mut Ui<'_>| {
+                now = Some(ui.capture_input(AREA, "Screen"));
+                ui.chip("After", false);
+            };
+            let _ = frame(&ctx, events, draw, true);
+            let now = now.expect("it was drawn");
+            assert_eq!(now.held, held, "step {step}");
+            seen.push(now);
+        }
+        let down = |i: usize| match &seen[i].events[..] {
+            [Taken::Key(k)] => (k.key, k.down),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(down(3), (K::ArrowUp, true));
+        assert_eq!(down(4), (K::Escape, true));
+        assert_eq!(down(6), (K::F7, false));
+        assert_eq!(seen[5].events, [Taken::Text("ğü".to_owned())]);
+        assert_eq!(seen[1].buttons, [true, false, false]);
+        let at = Point::new(60., 50.);
+        let release = Taken::Button {
+            at,
+            button: Button::Primary,
+            down: false,
+        };
+        assert_eq!(seen[2].events, [release]);
+    }
+
+    #[test]
     fn stops_answer_only_a_new_choice() {
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);

@@ -2,16 +2,19 @@
 //! [`super`] to a toolkit is in this file.
 use super::backend::{Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
 use super::{
-    App, Context, Cursor, Edge, Entry, FieldResponse, Handled, Host, Image, Input, Key, KeyMove,
-    Place, Row, Saved, Shortcut, Span, Ui, Waker,
+    App, Button, Captured, Charted, Context, Cursor, Edge, Entry, FieldResponse, Handled, Host,
+    Image, Input, Key, KeyMove, Notice, Place, Row, Saved, Shortcut, Span, Taken, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::HostContext;
 use crate::app::runtime::{self, Harness, KitApp};
+use crate::components::chart::ChartSpec;
 use crate::components::labels::{
     A11y, ClearLabel, Desc, Id, Placeholder, Primary, Secondary, Tooltip,
 };
 use crate::components::level::{self, Level};
+use crate::components::search;
+use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::stat::{self, Stat};
 use crate::components::table::{SortValue, Table, TableResponse};
 use crate::components::{
@@ -80,6 +83,20 @@ impl<A: App> eframe::App for Hosted<A> {
         self.0.frame(&Context(ctx));
         if ctx.input(|i| i.viewport().close_requested()) && !self.0.may_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+    }
+    /// `RASAT_HOVER=x,y` rests the pointer there for a screenshot of what a
+    /// page shows under it.
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        if std::env::var_os("RASAT_SHOT").is_none() {
+            return;
+        }
+        let place = std::env::var("RASAT_HOVER").ok().and_then(|s| {
+            let (x, y) = s.split_once(',')?;
+            Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?))
+        });
+        if let Some(place) = place {
+            input.events.push(egui::Event::PointerMoved(place));
         }
     }
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
@@ -203,6 +220,19 @@ impl From<egui::Key> for Key {
             K::Home => Self::Home,
             K::End => Self::End,
             K::Tab => Self::Tab,
+            K::Insert => Self::Insert,
+            K::PageUp => Self::PageUp,
+            K::PageDown => Self::PageDown,
+            K::F2 => Self::F2,
+            K::F3 => Self::F3,
+            K::F4 => Self::F4,
+            K::F6 => Self::F6,
+            K::F7 => Self::F7,
+            K::F8 => Self::F8,
+            K::F9 => Self::F9,
+            K::F10 => Self::F10,
+            K::F11 => Self::F11,
+            K::F12 => Self::F12,
             K::Semicolon => Self::Semicolon,
             K::Quote => Self::Quote,
             K::OpenBracket => Self::OpenBracket,
@@ -221,6 +251,52 @@ impl From<egui::Key> for Key {
             K::Num9 => Self::Digit(9),
             _ => Self::Other,
         }
+    }
+}
+
+fn key_move(event: &egui::Event) -> Option<KeyMove> {
+    let egui::Event::Key {
+        key,
+        physical_key,
+        pressed,
+        repeat,
+        modifiers,
+    } = event
+    else {
+        return None;
+    };
+    Some(KeyMove {
+        place: physical_key.unwrap_or(*key).into(),
+        key: (*key).into(),
+        down: *pressed,
+        repeat: *repeat,
+        shift: modifiers.shift,
+        alt: modifiers.alt,
+        command: modifiers.command,
+        ctrl: modifiers.ctrl,
+        meta: modifiers.mac_cmd,
+    })
+}
+
+fn taken(event: &egui::Event) -> Option<Taken> {
+    match event {
+        egui::Event::Text(text) | egui::Event::Paste(text) => Some(Taken::Text(text.clone())),
+        egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            ..
+        } => Some(Taken::Button {
+            at: Point::new(pos.x, pos.y),
+            button: match button {
+                egui::PointerButton::Primary => Button::Primary,
+                egui::PointerButton::Middle => Button::Middle,
+                egui::PointerButton::Secondary => Button::Secondary,
+                _ => return None,
+            },
+            down: *pressed,
+        }),
+        event => key_move(event).map(Taken::Key),
     }
 }
 
@@ -314,24 +390,7 @@ impl Page for egui::Context {
         })
     }
     fn key_moves(&self) -> Vec<KeyMove> {
-        let moved = |event: &egui::Event| match event {
-            egui::Event::Key {
-                key,
-                physical_key,
-                pressed,
-                repeat,
-                modifiers,
-            } => Some(KeyMove {
-                place: physical_key.unwrap_or(*key).into(),
-                down: *pressed,
-                repeat: *repeat,
-                shift: modifiers.shift,
-                alt: modifiers.alt,
-                command: modifiers.command,
-            }),
-            _ => None,
-        };
-        self.input(|i| i.events.iter().filter_map(moved).collect())
+        self.input(|i| i.events.iter().filter_map(key_move).collect())
     }
     fn repaint_after(&self, delay: Duration) {
         self.request_repaint_after(delay);
@@ -345,6 +404,47 @@ impl Page for egui::Context {
     }
     fn close(&self) {
         self.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+    fn notice(&self, notice: &Notice<'_>) -> bool {
+        use crate::components::notification::{show, Corner, Labels, Toast};
+        let id = egui::Id::new(("axui-notice", notice.id));
+        let labels = Labels {
+            dismiss: Secondary(notice.dismiss),
+            error: notice.error.unwrap_or_default(),
+        };
+        let toast = Toast {
+            id,
+            message: notice.message,
+            error: notice.error.is_some(),
+            remaining: notice.remaining,
+        };
+        let page = self.available_rect();
+        let page = if page.is_positive() {
+            page
+        } else {
+            self.content_rect()
+        };
+        let done = show(self, id, page, Corner::BottomRight, labels, &[toast]);
+        !done.dismissed.is_empty()
+    }
+    fn filter_band(
+        &self,
+        mark: Icon,
+        facets: &[Facet],
+        state: &mut ShellState,
+        search: &search::Context,
+    ) -> ShellEvent {
+        use crate::components::shell;
+        let panel = egui::TopBottomPanel::top("axui.filter-band")
+            .exact_height(shell::HEIGHT)
+            .frame(egui::Frame::NONE.fill(palette::current().panel));
+        let band = panel.show(self, |ui| {
+            shell::band(ui, (mark, ""), facets, &[], state, None, search)
+        });
+        band.inner
+    }
+    fn set_fullscreen(&self, on: bool) {
+        self.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
     }
     fn set_title(&self, title: &str) {
         let id = egui::Id::new("axui-window-title");
@@ -562,6 +662,42 @@ impl Parts for egui::Ui {
     }
     fn open_url(&self, url: &str) {
         self.ctx().open_url(egui::OpenUrl::same_tab(url));
+    }
+    fn capture_input(&mut self, r: Rect, name: &str) -> Captured {
+        let on = self.is_enabled();
+        let resp = self.allocate_rect(native(r), egui::Sense::click_and_drag());
+        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Image, on, name));
+        if resp.is_pointer_button_down_on() || resp.clicked() {
+            resp.request_focus();
+        }
+        let elsewhere = self.input(|i| {
+            let at = i.pointer.interact_pos();
+            i.pointer.any_pressed() && at.is_some_and(|p| !resp.rect.contains(p))
+        });
+        if !resp.has_focus() || !on || elsewhere || egui::Popup::is_any_open(self.ctx()) {
+            if resp.has_focus() {
+                resp.surrender_focus();
+            }
+            return Captured::default();
+        }
+        let filter = egui::EventFilter {
+            tab: false,
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            escape: true,
+        };
+        self.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
+        self.input(|i| {
+            let (m, p) = (i.modifiers, &i.pointer);
+            Captured {
+                held: true,
+                events: i.events.iter().filter_map(taken).collect(),
+                modifiers: [m.shift, m.ctrl, m.alt, m.mac_cmd],
+                buttons: [p.primary_down(), p.middle_down(), p.secondary_down()],
+                pointer: p.hover_pos().map(|p| Point::new(p.x, p.y)),
+                wheel: i.raw_scroll_delta.y,
+            }
+        })
     }
     fn trail(&self) -> Vec<Point> {
         let place = |e: &egui::Event| match e {
@@ -887,6 +1023,19 @@ impl Parts for egui::Ui {
     }
     fn shortcuts(&mut self, rows: &[(&str, &str)]) {
         components::sheet::shortcut_list(self, rows);
+    }
+    fn chart(&mut self, height: f32, stacked: bool, chart: &ChartSpec<'_>) -> Charted {
+        let shown = if stacked {
+            components::chart::stacked_area(self, height, chart)
+        } else {
+            components::chart::lines(self, height, chart)
+        };
+        Charted {
+            room: logical(shown.response.rect),
+            sample: shown.hovered_sample,
+            series: shown.hovered_series,
+            value: shown.hovered_value,
+        }
     }
     fn stats(&mut self, stats: &[Stat<'_>]) {
         stat::strip(self, stats);
@@ -1416,7 +1565,7 @@ fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response
     (line.response, clicked)
 }
 
-fn color(ink: Ink) -> egui::Color32 {
+pub(crate) fn color(ink: Ink) -> egui::Color32 {
     let pal = palette::current();
     let full = match ink.role {
         Role::Page => pal.bg,
@@ -1436,6 +1585,7 @@ fn color(ink: Ink) -> egui::Color32 {
         Role::HoverGround => pal.hover_ground(),
         Role::ChosenGround => pal.selected_ground(),
         Role::Own(r, g, b) => egui::Color32::from_rgb(r, g, b),
+        Role::Series(place) => crate::components::chart::categorical(place.into()),
     };
     if ink.alpha == u8::MAX {
         full

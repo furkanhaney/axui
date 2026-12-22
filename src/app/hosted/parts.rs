@@ -1,11 +1,14 @@
 //! The parts a page is laid out from: rows, columns, cards, lists, tables and
 //! decorative drawings, each over the Axui component of the same purpose.
 use super::backend::{Amount, Spot};
+use super::KeyMove;
 use super::{once, Context, Control, Field, FieldResponse, Image, Nest, Panel, Ui, Words};
+use crate::components::chart::ChartSpec;
 use crate::components::level::Level;
 use crate::components::menu::Item;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
+use crate::design::geometry::Radius;
 use crate::design::icons::Icon;
 use crate::design::typography::Token;
 use crate::surface::{Canvas, Ink, Pictures, Point, Rect, Style};
@@ -125,6 +128,67 @@ pub enum Cursor {
     ResizeAcross,
     ResizeDown,
     Hidden,
+}
+
+/// A button of the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Primary,
+    Middle,
+    Secondary,
+}
+
+/// Something done while a [`Ui::capture_input`] part held the input.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Taken {
+    Key(KeyMove),
+    /// Typed or pasted.
+    Text(String),
+    /// A button went down or came up, perhaps outside the part.
+    Button {
+        at: Point,
+        button: Button,
+        down: bool,
+    },
+}
+
+/// What a [`Ui::capture_input`] part was given this frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Captured {
+    /// Whether it holds the input. The rest is empty when it does not.
+    pub held: bool,
+    pub events: Vec<Taken>,
+    /// Shift, Ctrl, Alt and Command as they are now, in that order.
+    pub modifiers: [bool; 4],
+    /// Which buttons are down now: primary, middle and secondary.
+    pub buttons: [bool; 3],
+    pub pointer: Option<Point>,
+    /// How far the wheel turned, in points: down is negative.
+    pub wheel: f32,
+}
+
+/// A [`Context::notice`].
+pub struct Notice<'a> {
+    /// Tells it from another notice; the same while it lasts.
+    pub id: &'a str,
+    pub message: &'a str,
+    /// The word for "Error", when it is one.
+    pub error: Option<&'a str>,
+    /// What sends it away.
+    pub dismiss: &'a str,
+    /// How long it still lasts; None until it is sent away.
+    pub remaining: Option<Duration>,
+}
+
+/// Where a [`Ui::chart`] is, and what the pointer is on in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Charted {
+    pub room: Rect,
+    pub sample: Option<usize>,
+    /// The index of a stacked chart's band.
+    pub series: Option<usize>,
+    /// That band's own value there.
+    pub value: Option<f64>,
 }
 
 /// What was done to a [`Ui::handle`] this frame.
@@ -510,6 +574,13 @@ impl Ui<'_> {
     pub fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool {
         self.0.color(label, rgb)
     }
+    /// A part that everything the person does goes to, such as the screen of
+    /// another computer. A press on it takes hold; a press elsewhere, an open
+    /// menu or Tab lets go. The page tells the far side to release what it
+    /// held when that happens.
+    pub fn capture_input(&mut self, rect: Rect, name: &str) -> Captured {
+        self.0.capture_input(rect, name)
+    }
     /// Every place the pointer was this frame, in order, for a drawing that
     /// follows a fast stroke more finely than frames do.
     pub fn trail(&self) -> Vec<Point> {
@@ -757,6 +828,27 @@ impl Ui<'_> {
     /// words beside it must say what it shows.
     pub fn drawing(&mut self, width: f32, height: f32, paint: impl FnOnce(&mut dyn Canvas, Rect)) {
         self.draw((width, height), None, paint);
+    }
+    /// A raised card of a set size that says something and is not pressed.
+    /// `name` is read out for all of it.
+    pub fn fact_card(
+        &mut self,
+        width: f32,
+        height: f32,
+        name: &str,
+        paint: impl FnOnce(&mut dyn Canvas, Rect),
+    ) {
+        let radius = Radius::Surface.pt();
+        self.draw((width, height), Some(name), |canvas, room| {
+            canvas.fill(room, radius, Ink::PANEL);
+            canvas.outline(room, radius, 1.0, Ink::EDGE);
+            paint(canvas, room);
+        });
+    }
+    /// A chart as wide as its room: bands on top of one another when
+    /// `stacked`, otherwise one line for each series.
+    pub fn chart(&mut self, height: f32, stacked: bool, chart: &ChartSpec<'_>) -> Charted {
+        self.0.chart(height, stacked, chart)
     }
     /// A button that is a drawing, such as a list's own kind of row. `paint`
     /// gets its room and whether it is pointed at. The host adds the focus ring.
