@@ -46,6 +46,7 @@ struct Drawn {
     words: Rc<str>,
     /// Which layout it was, and how often that has scrolled.
     layout: (u64, u64),
+    light: bool,
     chosen: Range<usize>,
     ground: Option<Rc<Mask>>,
     ink: Rc<Mask>,
@@ -461,7 +462,10 @@ impl Editor {
         } else {
             self.document.selection()
         };
-        self.redraw(brush, chosen, words);
+        // The desktop weighs the letters of a whole document for the ground they
+        // are on, as it does a label's; those of its fields it leaves as they are.
+        let light = !style.tabs || pal.is_light;
+        self.redraw(brush, chosen, words, light);
         let Some((laid, drawn)) = self.laid.as_ref().zip(self.drawn.as_ref()) else {
             return;
         };
@@ -522,19 +526,25 @@ impl Editor {
     }
 
     /// Makes the masks anew when they no longer show what the field does.
-    fn redraw(&mut self, brush: &Brush<'_>, chosen: Range<usize>, words: &str) {
+    fn redraw(&mut self, brush: &Brush<'_>, chosen: Range<usize>, words: &str, light: bool) {
         let Some(laid) = &self.laid else { return };
         let layout = (laid.number, laid.layout.revision());
         let same = self.drawn.as_ref().is_some_and(|drawn| {
-            drawn.layout == layout && drawn.chosen == chosen && *drawn.words == *words
+            drawn.layout == layout
+                && drawn.light == light
+                && drawn.chosen == chosen
+                && *drawn.words == *words
         });
         if same {
             return;
         }
-        let (ground, ink) = brush.core.with(|s| s.text.masks(&laid.layout, &chosen));
+        let (ground, ink) = brush
+            .core
+            .with(|s| s.text.masks(&laid.layout, &chosen, light));
         self.drawn = Some(Drawn {
             words: words.into(),
             layout,
+            light,
             chosen,
             ground,
             ink,

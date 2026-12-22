@@ -306,12 +306,12 @@ impl Text {
         &mut self,
         layout: &Layout,
         chosen: &Range<usize>,
+        light: bool,
     ) -> (Option<Rc<Mask>>, Rc<Mask>) {
         const WHITE: [u8; 4] = [255; 4];
         let mut draw = |chosen: Range<usize>| {
             let image = layout.raster(&mut self.system, chosen, None, WHITE, WHITE);
-            // As the desktop draws a field: the letters as they are.
-            mask((image.width, image.height), &image.pixels, true)
+            mask((image.width, image.height), &image.pixels, light)
         };
         let ink = draw(0..0);
         let ground = (!chosen.is_empty()).then(|| {
