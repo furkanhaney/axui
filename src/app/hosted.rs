@@ -26,8 +26,8 @@ use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
 pub use image::Image;
 pub use parts::{
-    Button, Captured, Charted, Cursor, Entry, Frame, Handled, Notice, Place, Row, Span, Taken,
-    Trace, Waker,
+    Button, Captured, Caret, Charted, Cursor, Document, Entry, Frame, Handled, Held, Notice, Place,
+    Row, Span, Taken, Thing, Trace, Waker,
 };
 
 pub trait App {
@@ -251,6 +251,29 @@ impl Context<'_> {
     /// Gives the app's own window the whole screen, or takes it back.
     pub fn set_fullscreen(&self, on: bool) {
         self.0.set_fullscreen(on);
+    }
+    pub fn fullscreen(&self) -> bool {
+        self.0.fullscreen()
+    }
+    /// Gives the app's own window this size, leaving full screen if need be.
+    pub fn set_window_size(&self, width: f32, height: f32) {
+        self.0.set_window_size(width, height);
+    }
+    /// Seconds on a clock that never goes back, the same through one frame. A
+    /// game steps over the difference between two frames, up to a limit of its
+    /// own for when the page was away.
+    pub fn now(&self) -> f64 {
+        self.0.now()
+    }
+    /// The keys held to change what others mean. Pressing one alone is not a
+    /// [`KeyMove`].
+    pub fn held(&self) -> Held {
+        self.0.held()
+    }
+    /// How far the wheel turned this frame, wherever the pointer is: down is
+    /// negative. Over one board, use what its stroke says.
+    pub fn wheel(&self) -> f32 {
+        self.0.wheel()
     }
     /// Names the app's own window, as the desktop lists it. A host keeps its
     /// own name.

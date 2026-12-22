@@ -117,12 +117,22 @@ impl<'a> Span<'a> {
     }
 }
 
+/// What [`Context::held`] answers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Held {
+    pub shift: bool,
+    pub command: bool,
+    pub alt: bool,
+}
+
 /// What the pointer looks like, for [`Ui::cursor`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cursor {
     Arrow,
     Hand,
     Crosshair,
+    /// Something can be put down in this cell.
+    Cell,
     /// Something here can be taken hold of, or is being held.
     Grab,
     Grabbing,
@@ -206,6 +216,53 @@ pub struct Charted {
     pub value: Option<f64>,
 }
 
+/// How a [`Ui::document`] is shown.
+#[derive(Clone, Copy, Debug)]
+pub struct Document<'a> {
+    pub id: &'a str,
+    /// Its name for screen readers.
+    pub label: &'a str,
+    /// The size of its letters, in points.
+    pub points: f32,
+    /// Break long lines at the edge, or let them run on and scroll across.
+    pub wrap: bool,
+}
+
+/// The caret of a [`Ui::document`], counted in characters. The document keeps
+/// it current; [`Self::select`] moves it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Caret {
+    /// Where typing goes, and the end of a selection that moves with the arrows.
+    pub at: usize,
+    /// The other end of the selection: the same as `at` when there is none.
+    pub from: usize,
+    pub(super) moved: bool,
+}
+impl Caret {
+    /// The selection in order. Empty where there is none.
+    pub fn selection(&self) -> (usize, usize) {
+        (self.at.min(self.from), self.at.max(self.from))
+    }
+    /// Selects between the two, with the caret at `at`, and gives the document
+    /// the keyboard when it is next drawn. The same twice puts the caret there.
+    pub fn select(&mut self, from: usize, at: usize) {
+        *self = Self {
+            at,
+            from,
+            moved: true,
+        };
+    }
+}
+
+/// One of [`Context::sidebar_things`].
+#[derive(Clone, Copy, Debug)]
+pub struct Thing<'a> {
+    pub label: &'a str,
+    pub icon: Icon,
+    /// How many others it sits under.
+    pub depth: u8,
+}
+
 /// What was done to a [`Ui::handle`] this frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Handled {
@@ -287,6 +344,18 @@ impl Context<'_> {
             .collect();
         let clicked = self.0.sidebar(app_id, current, &rows)?;
         places.get(clicked).map(|&(place, _, _)| place)
+    }
+    /// The things an app is about (drives, documents) in the shared sidebar,
+    /// where icons may repeat and a thing can sit under another. `empty` is
+    /// said when there are none. Answers the index of a clicked one.
+    pub fn sidebar_things(
+        &self,
+        app_id: &str,
+        current: Option<usize>,
+        things: &[Thing<'_>],
+        empty: &str,
+    ) -> Option<usize> {
+        self.0.sidebar_things(app_id, current, things, empty)
     }
     /// Hide the app's sidebar, or bring it back as it was: for the app's own
     /// command, such as Ctrl+B. Answers whether it now shows.
@@ -803,6 +872,11 @@ impl Ui<'_> {
         hint: &str,
     ) -> FieldResponse {
         self.enter(Entry::new(label, width).hint(hint), text)
+    }
+    /// A plain text filling the room, in letters of one width, where Tab types
+    /// a tab. Answers whether it was changed.
+    pub fn document(&mut self, shown: Document<'_>, text: &mut String, caret: &mut Caret) -> bool {
+        self.0.document(shown, text, caret)
     }
     /// [`Ui::entry`] with everything a text field can be.
     pub fn enter(&mut self, entry: Entry<'_>, text: &mut String) -> FieldResponse {

@@ -1034,6 +1034,124 @@ mod desktop {
     }
 
     #[test]
+    fn things_in_the_sidebar_may_share_an_icon_and_none_says_so() {
+        use axui::app::hosted::Thing;
+        use axui::design::icons::Icon;
+        let file = std::env::temp_dir().join(format!("axui-things-{}.toml", std::process::id()));
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let thing = |label, depth| Thing {
+            label,
+            icon: Icon::Folder,
+            depth,
+        };
+        let things = [thing("sda", 0), thing("sda1", 1)];
+        let at = Pos2::new(60., 55.);
+        let mut clicked = Vec::new();
+        for step in 0..7 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(900., 500.),
+                )),
+                events: match step {
+                    4 => button(at, true),
+                    5 => button(at, false),
+                    _ => Vec::new(),
+                },
+                ..Default::default()
+            };
+            let shown = if step == 6 { &things[..0] } else { &things[..] };
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.sidebar_file(&file);
+                clicked.extend(page.sidebar_things("things", None, shown, "None yet"));
+            });
+        }
+        assert_eq!(clicked, [1]);
+        assert!(!file.exists(), "showing it writes nothing");
+    }
+
+    #[test]
+    fn a_document_takes_typing_where_its_caret_was_put() {
+        use axui::app::hosted::{Caret, Document};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut text = "one two three".to_owned();
+        let mut caret = Caret::default();
+        let mut seen = Vec::new();
+        for step in 0..6 {
+            if step == 1 {
+                caret.select(4, 7);
+            }
+            let events = match step {
+                2 => vec![Event::Text("2".to_owned())],
+                4 => vec![Event::Text("!".to_owned())],
+                _ => Vec::new(),
+            };
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.body(false, |ui| {
+                    let shown = Document {
+                        id: "page",
+                        label: "Notes",
+                        points: 15.,
+                        wrap: step % 2 == 0,
+                    };
+                    let changed = ui.document(shown, &mut text, &mut caret);
+                    seen.push((changed, caret.selection()));
+                });
+                assert_eq!(page.typing(), step > 0, "step {step}");
+            });
+        }
+        assert_eq!(text, "one 2! three");
+        assert_eq!(seen[1], (false, (4, 7)));
+        assert_eq!(seen[2], (true, (5, 5)));
+        assert_eq!(seen[4], (true, (6, 6)));
+        assert_eq!((caret.at, caret.from), (6, 6));
+    }
+
+    #[test]
+    fn a_game_reads_its_clock_the_keys_held_and_the_wheel() {
+        let ctx = egui::Context::default();
+        let mut times = Vec::new();
+        for (time, shift, turned) in [(5., false, 0.), (5.25, true, 30.), (5.75, false, 0.)] {
+            let input = egui::RawInput {
+                time: Some(time),
+                modifiers: egui::Modifiers {
+                    shift,
+                    ..Default::default()
+                },
+                events: vec![Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0., turned),
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                times.push(page.now());
+                assert_eq!(page.held().shift, shift);
+                assert!(!page.held().command);
+                if turned > 0. {
+                    assert!(page.wheel() > 0.);
+                }
+                page.repaint_after(std::time::Duration::from_millis(250));
+            });
+        }
+        assert_eq!(times, [5., 5.25, 5.75]);
+    }
+
+    #[test]
     fn the_unsaved_question_answers_with_what_was_pressed() {
         use axui::app::close_guard::{CloseChoice, ClosePrompt};
         let ctx = egui::Context::default();
