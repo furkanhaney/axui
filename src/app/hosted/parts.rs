@@ -25,6 +25,8 @@ pub enum Place {
     BottomRight(f32, f32),
     /// This far in from the bottom left corner of what the panels leave.
     BottomLeft(f32, f32),
+    /// This far in from the top left corner of what the panels leave.
+    TopLeft(f32, f32),
     /// Centred on a point.
     Centred(Point),
 }

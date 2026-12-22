@@ -1747,7 +1747,7 @@ mod desktop {
     #[test]
     fn a_floating_part_keeps_clear_of_the_panels() {
         let ctx = egui::Context::default();
-        let (mut at, mut density) = (Vec::new(), 0.);
+        let (mut at, mut density, mut top) = (Vec::new(), 0., 0.);
         for _ in 0..3 {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -1759,19 +1759,28 @@ mod desktop {
             let _ = ctx.run(input, |ctx| {
                 let page = Context::from(ctx);
                 page.side_panel("facts", 150., |ui| density = ui.density());
-                for place in [Place::BottomRight(10., 20.), Place::BottomLeft(10., 20.)] {
+                page.band("tools", axui::app::hosted::Edge::Top, |ui| {
+                    top = ui.claim(40., 50.).bottom()
+                });
+                for place in [
+                    Place::BottomRight(10., 20.),
+                    Place::BottomLeft(10., 20.),
+                    Place::TopLeft(10., 20.),
+                ] {
                     page.floating(&format!("{place:?}"), place, |ui| {
                         at.push(ui.claim(40., 30.));
                     });
                 }
             });
         }
-        let [right, left] = at[at.len() - 2..] else {
-            panic!("two parts")
+        let [right, left, over] = at[at.len() - 3..] else {
+            panic!("three parts")
         };
         assert!((230. - right.right()).abs() < 20., "{right:?}");
         assert!((left.x - 10.).abs() < 1., "{left:?}");
         assert!((right.bottom() - 280.).abs() < 1., "{right:?}");
+        assert!((over.x - 10.).abs() < 1., "{over:?}");
+        assert!((over.y - top - 20.).abs() < 10., "{over:?} under {top}");
         assert!((density - ctx.pixels_per_point()).abs() < f32::EPSILON);
     }
 

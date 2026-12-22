@@ -618,6 +618,7 @@ impl Page for egui::Context {
                     .constrain_to(self.available_rect());
                 let area = match place {
                     Place::BottomRight(x, y) => area.anchor(egui::Align2::RIGHT_BOTTOM, [-x, -y]),
+                    Place::TopLeft(x, y) => area.anchor(egui::Align2::LEFT_TOP, [x, y]),
                     Place::BottomLeft(x, y) => area.anchor(egui::Align2::LEFT_BOTTOM, [x, -y]),
                     Place::Centred(p) => area
                         .pivot(egui::Align2::CENTER_CENTER)
