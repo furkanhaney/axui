@@ -1,8 +1,9 @@
 //! The parts a page is laid out from: rows, columns, cards, lists, tables and
 //! decorative drawings, each over the Axui component of the same purpose.
 use super::backend::{Amount, Spot};
-use super::{Context, Control, Field, FieldResponse, Image, Nest, Panel, Ui, Words};
+use super::{once, Context, Control, Field, FieldResponse, Image, Nest, Panel, Ui, Words};
 use crate::components::level::Level;
+use crate::components::menu::Item;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
 use crate::design::icons::Icon;
@@ -36,6 +37,8 @@ pub struct Entry<'a> {
     pub lines: Option<usize>,
     /// Takes the keyboard, if it does not have it yet.
     pub focus: bool,
+    /// Fixed-width, this many times the usual size, and without a frame.
+    pub prompt: Option<f32>,
 }
 impl<'a> Entry<'a> {
     pub fn new(label: &'a str, width: f32) -> Self {
@@ -46,6 +49,7 @@ impl<'a> Entry<'a> {
             secret: false,
             lines: None,
             focus: false,
+            prompt: None,
         }
     }
     /// Shown while the field is empty.
@@ -61,6 +65,14 @@ impl<'a> Entry<'a> {
     pub fn lines(self, lines: usize) -> Self {
         Self {
             lines: Some(lines),
+            ..self
+        }
+    }
+    /// A place for commands: fixed-width text, `scale` times its usual size,
+    /// without a frame.
+    pub fn prompt(self, scale: f32) -> Self {
+        Self {
+            prompt: Some(scale),
             ..self
         }
     }
@@ -86,6 +98,46 @@ pub struct Span<'a> {
     pub ground: Option<Ink>,
     /// Neighbours with the same number are one link.
     pub link: Option<usize>,
+    pub underline: bool,
+}
+impl<'a> Span<'a> {
+    pub fn new(text: &'a str, ink: Ink) -> Self {
+        Self {
+            text,
+            ink,
+            ground: None,
+            link: None,
+            underline: false,
+        }
+    }
+}
+
+/// What the pointer looks like, for [`Ui::cursor`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cursor {
+    Arrow,
+    Hand,
+    Crosshair,
+    /// Something here can be taken hold of, or is being held.
+    Grab,
+    Grabbing,
+    /// An edge that moves across, or down.
+    ResizeAcross,
+    ResizeDown,
+    Hidden,
+}
+
+/// What was done to a [`Ui::handle`] this frame.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Handled {
+    pub clicked: bool,
+    /// The secondary button, which also opens the menu.
+    pub other_clicked: bool,
+    /// Held during the click.
+    pub shift: bool,
+    pub command: bool,
+    /// The id of the menu row that was chosen.
+    pub chosen: Option<String>,
 }
 
 /// Wakes a sleeping page from another thread, when work it waits for is done.
@@ -179,6 +231,10 @@ impl Context<'_> {
         draw: impl FnOnce(&mut Ui<'_>),
     ) {
         self.panel(Panel::Detail { id, width, between }, draw);
+    }
+    /// A narrow strip of tools down the left side, `width` wide.
+    pub fn rail(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.panel(Panel::Rail { id, width }, draw);
     }
     /// [`Context::side_panel`]'s place on a page too narrow for one.
     pub fn bottom_panel(&self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
@@ -438,6 +494,63 @@ impl Ui<'_> {
     pub fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool {
         self.0.slider(label, at, last)
     }
+    /// A whole number the person can type, or change by dragging; `label` and
+    /// `unit` stand beside it. Answers whether it changed.
+    pub fn number(
+        &mut self,
+        label: &str,
+        value: &mut i32,
+        ends: RangeInclusive<i32>,
+        unit: &str,
+    ) -> bool {
+        self.0
+            .number(label, value, (*ends.start(), *ends.end()), unit)
+    }
+    /// A swatch that opens a colour picker. Answers whether the colour changed.
+    pub fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool {
+        self.0.color(label, rgb)
+    }
+    /// Every place the pointer was this frame, in order, for a drawing that
+    /// follows a fast stroke more finely than frames do.
+    pub fn trail(&self) -> Vec<Point> {
+        self.0.trail()
+    }
+    /// Shows `cursor` while the pointer is over `rect` and nothing covers it.
+    pub fn cursor(&mut self, rect: Rect, cursor: Cursor) {
+        self.0.show_cursor(rect, cursor);
+    }
+    /// What a program printed: fixed-width text, `scale` times its usual size,
+    /// that wraps and can be selected. Links are not followed here.
+    pub fn output(&mut self, scale: f32, spans: &[Span<'_>]) {
+        self.0.output(scale, spans);
+    }
+    /// A row as wide as its room that is pressed as a whole, except on the
+    /// buttons `draw` puts on it. `menu` opens with the secondary button; leave
+    /// it empty for none. Paint its ground first, in [`Ui::room`].
+    pub fn handle(
+        &mut self,
+        height: f32,
+        name: &str,
+        menu: &[Item<'_>],
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) -> Handled {
+        self.0.handle(height, name, menu, &mut once(draw))
+    }
+    /// A part `height` tall that scrolls and stays at its end while more is
+    /// added there, unless the person has scrolled up.
+    pub fn log(&mut self, id: &str, height: f32, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.nest(Nest::Log { id, height }, draw);
+    }
+    /// The room left, as a window over content that may be wider and taller.
+    /// `draw` claims the content's size; what is in view of it is
+    /// [`Ui::visible`].
+    pub fn pan(&mut self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.nest(Nest::Pan(id), draw);
+    }
+    /// The part of the page that can be seen here, inside any scrolling.
+    pub fn visible(&self) -> Rect {
+        self.0.visible()
+    }
     /// The width and height one line takes in a style, `scale` times its usual
     /// size, for a page that lays its text out before drawing it.
     pub fn measure(&mut self, style: Style, scale: f32, text: &str) -> (f32, f32) {
@@ -654,7 +767,7 @@ impl Ui<'_> {
         name: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> bool {
-        self.paint_button(Spot::Next(width, height), name, paint)
+        self.paint_button(None, Spot::Next(width, height), name, paint)
     }
     /// [`Ui::painted`] on a raised card that lifts when it is pointed at.
     pub fn painted_card(
@@ -664,7 +777,7 @@ impl Ui<'_> {
         name: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> bool {
-        self.paint_button(Spot::Card(width, height), name, paint)
+        self.paint_button(None, Spot::Card(width, height), name, paint)
     }
     /// [`Ui::painted`] over something already drawn, such as a card or a map.
     /// It is pressed instead of what it covers, and takes no room in the flow.
@@ -675,10 +788,23 @@ impl Ui<'_> {
         tooltip: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> bool {
-        self.paint_button(Spot::Over { rect, tooltip }, name, paint)
+        self.paint_button(None, Spot::Over { rect, tooltip }, name, paint)
+    }
+    /// [`Ui::painted`] for one of a choice, such as a colour among swatches.
+    /// Show that it is `chosen` in the painting; this only says it aloud.
+    pub fn painted_choice(
+        &mut self,
+        width: f32,
+        height: f32,
+        name: &str,
+        chosen: bool,
+        paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
+    ) -> bool {
+        self.paint_button(Some(chosen), Spot::Next(width, height), name, paint)
     }
     fn paint_button(
         &mut self,
+        chosen: Option<bool>,
         spot: Spot<'_>,
         name: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
@@ -689,7 +815,7 @@ impl Ui<'_> {
                 paint(canvas, room, row);
             }
         };
-        self.0.painted(spot, name, &mut once).clicked
+        self.0.painted(spot, name, chosen, &mut once).clicked
     }
     /// A selectable card with a picture over its title and explanation.
     /// `paint` gets the picture's room and the ink that shows selection.

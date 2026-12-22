@@ -2,9 +2,10 @@
 //! [`super`] to a toolkit is in this file.
 use super::backend::{Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
 use super::{
-    App, Context, Edge, Entry, FieldResponse, Host, Image, Input, Key, KeyMove, Place, Row, Saved,
-    Shortcut, Span, Ui, Waker,
+    App, Context, Cursor, Edge, Entry, FieldResponse, Handled, Host, Image, Input, Key, KeyMove,
+    Place, Row, Saved, Shortcut, Span, Ui, Waker,
 };
+use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::HostContext;
 use crate::app::runtime::{self, Harness, KitApp};
 use crate::components::labels::{
@@ -13,7 +14,11 @@ use crate::components::labels::{
 use crate::components::level::{self, Level};
 use crate::components::stat::{self, Stat};
 use crate::components::table::{SortValue, Table, TableResponse};
-use crate::components::{self, menu::Menu, titlebar::Mark};
+use crate::components::{
+    self,
+    menu::{Item, Menu},
+    titlebar::Mark,
+};
 use crate::components::{ActionBar, DialogFooter, Sidebar, ToolbarActionKind};
 use crate::design::geometry::Pad;
 use crate::design::icons::{self, Icon};
@@ -23,6 +28,7 @@ use crate::surface::{Side, Stroke, Style, Surface, Tile, Tone};
 use crate::text::strings::Lang;
 use egui::{Margin, Sense, Vec2, WidgetInfo, WidgetType};
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -264,6 +270,21 @@ impl Page for egui::Context {
         if key == Key::Other {
             return false;
         }
+        // The window's toolkit reports these two as what they mean.
+        let meant = |e: &egui::Event| {
+            matches!(
+                (key, e),
+                (Key::C, egui::Event::Copy) | (Key::X, egui::Event::Cut)
+            )
+        };
+        let system = matches!(modifier, Shortcut::Command)
+            && self.input_mut(|i| {
+                let found = i.events.iter().position(meant);
+                found.map(|at| i.events.remove(at)).is_some()
+            });
+        if system {
+            return true;
+        }
         egui::Key::ALL
             .iter()
             .find(|&&k| Key::from(k) == key)
@@ -325,6 +346,23 @@ impl Page for egui::Context {
     fn close(&self) {
         self.send_viewport_cmd(egui::ViewportCommand::Close);
     }
+    fn set_title(&self, title: &str) {
+        let id = egui::Id::new("axui-window-title");
+        let known = self.data(|d| d.get_temp::<String>(id));
+        if known.as_deref() != Some(title) {
+            self.data_mut(|d| d.insert_temp(id, title.to_owned()));
+            self.send_viewport_cmd(egui::ViewportCommand::Title(title.to_owned()));
+        }
+    }
+    fn dropped_files(&self) -> Vec<PathBuf> {
+        self.input(|i| {
+            let files = i.raw.dropped_files.iter();
+            files.filter_map(|f| f.path.clone()).collect()
+        })
+    }
+    fn close_question(&self, prompt: &ClosePrompt<'_>) -> Option<CloseChoice> {
+        crate::app::close_guard::close_guard_card(self, prompt)
+    }
     fn capture(&self, harness: &mut Harness, ready: bool) -> bool {
         harness.capture_when(self, ready)
     }
@@ -366,6 +404,17 @@ impl Page for egui::Context {
                 egui::TopBottomPanel::bottom(id.to_owned())
                     .resizable(false)
                     .frame(panel_frame())
+                    .show(self, |ui| draw(ui));
+            }
+            Panel::Rail { id, width } => {
+                egui::SidePanel::left(id.to_owned())
+                    .resizable(false)
+                    .exact_width(width)
+                    .frame(
+                        egui::Frame::NONE
+                            .fill(palette::current().panel)
+                            .inner_margin(Pad::by(Pad::Tight, Pad::Snug)),
+                    )
                     .show(self, |ui| draw(ui));
             }
             Panel::List { id, width, between } => {
@@ -464,6 +513,17 @@ fn plain_field(ui: &mut egui::Ui, entry: Entry<'_>, text: &mut String) -> egui::
     let (name, hint) = (A11y(entry.label), Placeholder(entry.hint));
     let r = if let Some(lines) = entry.lines {
         components::prose_field(ui, text, entry.width, lines, name, hint)
+    } else if let Some(scale) = entry.prompt {
+        let mut font = Token::Mono.font_id();
+        font.size *= scale;
+        let edit = egui::TextEdit::singleline(text)
+            .font(font)
+            .hint_text(entry.hint)
+            .frame(false)
+            .desired_width(entry.width);
+        let mut r = ui.add(edit);
+        components::a11y_text_field(ui, &mut r, entry.label, text);
+        r
     } else if entry.secret {
         components::password_field(ui, text, entry.width, name, hint)
     } else {
@@ -482,6 +542,9 @@ impl Parts for egui::Ui {
     fn left(&self) -> (f32, f32) {
         (self.available_width(), self.available_height())
     }
+    fn visible(&self) -> Rect {
+        logical(self.clip_rect())
+    }
     fn gap(&self) -> f32 {
         self.spacing().item_spacing.x
     }
@@ -499,6 +562,31 @@ impl Parts for egui::Ui {
     }
     fn open_url(&self, url: &str) {
         self.ctx().open_url(egui::OpenUrl::same_tab(url));
+    }
+    fn trail(&self) -> Vec<Point> {
+        let place = |e: &egui::Event| match e {
+            egui::Event::PointerMoved(p) | egui::Event::PointerButton { pos: p, .. } => {
+                Some(Point::new(p.x, p.y))
+            }
+            _ => None,
+        };
+        self.input(|i| i.events.iter().filter_map(place).collect())
+    }
+    fn show_cursor(&mut self, rect: Rect, cursor: Cursor) {
+        use egui::CursorIcon as C;
+        if !self.rect_contains_pointer(native(rect)) {
+            return;
+        }
+        self.ctx().set_cursor_icon(match cursor {
+            Cursor::Arrow => C::Default,
+            Cursor::Hand => C::PointingHand,
+            Cursor::Crosshair => C::Crosshair,
+            Cursor::Grab => C::Grab,
+            Cursor::Grabbing => C::Grabbing,
+            Cursor::ResizeAcross => C::ResizeHorizontal,
+            Cursor::ResizeDown => C::ResizeVertical,
+            Cursor::Hidden => C::None,
+        });
     }
     fn nest(&mut self, how: Nest<'_>, draw: Draw<'_>) {
         use egui::{Align, Layout};
@@ -615,6 +703,20 @@ impl Parts for egui::Ui {
                     .max_height(height)
                     .show(self, |ui| draw(ui));
             }
+            Nest::Log { id, height } => {
+                egui::ScrollArea::vertical()
+                    .id_salt(id)
+                    .auto_shrink([false, false])
+                    .max_height(height)
+                    .stick_to_bottom(true)
+                    .show(self, |ui| draw(ui));
+            }
+            Nest::Pan(id) => {
+                egui::ScrollArea::both()
+                    .id_salt(id)
+                    .auto_shrink([false, false])
+                    .show(self, |ui| draw(ui));
+            }
             Nest::Grid { id, columns, gap } => {
                 egui::Grid::new(id)
                     .num_columns(columns)
@@ -719,6 +821,21 @@ impl Parts for egui::Ui {
             response.scroll_to_me(Some(egui::Align::Center));
         }
         clicked
+    }
+    fn output(&mut self, scale: f32, spans: &[Span<'_>]) {
+        let mut font = Token::Mono.font_id();
+        font.size *= scale;
+        let mut job = egui::text::LayoutJob::default();
+        for span in spans {
+            let ink = color(span.ink);
+            let mut format = egui::TextFormat::simple(font.clone(), ink);
+            format.background = span.ground.map_or(egui::Color32::TRANSPARENT, color);
+            if span.underline {
+                format.underline = egui::Stroke::new(1., ink);
+            }
+            job.append(&typography::veil(span.text.to_owned()), 0., format);
+        }
+        self.add(egui::Label::new(job).wrap());
     }
     fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink) {
         icons::draw_icon(self.painter(), native(rect), icon, color(ink));
@@ -912,6 +1029,25 @@ impl Parts for egui::Ui {
         components::controls::slider_reading(self, A11y(amount.label), value, ends, step, &shown)
             .changed()
     }
+    fn number(
+        &mut self,
+        label: &str,
+        value: &mut i32,
+        (least, most): (i32, i32),
+        unit: &str,
+    ) -> bool {
+        components::inputs::number_field(value, A11y(label))
+            .unit(unit)
+            .range(f64::from(least)..=f64::from(most))
+            .show(self)
+            .changed()
+    }
+    fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool {
+        let on = self.is_enabled();
+        let r = self.color_edit_button_srgb(rgb);
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::ColorButton, on, label));
+        r.on_hover_text(label).changed()
+    }
     fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
         components::stepped_slider(self, label, stops, chosen)
     }
@@ -986,10 +1122,34 @@ impl Parts for egui::Ui {
         };
         bleeding(self.painter(), rect, paint);
     }
+    fn handle(&mut self, height: f32, name: &str, menu: &[Item<'_>], draw: Draw<'_>) -> Handled {
+        let size = Vec2::new(self.available_width(), height);
+        let (rect, r) = self.allocate_exact_size(size, Sense::click());
+        let on = self.is_enabled();
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, name));
+        let keys = self.input(|i| i.modifiers);
+        let chosen = if menu.is_empty() {
+            None
+        } else {
+            components::menu::context(&r, menu)
+        };
+        let row = egui::Layout::left_to_right(egui::Align::Center);
+        let inside = egui::UiBuilder::new().max_rect(rect).layout(row);
+        self.scope_builder(inside, |ui| draw(ui));
+        components::focus_ring(self.painter(), &r, crate::design::geometry::Radius::Inset);
+        Handled {
+            clicked: r.clicked(),
+            other_clicked: r.secondary_clicked(),
+            shift: keys.shift,
+            command: keys.command,
+            chosen,
+        }
+    }
     fn painted(
         &mut self,
         spot: Spot<'_>,
         name: &str,
+        chosen: Option<bool>,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
     ) -> Row {
         let radius = crate::design::geometry::Radius::Inset;
@@ -1016,7 +1176,10 @@ impl Parts for egui::Ui {
             }
         }
         let on = self.is_enabled();
-        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, name));
+        r.widget_info(|| match chosen {
+            Some(chosen) => WidgetInfo::selected(WidgetType::RadioButton, on, chosen, name),
+            None => WidgetInfo::labeled(WidgetType::Button, on, name),
+        });
         let row = answer(&r);
         let clip = rect.intersect(self.clip_rect());
         let p = self.painter().with_clip_rect(clip);
@@ -1226,7 +1389,7 @@ fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response
             let mut format = egui::TextFormat::simple(font.clone(), ink);
             format.line_height = Some(font.size * 1.45);
             format.background = span.ground.map_or(egui::Color32::TRANSPARENT, color);
-            if span.link.is_some() {
+            if span.link.is_some() || span.underline {
                 format.underline = egui::Stroke::new(1., ink);
             }
             job.append(&typography::veil(span.text.to_owned()), 0., format);

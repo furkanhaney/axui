@@ -1,6 +1,7 @@
 //! The app interface Axui owns, for pages in a window. Nothing here or in
 //! `parts` names the toolkit underneath: every call goes through `backend`'s
 //! traits, and `desktop` is the one that implements them today.
+use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
 use crate::components::menu::Menu;
 use crate::components::{DialogFooter, ToolbarActionKind};
@@ -11,6 +12,7 @@ use crate::surface::{
 };
 use crate::text::strings::Lang;
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::time::Duration;
 
 mod backend;
@@ -20,7 +22,7 @@ mod parts;
 use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
 pub use image::Image;
-pub use parts::{Entry, Place, Row, Span, Waker};
+pub use parts::{Cursor, Entry, Handled, Place, Row, Span, Waker};
 
 pub trait App {
     fn frame(&mut self, ctx: &Context<'_>);
@@ -46,7 +48,7 @@ pub trait App {
         None
     }
     /// The window was asked to close. Answer false to keep it open, and show
-    /// why. Only a window of the app's own asks; a host uses [`App::dirty`].
+    /// why, as with [`Context::close_question`]. Only a window of the app's own asks; a host uses [`App::dirty`].
     fn may_close(&mut self) -> bool {
         true
     }
@@ -191,6 +193,8 @@ impl Context<'_> {
     fn panel(&self, panel: Panel<'_>, draw: impl FnOnce(&mut Ui<'_>)) {
         self.0.panel(panel, &mut once(draw));
     }
+    /// Whether this shortcut was pressed; it is then nobody else's.
+    /// [`Shortcut::Command`] with C or X is also the system's Copy or Cut.
     pub fn consume(&self, modifier: Shortcut, key: Key) -> bool {
         self.0.consume(modifier, key)
     }
@@ -216,6 +220,20 @@ impl Context<'_> {
     }
     pub fn close(&self) {
         self.0.close();
+    }
+    /// Names the app's own window, as the desktop lists it. A host keeps its
+    /// own name.
+    pub fn set_title(&self, title: &str) {
+        self.0.set_title(title);
+    }
+    /// Files the person dropped on the page this frame.
+    pub fn dropped_files(&self) -> Vec<PathBuf> {
+        self.0.dropped_files()
+    }
+    /// The card that asks what to do with unsaved work, over the page. Draw it
+    /// each frame until it answers, then keep, discard or stay.
+    pub fn close_question(&self, prompt: &ClosePrompt<'_>) -> Option<CloseChoice> {
+        self.0.close_question(prompt)
     }
     pub fn input(&self) -> Vec<Input> {
         self.0.input()

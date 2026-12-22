@@ -541,6 +541,242 @@ mod desktop {
         assert_eq!([lights[1], lights[3]], [true, false]);
     }
 
+    /// A press on the button belongs to the button, anywhere else to the row.
+    #[test]
+    fn a_handle_is_pressed_except_on_its_own_buttons() {
+        use axui::components::menu::Item;
+        let menu = [Item::action("copy", "Copy")];
+        for (x, command, on_row) in [(300., true, true), (20., false, false)] {
+            let ctx = egui::Context::default();
+            axui::design::typography::install_fonts(&ctx);
+            let at = Pos2::new(x, 20.);
+            let mut press = button(at, true);
+            let mut release = button(at, false);
+            for event in press.iter_mut().chain(&mut release) {
+                if let Event::PointerButton { modifiers, .. } = event {
+                    modifiers.command = command;
+                }
+            }
+            let (mut row, mut inner) = (Vec::new(), 0);
+            for events in [Vec::new(), press, release, Vec::new()] {
+                let input = egui::RawInput {
+                    modifiers: Modifiers {
+                        command,
+                        ..Modifiers::NONE
+                    },
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        Pos2::ZERO,
+                        egui::vec2(400., 300.),
+                    )),
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let done = Ui::from(ui).handle(30., "Row", &menu, |ui| {
+                            inner += usize::from(ui.chip("Stop", false));
+                        });
+                        if done.clicked {
+                            row.push((done.command, done.shift));
+                        }
+                    });
+                });
+            }
+            assert_eq!(inner, usize::from(!on_row));
+            assert_eq!(row, if on_row { vec![(true, false)] } else { vec![] });
+        }
+    }
+
+    #[test]
+    fn a_handles_menu_opens_with_the_other_button_and_names_its_choice() {
+        use axui::components::menu::Item;
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let menu = [
+            Item::action("copy", "Copy output"),
+            Item::action("kill", "Kill"),
+        ];
+        let other = |pressed| Event::PointerButton {
+            pos: Pos2::new(200., 20.),
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let moved = Event::PointerMoved(Pos2::new(200., 20.));
+        let mut opened = false;
+        for events in [vec![moved], vec![other(true)], vec![other(false)]] {
+            let draw = |ui: &mut Ui<'_>| {
+                opened |= ui.handle(30., "Row", &menu, |_| {}).other_clicked;
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        assert!(opened);
+        let mut chosen = None;
+        let mut at = None;
+        for step in 0..5 {
+            let events = match (step, at) {
+                (3, Some(at)) => button(at, true),
+                (4, Some(at)) => button(at, false),
+                _ => Vec::new(),
+            };
+            let draw = |ui: &mut Ui<'_>| {
+                chosen = chosen
+                    .take()
+                    .or(ui.handle(30., "Row", &menu, |_| {}).chosen);
+            };
+            let output = frame(&ctx, events, draw, true);
+            at = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "Kill" => {
+                        Some(t.pos + t.galley.size() / 2.)
+                    }
+                    _ => None,
+                })
+                .or(at);
+        }
+        assert_eq!(chosen.as_deref(), Some("kill"));
+    }
+
+    /// The end stays in view as lines come, and what was scrolled to does not
+    /// move once the person has scrolled up.
+    #[test]
+    fn a_log_stays_at_its_end_until_it_is_scrolled_up() {
+        let ctx = egui::Context::default();
+        let mut lines = 10;
+        let mut top = Vec::new();
+        let wheel = |y| Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0., y),
+            modifiers: Modifiers::NONE,
+        };
+        for step in 0..60 {
+            let mut events = vec![Event::PointerMoved(Pos2::new(100., 60.))];
+            if step == 20 {
+                events.push(wheel(60.));
+            }
+            lines += 1;
+            let draw = |ui: &mut Ui<'_>| {
+                ui.log("log", 100., |ui| {
+                    let first = ui.claim(50., 0.).y;
+                    for _ in 0..lines {
+                        ui.claim(50., 20.);
+                    }
+                    top.push((first, ui.visible().y));
+                });
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        let end = |i: usize| top[i].0;
+        assert!(end(15) < end(5) - 100., "follows: {top:?}");
+        assert!((end(59) - end(50)).abs() < 1., "holds: {top:?}");
+    }
+
+    #[test]
+    fn a_pan_moves_both_ways_and_says_what_shows() {
+        let ctx = egui::Context::default();
+        let mut seen = Vec::new();
+        for step in 0..30 {
+            let mut events = vec![Event::PointerMoved(Pos2::new(100., 60.))];
+            if step == 3 {
+                events.push(Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(-50., -70.),
+                    modifiers: Modifiers::NONE,
+                });
+            }
+            let draw = |ui: &mut Ui<'_>| {
+                ui.region(200., 100., |ui| {
+                    ui.pan("pan", |ui| {
+                        let all = ui.claim(900., 800.);
+                        let view = ui.visible();
+                        seen.push((view.x - all.x, view.y - all.y));
+                    });
+                });
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        let (first, last) = (seen[2], seen[29]);
+        assert!((last.0 - first.0 - 50.).abs() < 1., "{first:?} {last:?}");
+        assert!((last.1 - first.1 - 70.).abs() < 1., "{first:?} {last:?}");
+    }
+
+    #[test]
+    fn a_trail_has_every_place_between_two_frames() {
+        let ctx = egui::Context::default();
+        let moves = [(10., 10.), (40., 90.), (80., 20.)];
+        let events = moves.map(|(x, y)| Event::PointerMoved(Pos2::new(x, y)));
+        let mut trail = Vec::new();
+        let _ = frame(&ctx, events.to_vec(), |ui| trail = ui.trail(), true);
+        assert_eq!(trail, moves.map(|(x, y)| Point::new(x, y)));
+    }
+
+    #[test]
+    fn the_systems_copy_is_the_copy_shortcut_and_is_taken_once() {
+        use axui::app::hosted::{Context, Key, Shortcut};
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            events: vec![Event::Copy],
+            ..Default::default()
+        };
+        let mut taken = Vec::new();
+        let _ = ctx.run(input, |ctx| {
+            let page = Context::from(ctx);
+            for (modifier, key) in [
+                (Shortcut::Plain, Key::C),
+                (Shortcut::Command, Key::X),
+                (Shortcut::Command, Key::C),
+                (Shortcut::Command, Key::C),
+            ] {
+                taken.push(page.consume(modifier, key));
+            }
+        });
+        assert_eq!(taken, [false, false, true, false]);
+    }
+
+    #[test]
+    fn the_unsaved_question_answers_with_what_was_pressed() {
+        use axui::app::close_guard::{CloseChoice, ClosePrompt};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let prompt = ClosePrompt::new("Save it?")
+            .choice(CloseChoice::Save, "Save")
+            .choice(CloseChoice::Discard, "Throw away");
+        let mut at = None;
+        let mut answer = None;
+        for step in 0..6 {
+            let events = match (step, at) {
+                (4, Some(at)) => button(at, true),
+                (5, Some(at)) => button(at, false),
+                _ => Vec::new(),
+            };
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                let page = axui::app::hosted::Context::from(ctx);
+                answer = answer.or(page.close_question(&prompt));
+            });
+            at = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "Throw away" => {
+                        Some(t.pos + t.galley.size() / 2.)
+                    }
+                    _ => None,
+                })
+                .or(at);
+        }
+        assert_eq!(answer, Some(CloseChoice::Discard));
+    }
+
     #[test]
     fn stops_answer_only_a_new_choice() {
         let ctx = egui::Context::default();
@@ -916,6 +1152,7 @@ mod desktop {
             ink: Ink::STRONG,
             ground,
             link,
+            underline: false,
         };
         let spans = [
             span("Read ", None, None),
@@ -971,6 +1208,7 @@ mod desktop {
                                 ink: Ink::STRONG,
                                 ground: None,
                                 link: None,
+                                underline: false,
                             };
                             ui.prose(Token::Body, &[span], n == 1 && i == 50);
                         }

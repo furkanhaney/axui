@@ -9,16 +9,20 @@
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
 use super::{
-    Edge, Entry, FieldResponse, Image, Input, Key, KeyMove, Place, Row, Shortcut, Span, Waker,
+    Cursor, Edge, Entry, FieldResponse, Handled, Image, Input, Key, KeyMove, Place, Row, Shortcut,
+    Span, Waker,
 };
+use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
 use crate::components::level::Level;
+use crate::components::menu::Item;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
 use crate::components::{DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Pictures, Point, Rect};
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// Draws the content of a part. A backend calls it at most once a frame.
@@ -49,6 +53,11 @@ pub enum Panel<'a> {
         id: &'a str,
     },
     Side {
+        id: &'a str,
+        width: f32,
+    },
+    /// A narrow strip of tools on the left.
+    Rail {
         id: &'a str,
         width: f32,
     },
@@ -89,6 +98,9 @@ pub trait Page {
     fn waker(&self) -> Waker;
     fn set_theme(&self, theme: Theme);
     fn close(&self);
+    fn set_title(&self, title: &str);
+    fn dropped_files(&self) -> Vec<PathBuf>;
+    fn close_question(&self, prompt: &ClosePrompt<'_>) -> Option<CloseChoice>;
     fn capture(&self, harness: &mut Harness, ready: bool) -> bool;
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>);
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>);
@@ -137,6 +149,13 @@ pub enum Nest<'a> {
         /// Shorter content takes only what it needs.
         shrink: bool,
     },
+    /// Scrolls, and stays at its end while more is added there.
+    Log {
+        id: &'a str,
+        height: f32,
+    },
+    /// Scrolls both ways, filling its room.
+    Pan(&'a str),
     /// Keeps the state of what is inside apart from its neighbours'.
     Keyed(&'a str),
     Grid {
@@ -266,12 +285,15 @@ pub trait Parts: Pictures {
     fn room(&self) -> Rect;
     /// The room left for the next part: across, then down.
     fn left(&self) -> (f32, f32);
+    fn visible(&self) -> Rect;
     fn gap(&self) -> f32;
     fn row_gap(&self) -> f32;
     fn now(&self) -> f64;
     fn repaint_after(&self, delay: Duration);
     fn copy_text(&self, value: String);
     fn open_url(&self, url: &str);
+    fn trail(&self) -> Vec<Point>;
+    fn show_cursor(&mut self, rect: Rect, cursor: Cursor);
 
     fn nest(&mut self, how: Nest<'_>, draw: Draw<'_>);
     /// `draw` gets each column's index.
@@ -297,6 +319,8 @@ pub trait Parts: Pictures {
     fn shortcuts(&mut self, rows: &[(&str, &str)]);
     /// Wrapping text of several inks. Answers the link clicked.
     fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize>;
+    /// Wrapping fixed-width text, its lines close together.
+    fn output(&mut self, scale: f32, spans: &[Span<'_>]);
     fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink);
     /// `part` of the image, as fractions of its size, stretched over `rect`.
     fn image_at(&mut self, rect: Rect, image: &Image, part: Rect);
@@ -306,6 +330,8 @@ pub trait Parts: Pictures {
 
     /// `clicked` also stands for a switch that changed.
     fn press(&mut self, control: Control<'_>) -> Row;
+    /// A row to press, with parts of its own on it that are pressed instead.
+    fn handle(&mut self, height: f32, name: &str, menu: &[Item<'_>], draw: Draw<'_>) -> Handled;
     fn footer(&mut self, secondary: &str, primary: &str) -> DialogFooter;
     fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize>;
     /// A closed list of `options`; `missing` stands in while none is chosen.
@@ -319,6 +345,8 @@ pub trait Parts: Pictures {
     ) -> Option<usize>;
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool;
     fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool;
+    fn number(&mut self, label: &str, value: &mut i32, ends: (i32, i32), unit: &str) -> bool;
+    fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool;
     fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize>;
     fn field(&mut self, field: Field<'_>, text: &mut String) -> FieldResponse;
     fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>);
@@ -341,11 +369,12 @@ pub trait Parts: Pictures {
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect),
     );
     /// A button drawn by the page, focus ring aside. `paint` gets its room and
-    /// what is happening to it.
+    /// what is happening to it. `chosen` is None unless it is one of a choice.
     fn painted(
         &mut self,
         spot: Spot<'_>,
         name: &str,
+        chosen: Option<bool>,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
     ) -> Row;
     /// `paint` gets the picture's room.
