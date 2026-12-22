@@ -1,5 +1,6 @@
 //! The parts a page is laid out from: rows, columns, cards, lists, tables and
 //! decorative drawings, each over the Axui component of the same purpose.
+use super::backend::Spot;
 use super::{Context, Control, Field, FieldResponse, Nest, Panel, Ui, Words};
 use crate::components::level::Level;
 use crate::components::stat::Stat;
@@ -104,6 +105,11 @@ impl Context<'_> {
     pub fn typing(&self) -> bool {
         self.0.typing()
     }
+    /// Whether the keyboard's focus is on a button or the like. Enter and Space
+    /// are then that control's, so a page that uses them itself should not.
+    pub fn control_focused(&self) -> bool {
+        self.0.control_focused()
+    }
     /// A part over the page, as large as its content. Draw it after the body.
     pub fn floating(&self, id: &str, place: Place, draw: impl FnOnce(&mut Ui<'_>)) {
         self.panel(Panel::Floating { id, place }, draw);
@@ -197,6 +203,10 @@ impl Ui<'_> {
     /// The space the layout puts between two neighbours on a line.
     pub fn gap(&self) -> f32 {
         self.0.gap()
+    }
+    /// The space the layout puts between a part and the one below it.
+    pub fn row_gap(&self) -> f32 {
+        self.0.row_gap()
     }
     /// Parts side by side, each with the whole height left.
     pub fn beside(&mut self, draw: impl FnOnce(&mut Ui<'_>)) {
@@ -328,6 +338,11 @@ impl Ui<'_> {
     /// number of the link clicked. `reveal` scrolls the page to it.
     pub fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize> {
         self.0.prose(style, spans, reveal)
+    }
+    /// Reading text from outside the app, such as a file's name, which may be in
+    /// any script.
+    pub fn written(&mut self, s: &str) {
+        self.0.words(Words::Written, s);
     }
     /// What something is called, then what it is, on one line of a list.
     pub fn fact(&mut self, label: &str, value: &str) {
@@ -572,13 +587,42 @@ impl Ui<'_> {
         name: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> bool {
+        self.paint_button(Spot::Next(width, height), name, paint)
+    }
+    /// [`Ui::painted`] on a raised card that lifts when it is pointed at.
+    pub fn painted_card(
+        &mut self,
+        width: f32,
+        height: f32,
+        name: &str,
+        paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
+    ) -> bool {
+        self.paint_button(Spot::Card(width, height), name, paint)
+    }
+    /// [`Ui::painted`] over something already drawn, such as a card or a map.
+    /// It is pressed instead of what it covers, and takes no room in the flow.
+    pub fn painted_over(
+        &mut self,
+        rect: Rect,
+        name: &str,
+        tooltip: &str,
+        paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
+    ) -> bool {
+        self.paint_button(Spot::Over { rect, tooltip }, name, paint)
+    }
+    fn paint_button(
+        &mut self,
+        spot: Spot<'_>,
+        name: &str,
+        paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
+    ) -> bool {
         let mut paint = Some(paint);
         let mut once = |canvas: &mut dyn Canvas, room: Rect, row: Row| {
             if let Some(paint) = paint.take() {
                 paint(canvas, room, row);
             }
         };
-        self.0.painted((width, height), name, &mut once).clicked
+        self.0.painted(spot, name, &mut once).clicked
     }
     /// A selectable card with a picture over its title and explanation.
     /// `paint` gets the picture's room and the ink that shows selection.

@@ -110,6 +110,7 @@ pub enum Key {
     Space,
     Question,
     F1,
+    F5,
     ArrowUp,
     ArrowDown,
     ArrowLeft,

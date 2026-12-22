@@ -242,6 +242,10 @@ pub enum Style {
     Title,
     /// A short heading inside a picture.
     Heading,
+    /// Small spaced capitals, for a tag or the name over a group.
+    Overline,
+    /// The words on a button.
+    Control,
     /// Ordinary reading text.
     Body,
     /// Fixed-width text, for codes and columns of figures.

@@ -58,8 +58,8 @@ fn the_scan_catches_a_leak() {
 #[cfg(feature = "app")]
 mod desktop {
     #[cfg(feature = "accesskit")]
-    use axui::app::hosted::{Context, Place};
-    use axui::app::hosted::{Span, Ui};
+    use axui::app::hosted::Place;
+    use axui::app::hosted::{Context, Span, Ui};
     use axui::design::typography::Token;
     use axui::surface::{Grab, Grid, Ink, Pictures, Point, Readout, Rect, Role, Side, Style};
     use axui::surface::{Surface, Tile, Tone};
@@ -668,6 +668,63 @@ mod desktop {
         }
         assert_eq!(clicks, 1);
         assert_eq!((hovers[0], hovers[2], hovers[3]), (false, true, false));
+    }
+
+    /// A button over a card is pressed in its place, and by the keyboard too.
+    #[test]
+    fn a_button_over_a_card_is_pressed_alone_by_pointer_and_by_keyboard() {
+        let run = |batches: Vec<Vec<Event>>| {
+            let ctx = egui::Context::default();
+            axui::design::typography::install_fonts(&ctx);
+            let (mut card, mut over, mut next) = (0, 0, Vec::new());
+            for events in [vec![Vec::new(), Vec::new()], batches].concat() {
+                let draw = |ui: &mut Ui<'_>| {
+                    let mut room = AREA;
+                    let hit = ui.painted_card(200., 100., "Card", |_, r, _| room = r);
+                    let pill = Rect {
+                        x: room.x + 100.,
+                        y: room.y + 60.,
+                        width: 60.,
+                        height: 30.,
+                    };
+                    card += usize::from(hit);
+                    over += usize::from(ui.painted_over(pill, "Open", "Open it", |_, _, _| {}));
+                    next.push(ui.room().y);
+                };
+                let _ = frame(&ctx, events, draw, true);
+            }
+            assert!(next.iter().all(|&y| y >= 108.), "the flow goes on below");
+            (card, over)
+        };
+        let click = |at| vec![button(at, true), button(at, false), Vec::new()];
+        assert_eq!(run(click(Pos2::new(130., 80.))), (0, 1));
+        assert_eq!(run(click(Pos2::new(40., 30.))), (1, 0));
+        let tab = || vec![key(Key::Tab, true), key(Key::Tab, false)];
+        let enter = || vec![key(Key::Enter, true), key(Key::Enter, false), Vec::new()];
+        assert_eq!(run([tab(), enter()].concat()), (1, 0));
+        assert_eq!(run([tab(), tab(), enter()].concat()), (0, 1));
+    }
+
+    /// Focus on a button is not typing: the page's own keys still work.
+    #[test]
+    fn only_a_text_field_counts_as_typing() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut text = String::new();
+        let mut seen = Vec::new();
+        let tab = || vec![key(Key::Tab, true), key(Key::Tab, false), Vec::new()];
+        for events in [vec![Vec::new()], tab(), tab()].concat() {
+            let draw = |ui: &mut Ui<'_>| {
+                ui.button(90., "Button");
+                ui.entry(120., &mut text, "Field", "");
+            };
+            let _ = frame(&ctx, events, draw, true);
+            let page = Context::from(&ctx);
+            seen.push((page.typing(), page.control_focused()));
+        }
+        assert_eq!(seen[0], (false, false));
+        assert_eq!(seen[3], (false, true), "{seen:?}");
+        assert_eq!(seen[6], (true, false), "{seen:?}");
     }
 
     /// A match inside a link splits its text but not the link.

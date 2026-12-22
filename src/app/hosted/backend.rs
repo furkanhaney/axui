@@ -78,6 +78,8 @@ pub trait Page {
     fn menu_open(&self) -> bool;
     /// Whether a text field is taking what is typed.
     fn typing(&self) -> bool;
+    /// Whether the keyboard's focus is on a control that is not a text field.
+    fn control_focused(&self) -> bool;
     fn consume(&self, modifier: Shortcut, key: Key) -> bool;
     fn input(&self) -> Vec<Input>;
     fn repaint_after(&self, delay: Duration);
@@ -146,6 +148,8 @@ pub enum Words {
     GuideTitle,
     Title,
     Warning,
+    /// Shaped for any script.
+    Written,
     Styled(Token, Option<Ink>),
     Section,
     LongSection,
@@ -228,6 +232,16 @@ pub enum Field<'a> {
     Search { label: &'a str, focus: bool },
 }
 
+/// Where a [`Parts::painted`] button goes, and what the host adds to it.
+pub enum Spot<'a> {
+    /// In the page's flow.
+    Next(f32, f32),
+    /// In the page's flow, on a raised card that lifts when pointed at.
+    Card(f32, f32),
+    /// Over what is drawn there already, taking no room of its own.
+    Over { rect: Rect, tooltip: &'a str },
+}
+
 /// The part of a page being drawn.
 pub trait Parts: Pictures {
     /// The room left, both ways, before a wrapping row wraps.
@@ -235,6 +249,7 @@ pub trait Parts: Pictures {
     /// The room left for the next part: across, then down.
     fn left(&self) -> (f32, f32);
     fn gap(&self) -> f32;
+    fn row_gap(&self) -> f32;
     fn now(&self) -> f64;
     fn repaint_after(&self, delay: Duration);
     fn copy_text(&self, value: String);
@@ -307,7 +322,7 @@ pub trait Parts: Pictures {
     /// what is happening to it.
     fn painted(
         &mut self,
-        size: (f32, f32),
+        spot: Spot<'_>,
         name: &str,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
     ) -> Row;

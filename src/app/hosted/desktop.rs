@@ -1,6 +1,6 @@
 //! Hosted apps over egui and eframe. Everything that ties
 //! [`super`] to a toolkit is in this file.
-use super::backend::{Control, Draw, Field, Nest, Page, Panel, Parts, Start, Words};
+use super::backend::{Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
 use super::{
     App, Context, Edge, Entry, FieldResponse, Host, Input, Key, Place, Row, Saved, Shortcut, Span,
     Ui, Waker,
@@ -185,6 +185,7 @@ impl From<egui::Key> for Key {
             K::Y => Self::Y,
             K::Z => Self::Z,
             K::F1 => Self::F1,
+            K::F5 => Self::F5,
             K::ArrowUp => Self::ArrowUp,
             K::ArrowDown => Self::ArrowDown,
             K::ArrowLeft => Self::ArrowLeft,
@@ -229,7 +230,11 @@ impl Page for egui::Context {
         egui::Popup::is_any_open(self)
     }
     fn typing(&self) -> bool {
-        self.wants_keyboard_input()
+        self.memory(egui::Memory::focused)
+            .is_some_and(|id| crate::text::controls::edits(self, id))
+    }
+    fn control_focused(&self) -> bool {
+        self.memory(egui::Memory::focused).is_some() && !Page::typing(self)
     }
     fn consume(&self, modifier: Shortcut, key: Key) -> bool {
         use egui::Modifiers as M;
@@ -444,6 +449,9 @@ impl Parts for egui::Ui {
     fn gap(&self) -> f32 {
         self.spacing().item_spacing.x
     }
+    fn row_gap(&self) -> f32 {
+        self.spacing().item_spacing.y
+    }
     fn now(&self) -> f64 {
         self.input(|i| i.time)
     }
@@ -615,6 +623,9 @@ impl Parts for egui::Ui {
                 .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text)),
             Words::Title => {
                 self.label(egui::RichText::new(text).font(Token::ScreenTitle.font_id()));
+            }
+            Words::Written => {
+                crate::text::controls::label(self, text, Token::Body);
             }
             Words::Warning => {
                 self.colored_label(pal.warn, text);
@@ -873,18 +884,43 @@ impl Parts for egui::Ui {
     }
     fn painted(
         &mut self,
-        size: (f32, f32),
+        spot: Spot<'_>,
         name: &str,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
     ) -> Row {
-        let (rect, r) = self.allocate_exact_size(size.into(), Sense::click());
+        let radius = crate::design::geometry::Radius::Inset;
+        let (rect, mut r) = match spot {
+            Spot::Next(width, height) => {
+                self.allocate_exact_size(Vec2::new(width, height), Sense::click())
+            }
+            Spot::Card(width, height) => {
+                let card = components::card(self, Vec2::new(width, height));
+                (card.rect, card.resp)
+            }
+            Spot::Over { rect, .. } => {
+                let id = self.id().with(("painted_over", name));
+                (
+                    native(rect),
+                    self.interact(native(rect), id, Sense::click()),
+                )
+            }
+        };
+        if let Spot::Over { tooltip, .. } = spot {
+            r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
+            if !tooltip.is_empty() {
+                r = r.on_hover_text(tooltip);
+            }
+        }
         let on = self.is_enabled();
         r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, name));
         let row = answer(&r);
         let clip = rect.intersect(self.clip_rect());
         let p = self.painter().with_clip_rect(clip);
         paint(&mut Painting(p), logical(rect), row);
-        components::focus_ring(self.painter(), &r, crate::design::geometry::Radius::Inset);
+        // A card has drawn its own.
+        if !matches!(spot, Spot::Card(..)) {
+            components::focus_ring(self.painter(), &r, radius);
+        }
         row
     }
     fn picture_card(
@@ -1140,6 +1176,8 @@ fn token(style: Style) -> Token {
         Style::Display => Token::Display,
         Style::Title => Token::ScreenTitle,
         Style::Heading => Token::CardTitle,
+        Style::Overline => Token::Overline,
+        Style::Control => Token::Control,
         Style::Body => Token::Body,
         Style::Code => Token::Mono,
         Style::Note => Token::Metadata,
