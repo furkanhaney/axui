@@ -472,6 +472,32 @@ mod desktop {
         assert_eq!(downs, [(true, false), (true, true), (false, false)]);
     }
 
+    /// Letters and keys keep their order, long text comes whole, and a paste
+    /// is not typing.
+    #[test]
+    fn typing_comes_in_order() {
+        use axui::app::hosted::{Context, Key as K, Typed};
+        let mut events = vec![egui::Event::Text("a".into())];
+        events.extend(key(Key::Backspace, true));
+        events.push(egui::Event::Paste("no".into()));
+        events.push(egui::Event::Text("ği".into()));
+        events.extend(key(Key::Backspace, false));
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut seen = Vec::new();
+        let _ = egui::Context::default().run(input, |ctx| seen = Context::from(ctx).typed());
+        let seen: Vec<String> = seen
+            .iter()
+            .map(|t| match t {
+                Typed::Text(text) => text.clone(),
+                Typed::Press(k) => format!("{:?}", k.key == K::Backspace),
+            })
+            .collect();
+        assert_eq!(seen, ["a", "true", "ği"]);
+    }
+
     /// Both ends, the keyboard and a press on the track keep to the steps.
     #[test]
     fn an_amount_moves_by_its_step_and_reads_in_the_callers_words() {

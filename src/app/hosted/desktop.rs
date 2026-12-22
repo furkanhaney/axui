@@ -4,7 +4,7 @@ use super::backend::{Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Spo
 use super::{
     App, Button, Captured, Caret, Charted, Context, Cursor, Document, Edge, Entry, FieldResponse,
     Handled, Held, Host, Image, Input, Key, KeyMove, Mesh, Notice, Passage, Place, Row, Saved,
-    Shortcut, Span, Taken, Thing, Trace, Ui, Waker,
+    Shortcut, Span, Taken, Thing, Trace, Typed, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::HostContext;
@@ -99,6 +99,9 @@ impl<A: App> eframe::App for Hosted<A> {
         if let Some(place) = place {
             input.events.push(egui::Event::PointerMoved(place));
         }
+    }
+    fn auto_save_interval(&self) -> Duration {
+        self.0.save_every()
     }
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.0.save(&mut Saved::from(storage));
@@ -423,6 +426,15 @@ impl Page for egui::Context {
                     _ => None,
                 })
                 .collect()
+        })
+    }
+    fn typed(&self) -> Vec<Typed> {
+        self.input(|i| {
+            let one = |event: &egui::Event| match event {
+                egui::Event::Text(text) => Some(Typed::Text(text.clone())),
+                event => key_move(event).filter(|k| k.down).map(Typed::Press),
+            };
+            i.events.iter().filter_map(one).collect()
         })
     }
     fn key_moves(&self) -> Vec<KeyMove> {
