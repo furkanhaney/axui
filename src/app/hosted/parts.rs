@@ -54,6 +54,8 @@ pub struct Entry<'a> {
     pub focus: bool,
     /// Fixed-width, this many times the usual size, and without a frame.
     pub prompt: Option<f32>,
+    /// Without a frame, to change words where they stand.
+    pub bare: bool,
 }
 impl<'a> Entry<'a> {
     pub fn new(label: &'a str, width: f32) -> Self {
@@ -67,6 +69,7 @@ impl<'a> Entry<'a> {
             lines: None,
             focus: false,
             prompt: None,
+            bare: false,
         }
     }
     /// Shown while the field is empty.
@@ -101,6 +104,11 @@ impl<'a> Entry<'a> {
             prompt: Some(scale),
             ..self
         }
+    }
+    /// Without a frame, for words changed where they stand, such as a file's
+    /// name in a list.
+    pub fn bare(self) -> Self {
+        Self { bare: true, ..self }
     }
     pub fn focus(self, focus: bool) -> Self {
         Self { focus, ..self }
@@ -663,7 +671,19 @@ impl Context<'_> {
     }
     /// [`Context::side_panel`]'s place on a page too narrow for one.
     pub fn bottom_panel(&self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.panel(Panel::Bottom { id }, draw);
+        self.panel(Panel::Bottom { id, height: None }, draw);
+    }
+    /// [`Context::bottom_panel`], `height` tall at first, that the person can
+    /// drag between two heights.
+    pub fn bottom_panel_between(
+        &self,
+        id: &str,
+        height: f32,
+        between: (f32, f32),
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) {
+        let height = Some((height, between));
+        self.panel(Panel::Bottom { id, height }, draw);
     }
     /// A scrolling body whose content is at most `width` wide.
     pub fn scroll_column(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
@@ -1022,7 +1042,6 @@ impl Ui<'_> {
     ) -> Option<usize> {
         self.0.choice_line(id, label, hint, options)
     }
-    /// A small button that says how grave its action is.
     /// A setting with a control of the caller's at its right: a field, a
     /// button, a word.
     pub fn setting_line(
@@ -1052,6 +1071,7 @@ impl Ui<'_> {
     pub fn toggle_chip(&mut self, label: &str, on: bool) -> bool {
         self.0.toggle_chip(label, on)
     }
+    /// A small button that says how grave its action is.
     pub fn action_chip(&mut self, label: &str, kind: ChipKind) -> bool {
         self.0.press(Control::Act { label, kind }).clicked
     }
@@ -1221,12 +1241,12 @@ impl Ui<'_> {
     }
     /// How high `text` is when it wraps to `width`, for a page that sizes a
     /// card before it draws on it with [`Ui::text_at`].
-    pub fn text_height(&mut self, style: Token, text: &str, width: f32) -> f32 {
+    pub fn text_height(&self, style: Token, text: &str, width: f32) -> f32 {
         self.0.text_height(style, text, width)
     }
     /// The width and height one line of plain text takes at a size in points,
     /// as [`Canvas::text`] draws it.
-    pub fn text_size(&mut self, points: f32, text: &str) -> (f32, f32) {
+    pub fn text_size(&self, points: f32, text: &str) -> (f32, f32) {
         self.0.text_size(points, text)
     }
     /// A number between two ends, moved by `step` and shown beside the track

@@ -62,9 +62,9 @@ fn the_scan_catches_a_leak() {
 
 #[cfg(feature = "app")]
 mod desktop {
-    #[cfg(feature = "accesskit")]
-    use axui::app::hosted::Place;
     use axui::app::hosted::{Button, Context, Image, Passage, Span, Trace, Ui};
+    #[cfg(feature = "accesskit")]
+    use axui::app::hosted::{Divider, Ground, Landing, Load, Piece, Place, Sweep, Touched};
     use axui::design::typography::Token;
     use axui::surface::{Grab, Grid, Ink, Pictures, Point, Readout, Rect, Role, Side, Style};
     use axui::surface::{Surface, Tile, Tone};
@@ -2279,6 +2279,166 @@ mod desktop {
         }
         assert_eq!(clicks, 1);
         assert_eq!((hovers[0], hovers[2], hovers[3]), (false, true, false));
+    }
+
+    /// Two pieces on a ground: `events` frame by frame, and what came of each.
+    fn listing(batches: Vec<Vec<Event>>) -> Vec<(Touched, Ground, Option<Sweep>, Landing)> {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let rect = |x| axui::surface::Rect {
+            x,
+            y: 20.,
+            width: 80.,
+            height: 40.,
+        };
+        let mut all = Vec::new();
+        for (step, events) in batches.into_iter().enumerate() {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                time: Some(step as f64 * 0.1),
+                events,
+                ..Default::default()
+            };
+            let mut last = None;
+            let _ = ctx.run(input, |ctx| {
+                Context::from(ctx).body(false, |ui| {
+                    let (mut touched, mut swept) = (Touched::default(), None);
+                    let mut landing = Landing::default();
+                    let ground = ui.ground("files", &[], |ui, sweep| {
+                        swept = sweep;
+                        let load = || Load {
+                            kind: "files".to_owned(),
+                            ids: vec![7, 8],
+                        };
+                        let piece = Piece::new(7, rect(20.), "Seven").carries(&load);
+                        touched = ui.piece(piece, &[], |_, _| ());
+                        ui.piece(Piece::new(9, rect(200.), "Nine"), &[], |_, _| ());
+                        landing = ui.landing(rect(200.));
+                    });
+                    last = Some((touched, ground, swept, landing));
+                });
+            });
+            all.extend(last);
+        }
+        all
+    }
+
+    #[test]
+    fn a_piece_is_clicked_or_carried_to_a_landing_once() {
+        let (at, there) = (Pos2::new(40., 40.), Pos2::new(230., 40.));
+        let seen = listing(vec![
+            Vec::new(),
+            vec![Event::PointerMoved(at)],
+            button(at, true),
+            button(at, false),
+            button(at, true),
+            vec![Event::PointerMoved(Pos2::new(90., 40.))],
+            vec![Event::PointerMoved(there)],
+            vec![Event::PointerMoved(there)],
+            button(there, false),
+            Vec::new(),
+        ]);
+        let clicks: Vec<bool> = seen.iter().map(|s| s.0.clicked).collect();
+        assert_eq!(clicks.iter().filter(|c| **c).count(), 1, "{clicks:?}");
+        assert!(seen[3].0.clicked);
+        assert!(seen[7].0.carried && !seen[4].0.carried);
+        assert_eq!(seen[7].3.over.as_ref().map(|l| l.ids.len()), Some(2));
+        let dropped: Vec<usize> = (0..seen.len())
+            .filter(|i| seen[*i].3.dropped.is_some())
+            .collect();
+        assert_eq!(dropped, [8]);
+        assert!(seen.iter().all(|s| s.2.is_none()), "nothing was swept");
+        assert_eq!(seen[9].3, Landing::default());
+    }
+
+    #[test]
+    fn a_drag_over_the_ground_sweeps_from_where_it_was_pressed() {
+        let (from, to) = (Pos2::new(150., 100.), Pos2::new(60., 30.));
+        let seen = listing(vec![
+            Vec::new(),
+            vec![Event::PointerMoved(from)],
+            button(from, true),
+            vec![Event::PointerMoved(to)],
+            vec![Event::PointerMoved(to)],
+            button(to, false),
+            Vec::new(),
+        ]);
+        let began: Vec<bool> = seen.iter().map(|s| s.2.is_some_and(|s| s.began)).collect();
+        assert_eq!(began.iter().filter(|b| **b).count(), 1, "{began:?}");
+        let sweep = seen[4].2.expect("a sweep");
+        assert_eq!((sweep.rect.x, sweep.rect.right()), (60., 150.));
+        let piece = |x| axui::surface::Rect {
+            x,
+            y: 20.,
+            width: 80.,
+            height: 40.,
+        };
+        assert!(sweep.touches(piece(20.)) && !sweep.touches(piece(200.)));
+        assert!(seen[6].2.is_none(), "it ends with the button");
+        assert!(seen.iter().all(|s| !s.0.clicked && !s.0.carried));
+    }
+
+    #[test]
+    fn an_edge_between_two_parts_follows_the_pointer_to_its_limit() {
+        let ctx = egui::Context::default();
+        let mut size = 150.0;
+        let (mut left, mut sizes) = (0.0, Vec::new());
+        for step in 0..7 {
+            let edge = Pos2::new(left + 150., 100.);
+            let along = |by| vec![Event::PointerMoved(edge + egui::vec2(by, 0.))];
+            let events = match step {
+                1 => along(0.),
+                2 => button(edge, true),
+                3 => along(20.),
+                4 => along(500.),
+                5 => button(edge + egui::vec2(500., 0.), false),
+                _ => Vec::new(),
+            };
+            let mut widths = [0.0; 2];
+            let draw = |ui: &mut Ui<'_>| {
+                left = ui.room().x;
+                let divider = Divider {
+                    id: "panes",
+                    label: "Resize the panes",
+                    down: false,
+                    least: 100.,
+                    most: 200.,
+                };
+                ui.split(divider, &mut size, |ui, second| {
+                    widths[usize::from(second)] = ui.width();
+                });
+            };
+            let _ = frame(&ctx, events, draw, true);
+            assert_eq!(widths[0], size, "the parts move with the edge");
+            sizes.push(size);
+        }
+        assert_eq!(sizes, [150., 150., 150., 170., 200., 200., 200.]);
+    }
+
+    #[test]
+    fn a_page_sets_how_far_a_list_is_scrolled_and_hears_of_it() {
+        let ctx = egui::Context::default();
+        let mut offset = 0.0;
+        let mut first = Vec::new();
+        for step in 0..4 {
+            if step == 2 {
+                offset = 400.0;
+            }
+            let mut rows = Vec::new();
+            let draw = |ui: &mut Ui<'_>| {
+                ui.scroll_from("list", &mut offset, |ui| {
+                    ui.rows(20., 0., 100, |_, row| rows.push(row));
+                });
+            };
+            let _ = frame(&ctx, Vec::new(), draw, true);
+            first.push(rows[0]);
+        }
+        assert_eq!(offset, 400.0);
+        assert_eq!(first[1], 0);
+        assert!((18..=20).contains(&first[3]), "{first:?}");
     }
 
     /// A button over a card is pressed in its place, and by the keyboard too.

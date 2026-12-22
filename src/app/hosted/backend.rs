@@ -9,9 +9,10 @@
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
 use super::{
-    Captured, Caret, Charted, Colours, Cursor, Document, Edge, Embedded, Entry, FieldResponse,
-    Frame, Handled, Held, Image, Input, Key, KeyMove, Mesh, Notice, OpenTab, Passage, Place, Row,
-    Shortcut, Span, Thing, Trace, Typed, Waker,
+    Captured, Caret, Charted, Colours, Cursor, Divider, Document, Edge, Embedded, Entry,
+    FieldResponse, Frame, Ground, Handled, Held, Image, Input, Key, KeyMove, Landing, Mesh, Notice,
+    OpenTab, Passage, Piece, Place, Row, Shortcut, Span, Sweep, Thing, Touched, Trace, Typed,
+    Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
@@ -79,6 +80,9 @@ pub enum Panel<'a> {
     },
     Bottom {
         id: &'a str,
+        /// Its height, and the two it can be dragged between. None is as high
+        /// as its content.
+        height: Option<(f32, (f32, f32))>,
     },
     /// Scrolls. The person can drag its edge between the two widths.
     List {
@@ -449,8 +453,8 @@ pub trait Parts: Pictures {
     fn spinner(&mut self, label: &str);
     /// Answers whether it is open now.
     fn fold(&mut self, title: &str, open: &mut bool) -> bool;
-    fn text_height(&mut self, style: Token, text: &str, width: f32) -> f32;
-    fn text_size(&mut self, points: f32, text: &str) -> (f32, f32);
+    fn text_height(&self, style: Token, text: &str, width: f32) -> f32;
+    fn text_size(&self, points: f32, text: &str) -> (f32, f32);
     fn passage(&mut self, passage: &Passage<'_>);
     fn passage_at(&mut self, rect: Rect, passage: &Passage<'_>) -> bool;
     /// What something is called, then what it is.
@@ -470,6 +474,30 @@ pub trait Parts: Pictures {
         menu: &[Item<'_>],
         draw: Draw<'_>,
     ) -> Handled;
+    fn piece(
+        &mut self,
+        piece: Piece<'_>,
+        menu: &[Item<'_>],
+        draw: &mut dyn FnMut(&mut dyn Parts, Row),
+    ) -> Touched;
+    fn landing(&mut self, rect: Rect) -> Landing;
+    fn ground(
+        &mut self,
+        id: &str,
+        menu: &[Item<'_>],
+        draw: &mut dyn FnMut(&mut dyn Parts, Option<Sweep>),
+    ) -> Ground;
+    /// `draw` gets the first part, then the second.
+    fn split(
+        &mut self,
+        divider: Divider<'_>,
+        size: &mut f32,
+        draw: &mut dyn FnMut(&mut dyn Parts, bool),
+    ) -> bool;
+    fn divider(&mut self, part: Rect, divider: Divider<'_>, size: &mut f32) -> bool;
+    fn scroll_from(&mut self, id: &str, offset: &mut f32, draw: Draw<'_>);
+    fn scroll_across(&mut self, id: &str, draw: Draw<'_>);
+    fn explorer_tree(&mut self, explorer: &mut Explorer) -> ExplorerResponse;
     fn footer(&mut self, secondary: &str, primary: &str) -> DialogFooter;
     fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize>;
     /// A closed list of `options`; `missing` stands in while none is chosen.

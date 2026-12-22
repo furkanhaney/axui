@@ -4,9 +4,10 @@ use super::backend::{
     Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Quantity, Spot, Start, Words,
 };
 use super::{
-    App, Button, By, Captured, Caret, Charted, Colours, Context, Cursor, Document, Edge, Embedded,
-    Entry, FieldResponse, Given, Handled, Held, Host, Image, Input, Key, KeyMove, Mesh, Notice,
-    OpenTab, Passage, Place, Row, Saved, Shortcut, Span, Taken, Thing, Trace, Typed, Ui, Waker,
+    App, Button, By, Captured, Caret, Charted, Colours, Context, Cursor, Divider, Document, Edge,
+    Embedded, Entry, FieldResponse, Given, Ground, Handled, Held, Host, Image, Input, Key, KeyMove,
+    Landing, Load, Mesh, Notice, OpenTab, Passage, Piece, Place, Row, Saved, Shortcut, Span, Sweep,
+    Taken, Thing, Touched, Trace, Typed, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::HostContext;
@@ -18,7 +19,9 @@ use crate::components::labels::{
 };
 use crate::components::level::{self, Level};
 use crate::components::search;
+use crate::components::selection::Marquee;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
+use crate::components::splitter::{Splitter, SplitterAxis};
 use crate::components::stat::{self, Stat};
 use crate::components::table::{SortValue, Table, TableResponse};
 use crate::components::tabs::{
@@ -605,11 +608,22 @@ impl Page for egui::Context {
                     .frame(panel_frame())
                     .show(self, |ui| draw(ui));
             }
-            Panel::Bottom { id } => {
-                egui::TopBottomPanel::bottom(id.to_owned())
-                    .resizable(false)
-                    .frame(panel_frame())
-                    .show(self, |ui| draw(ui));
+            Panel::Bottom { id, height } => {
+                let panel = egui::TopBottomPanel::bottom(id.to_owned()).frame(panel_frame());
+                let panel = match height {
+                    None => panel.resizable(false),
+                    Some((height, (least, most))) => panel
+                        .resizable(true)
+                        .default_height(height)
+                        .height_range(least..=most),
+                };
+                panel.show(self, |ui| {
+                    if height.is_some() {
+                        // It keeps the height it was dragged to.
+                        ui.take_available_height();
+                    }
+                    draw(ui);
+                });
             }
             Panel::Nav { id, width } => {
                 egui::SidePanel::left(id.to_owned())
@@ -846,9 +860,12 @@ fn plain_field(ui: &mut egui::Ui, entry: Entry<'_>, text: &mut String) -> egui::
     let (name, hint) = (A11y(entry.label), Placeholder(entry.hint));
     let r = if let Some(lines) = entry.lines {
         components::prose_field(ui, text, entry.width, lines, name, hint)
-    } else if let Some(scale) = entry.prompt {
-        let mut font = Token::Mono.font_id();
-        font.size *= scale;
+    } else if entry.bare || entry.prompt.is_some() {
+        let mut font = match entry.prompt {
+            Some(_) => Token::Mono.font_id(),
+            None => Token::Control.font_id(),
+        };
+        font.size *= entry.prompt.unwrap_or(1.0);
         let edit = egui::TextEdit::singleline(text)
             .font(font)
             .hint_text(entry.hint)
@@ -872,6 +889,27 @@ fn plain_field(ui: &mut egui::Ui, entry: Entry<'_>, text: &mut String) -> egui::
     }
     r
 }
+
+/// What [`Parts::landing`] and [`Parts::piece`] pass along.
+fn carried(ctx: &egui::Context) -> Option<Load> {
+    egui::DragAndDrop::payload::<Load>(ctx).map(|load| (*load).clone())
+}
+
+fn splitter(part: egui::Rect, divider: Divider<'_>) -> Splitter {
+    let (axis, from, span) = if divider.down {
+        (SplitterAxis::Vertical, part.top(), part.x_range())
+    } else {
+        (SplitterAxis::Horizontal, part.left(), part.y_range())
+    };
+    Splitter::new(axis, from, span, divider.least..=divider.most)
+}
+
+/// Scrolls by its bar and the wheel, and leaves a drag to what is in it.
+const NO_DRAG: egui::scroll_area::ScrollSource = egui::scroll_area::ScrollSource {
+    scroll_bar: true,
+    drag: false,
+    mouse_wheel: true,
+};
 
 impl Parts for egui::Ui {
     fn room(&self) -> Rect {
@@ -1397,7 +1435,7 @@ impl Parts for egui::Ui {
     fn fold(&mut self, title: &str, open: &mut bool) -> bool {
         components::fold_header(self, open, title, None)
     }
-    fn text_height(&mut self, style: Token, text: &str, width: f32) -> f32 {
+    fn text_height(&self, style: Token, text: &str, width: f32) -> f32 {
         let ink = egui::Color32::PLACEHOLDER;
         let galley = style.layout_wrapped(self.painter(), text, ink, width, usize::MAX);
         galley.size().y
@@ -1418,7 +1456,7 @@ impl Parts for egui::Ui {
         run.paint(self.painter(), at, ink);
         run.truncated()
     }
-    fn text_size(&mut self, points: f32, text: &str) -> (f32, f32) {
+    fn text_size(&self, points: f32, text: &str) -> (f32, f32) {
         let (font, ink) = (egui::FontId::proportional(points), egui::Color32::WHITE);
         let galley = self.painter().layout_no_wrap(text.to_owned(), font, ink);
         galley.size().into()
@@ -1971,6 +2009,191 @@ impl Parts for egui::Ui {
             chosen,
         }
     }
+    fn piece(
+        &mut self,
+        piece: Piece<'_>,
+        menu: &[Item<'_>],
+        draw: &mut dyn FnMut(&mut dyn Parts, Row),
+    ) -> Touched {
+        let rect = native(piece.rect);
+        let id = self.id().with(("piece", piece.key));
+        let sense = match piece.load {
+            Some(_) => Sense::click_and_drag(),
+            None => Sense::click(),
+        };
+        // Its own controls come after it, so they are the ones pressed.
+        let r = self.interact(rect, id, sense);
+        let (on, kind) = (self.is_enabled(), WidgetType::SelectableLabel);
+        r.widget_info(|| WidgetInfo::selected(kind, on, piece.chosen, piece.name));
+        let keys = self.input(|i| i.modifiers);
+        let chosen = if menu.is_empty() {
+            None
+        } else {
+            components::menu::context(&r, menu)
+        };
+        let row = answer(&r);
+        if let (true, Some(load)) = (r.drag_started_by(egui::PointerButton::Primary), piece.load) {
+            egui::DragAndDrop::set_payload(self.ctx(), load());
+        }
+        let held = r.dragged_by(egui::PointerButton::Primary)
+            && egui::DragAndDrop::has_payload_of_type::<Load>(self.ctx());
+        let across = egui::Layout::left_to_right(egui::Align::Center);
+        let mut inside = egui::UiBuilder::new().max_rect(rect).layout(across);
+        if held {
+            let above = egui::LayerId::new(egui::Order::Tooltip, id);
+            inside = inside.layer_id(above);
+            let clip = self.ctx().content_rect();
+            self.scope_builder(inside, |ui| {
+                ui.set_clip_rect(clip);
+                draw(ui, row);
+            });
+            if let Some(at) = self.ctx().pointer_interact_pos() {
+                let by = egui::emath::TSTransform::from_translation(at - rect.center());
+                self.ctx().transform_layer_shapes(above, by);
+            }
+        } else {
+            // It may lie anywhere, and takes none of the page's flow.
+            let mut inside = self.new_child(inside.id_salt(id));
+            draw(&mut inside, row);
+            components::focus_ring(self.painter(), &r, crate::design::geometry::Radius::Inset);
+        }
+        Touched {
+            clicked: r.clicked(),
+            double_clicked: r.double_clicked(),
+            other_clicked: r.secondary_clicked(),
+            shift: keys.shift,
+            command: keys.command,
+            chosen,
+            carried: held,
+        }
+    }
+    fn landing(&mut self, rect: Rect) -> Landing {
+        let Some(load) = carried(self.ctx()) else {
+            return Landing::default();
+        };
+        let rect = native(rect).intersect(self.clip_rect());
+        let at = self.ctx().pointer_interact_pos();
+        let mine = self.layer_id();
+        // What floats above the page, other than the thing carried, covers it.
+        let covered = |at| {
+            let top = self.ctx().layer_id_at(at);
+            top.is_some_and(|top| top != mine && top.order > mine.order)
+        };
+        if !self.is_enabled() || !at.is_some_and(|at| rect.contains(at) && !covered(at)) {
+            return Landing::default();
+        }
+        let dropped = self.input(|i| i.pointer.any_released()).then(|| {
+            egui::DragAndDrop::clear_payload(self.ctx());
+            load.clone()
+        });
+        Landing {
+            over: Some(load),
+            dropped,
+        }
+    }
+    fn ground(
+        &mut self,
+        id: &str,
+        menu: &[Item<'_>],
+        draw: &mut dyn FnMut(&mut dyn Parts, Option<Sweep>),
+    ) -> Ground {
+        let rect = self.available_rect_before_wrap();
+        let id = self.id().with(("ground", id));
+        // No stop for the Tab key: there is nothing to see there.
+        let r = self.interact(rect, id, Sense::CLICK | Sense::DRAG);
+        type Swept = (Marquee<u64>, bool);
+        let mut began = false;
+        if r.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(at) = self.input(|i| i.pointer.press_origin()) {
+                began = true;
+                let command = self.input(|i| i.modifiers.command);
+                let swept: Swept = (Marquee::begin(at, Default::default()), command);
+                self.data_mut(|d| d.insert_temp(id, swept));
+            }
+        }
+        let swept = self.data(|d| d.get_temp::<Swept>(id));
+        let sweep = swept.as_ref().and_then(|(marquee, command)| {
+            Some(Sweep {
+                rect: logical(marquee.rect(self)?),
+                began,
+                command: *command,
+            })
+        });
+        let mut inside = self.new_child(egui::UiBuilder::new().max_rect(rect).id_salt(id));
+        inside.shrink_clip_rect(rect);
+        draw(&mut inside, sweep);
+        self.advance_cursor_after_rect(rect);
+        if let Some((marquee, _)) = swept {
+            marquee.paint(self, rect.intersect(self.clip_rect()));
+            // The window can lose the pointer without a release.
+            if !self.input(|i| i.pointer.primary_down()) {
+                self.data_mut(|d| d.remove::<Swept>(id));
+            }
+        }
+        Ground {
+            clicked: r.clicked(),
+            other_clicked: r.secondary_clicked(),
+            chosen: if menu.is_empty() {
+                None
+            } else {
+                components::menu::context(&r, menu)
+            },
+        }
+    }
+    fn split(
+        &mut self,
+        divider: Divider<'_>,
+        size: &mut f32,
+        draw: &mut dyn FnMut(&mut dyn Parts, bool),
+    ) -> bool {
+        let room = self.available_rect_before_wrap();
+        let edge = splitter(room, divider).interact(self, divider.id, divider.label, size);
+        let (mut first, mut second) = (room, room);
+        if divider.down {
+            first.max.y = room.top() + *size;
+            second.min.y = first.max.y;
+        } else {
+            first.max.x = room.left() + *size;
+            second.min.x = first.max.x;
+        }
+        for (part, last) in [(first, false), (second, true)] {
+            let down = egui::Layout::top_down(egui::Align::Min);
+            let inside = egui::UiBuilder::new().max_rect(part).layout(down);
+            let mut inside = self.new_child(inside.id_salt((divider.id, last)));
+            inside.shrink_clip_rect(part);
+            draw(&mut inside, last);
+        }
+        self.advance_cursor_after_rect(room);
+        edge.paint(self).changed
+    }
+    fn divider(&mut self, part: Rect, divider: Divider<'_>, size: &mut f32) -> bool {
+        splitter(native(part), divider)
+            .show(self, divider.id, divider.label, size)
+            .changed
+    }
+    fn scroll_from(&mut self, id: &str, offset: &mut f32, draw: Draw<'_>) {
+        let mut area = egui::ScrollArea::vertical()
+            .id_salt(id)
+            .auto_shrink([false, false])
+            .scroll_source(NO_DRAG);
+        let kept =
+            egui::scroll_area::State::load(self.ctx(), self.make_persistent_id(egui::Id::new(id)));
+        let at = kept.map_or(0.0, |kept| kept.offset.y);
+        if (at - *offset).abs() > 0.5 {
+            area = area.vertical_scroll_offset(*offset);
+        }
+        *offset = area.show(self, |ui| draw(ui)).state.offset.y;
+    }
+    fn scroll_across(&mut self, id: &str, draw: Draw<'_>) {
+        egui::ScrollArea::horizontal()
+            .id_salt(id)
+            .auto_shrink([false, false])
+            .scroll_source(NO_DRAG)
+            .show(self, |ui| draw(ui));
+    }
+    fn explorer_tree(&mut self, explorer: &mut Explorer) -> ExplorerResponse {
+        explorer.show_tree(self)
+    }
     fn painted(
         &mut self,
         spot: Spot<'_>,
@@ -2224,7 +2447,7 @@ impl Pictures for egui::Ui {
 }
 
 struct Painting(egui::Painter);
-/// One paragraph, and the number of the link clicked in it.
+/// A passage shaped to a width, and its ink.
 fn shaped(
     painter: &egui::Painter,
     passage: &Passage<'_>,
