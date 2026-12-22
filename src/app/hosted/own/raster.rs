@@ -234,12 +234,27 @@ impl Pixels {
     ) {
         let area = around(points, width / 2.0 + 1.0).and(clip).and(self.area());
         let last = points.len().saturating_sub(usize::from(!closed));
+        if area.is_empty() {
+            return;
+        }
+        // Each piece is measured only where it can reach, so a line of many
+        // pieces costs about as much as one.
+        let wide = (area.right - area.left) as usize;
+        let mut near = vec![f32::INFINITY; wide * (area.bottom - area.top) as usize];
+        for i in 0..last {
+            let (from, to) = (points[i], points[(i + 1) % points.len()]);
+            let part = around(&[from, to], width / 2.0 + 1.0).and(area);
+            for y in part.top..part.bottom {
+                for x in part.left..part.right {
+                    let p = (x as f32 + 0.5, y as f32 + 0.5);
+                    let i = (y - area.top) as usize * wide + (x - area.left) as usize;
+                    near[i] = near[i].min(distance(p, from, to));
+                }
+            }
+        }
         self.cover(area, paint, |x, y| {
-            let p = (x as f32 + 0.5, y as f32 + 0.5);
-            let near = (0..last)
-                .map(|i| distance(p, points[i], points[(i + 1) % points.len()]))
-                .fold(f32::INFINITY, f32::min);
-            overlap(near, width / 2.0)
+            let i = (y - area.top) as usize * wide + (x - area.left) as usize;
+            overlap(near[i], width / 2.0)
         });
     }
 

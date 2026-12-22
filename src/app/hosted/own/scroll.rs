@@ -102,10 +102,24 @@ pub fn show(
     let size = inside.flow.used();
 
     let mut next = at;
+    // What was added just now can be scrolled to as well.
+    let most = (
+        if ways.across {
+            most.0.max(size.0 - inner.width)
+        } else {
+            0.0
+        },
+        if ways.down {
+            most.1.max(size.1 - inner.height)
+        } else {
+            0.0
+        },
+    );
     core.with(|s| {
         s.measure(own, vec![size.0, size.1]);
         match s.reveal.take() {
             Some(shown) => {
+                let past = if s.centre { middle } else { past };
                 next.0 +=
                     past(shown.x, shown.width, inner.x, inner.width).clamp(-at.0, most.0 - at.0);
                 next.1 +=
@@ -177,8 +191,12 @@ fn past(from: f32, size: f32, start: f32, room: f32) -> f32 {
     if from >= start && from + size <= start + room {
         0.0
     } else {
-        from + size / 2.0 - start - room / 2.0
+        middle(from, size, start, room)
     }
+}
+
+fn middle(from: f32, size: f32, start: f32, room: f32) -> f32 {
+    from + size / 2.0 - start - room / 2.0
 }
 
 /// Takes what the wheel turned, in the directions there is somewhere to go.

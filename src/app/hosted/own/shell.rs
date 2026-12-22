@@ -8,14 +8,14 @@ use super::icons;
 use super::input::{Cursor, Side};
 use super::menu::{self, Picked};
 use super::pane::Pane;
-use super::unbuilt::unbuilt;
 use crate::app::hosted::backend::Page as _;
 use crate::app::hosted::{App, Key, Shortcut, Ui};
 use crate::app::prefs::Store;
 use crate::app::runtime::{kit_menus, merge_menus, AppSpec};
-use crate::components::menu::Menu;
+use crate::components::menu::{Item, Menu};
 use crate::components::titlebar::WINDOW_CONTROL_W;
 use crate::design::geometry::{Height, Radius};
+use crate::design::icons::Icon;
 use crate::design::{palette, typography::Token};
 use crate::surface::{Ink, Point, Rect};
 use crate::text::strings::{set_lang, word, Lang, Word};
@@ -69,7 +69,6 @@ impl Shell {
         app.frame(&crate::app::hosted::Context(core));
         self.about(core);
         tip(core);
-        missing(core);
         edges(core);
     }
 
@@ -151,30 +150,28 @@ impl Shell {
         const PAD: f32 = 8.0;
         const GAP: f32 = 4.0;
         let core = pane.core;
+        let brush = pane.brush();
+        let wide = |menu: &Menu<'_>| {
+            brush.lay_out(Token::Control.into(), menu.label, None).width + 2.0 * PAD
+        };
+        let gaps = GAP * menus.len().saturating_sub(1) as f32;
+        if x + menus.iter().map(wide).sum::<f32>() + gaps > end {
+            return self.folded(pane, menus, x, end);
+        }
         if self.menu.is_some() {
             self.menu_keys(core, menus.len());
         }
         let pal = palette::current();
-        let brush = pane.brush();
         let middle = pane.flow.room.center().y;
         let mut chosen = None;
         for (i, menu) in menus.iter().enumerate() {
-            let run = brush.lay_out(Token::Control.into(), menu.label, None);
-            let width = run.width + 2.0 * PAD;
+            let width = wide(menu);
             let chip = Rect {
                 x,
                 y: middle - Height::Chip.pt() / 2.0,
                 width,
                 height: Height::Chip.pt(),
             };
-            if chip.right() > end {
-                let rest = Rect {
-                    width: end - x,
-                    ..chip
-                };
-                unbuilt(&brush, rest, "a folded menu bar");
-                break;
-            }
             x = chip.right() + GAP;
             let (_, response) = pane.sense(chip, Kind::Button, menu.label, false);
             let over = response.hover.is_some();
@@ -207,6 +204,67 @@ impl Shell {
             self.menu = None;
         }
         chosen
+    }
+
+    /// One chip for all the menus, where there is no room for theirs. It lists
+    /// them, and each opens in the list's place.
+    fn folded(
+        &mut self,
+        pane: &mut Pane<'_>,
+        menus: &[Menu<'_>],
+        x: f32,
+        end: f32,
+    ) -> Option<String> {
+        let core = pane.core;
+        let height = Height::Chip.pt();
+        let chip = Rect {
+            x,
+            y: pane.flow.room.center().y - height / 2.0,
+            width: height + 16.0,
+            height,
+        };
+        if chip.right() > end || menus.is_empty() {
+            self.menu = None;
+            return None;
+        }
+        // The number after the last menu's is the list's.
+        let list = menus.len();
+        if self.menu.is_some() && menu::walk(core) {
+            self.menu = self.menu.filter(|&open| open != list).map(|_| list);
+        }
+        let name = word(Word::More);
+        let (_, response) = pane.sense(chip, Kind::Button, name, false);
+        if response.activated() {
+            self.menu = self.menu.is_none().then_some(list);
+        }
+        let pal = palette::current();
+        let brush = pane.brush();
+        let radius = Radius::Inset.pt();
+        if self.menu.is_some() {
+            brush.fill(chip, radius, pal.well);
+        } else if response.hover.is_some() {
+            brush.fill(chip, radius, pal.accent_soft);
+        }
+        focus_ring(&brush, chip, radius, &response);
+        let mark = Rect::centered(chip.center(), height * 0.7, height * 0.7);
+        icons::draw(&brush, mark, Icon::More, pal.fg_dim);
+        let corner = Point::new(chip.x, chip.bottom());
+        let open = self.menu?;
+        if let Some(menu) = menus.get(open) {
+            let chosen = self.popup(core, menu, corner);
+            if chosen.is_some() {
+                self.menu = None;
+            }
+            return chosen;
+        }
+        let rows = menus
+            .iter()
+            .map(|menu| Item::action(menu.label, menu.label));
+        let rows = Menu::new(name, rows.collect());
+        let chosen = self.popup(core, &rows, corner)?;
+        self.menu = menus.iter().position(|menu| menu.label == chosen);
+        core.with(|s| s.again(Duration::ZERO));
+        None
     }
 
     fn menu_keys(&mut self, core: &Core, count: usize) {
@@ -355,21 +413,6 @@ fn tip(core: &Core) {
         brush.fill(place, Radius::Inset.pt(), pal.panel);
         brush.outline(place, Radius::Inset.pt(), 1.0, pal.edge);
         brush.text(place.center(), MIDDLE, Token::Metadata, &words, pal.fg);
-    });
-}
-
-/// Boxes for what was asked for and has no place of its own on the page.
-fn missing(core: &Core) {
-    let (parts, window) = core.with(|s| (std::mem::take(&mut s.missing), s.window()));
-    core.on_layer(layer::TIP, || {
-        for (i, part) in parts.into_iter().enumerate() {
-            let rect = Rect {
-                y: window.bottom() - (i + 1) as f32 * super::unbuilt::HEIGHT,
-                height: super::unbuilt::HEIGHT,
-                ..window
-            };
-            unbuilt(&Brush::new(core, window), rect, part);
-        }
     });
 }
 

@@ -11,10 +11,11 @@ use super::clipboard::Clipboard;
 use super::editor::{Editor, Typing};
 use super::input::{Button, Cursor, Event, Mods, Press, Side};
 use super::list::Item;
+use super::prose::Passage;
 use super::scroll::Scrolled;
 use super::table::Memory;
 use super::text::Text;
-use crate::app::hosted::{Input, Key, KeyMove, Shortcut, Trace, Waker};
+use crate::app::hosted::{Input, Key, KeyMove, Shortcut, Taken, Trace, Waker};
 use crate::components::pane::PaneDrag;
 use crate::surface::{Point, Rect};
 use std::cell::RefCell;
@@ -49,10 +50,16 @@ pub enum Kind {
     Button,
     /// A text field: a press gives it the keyboard.
     Field,
+    /// Words that can be selected.
+    Text,
     /// A text field in which Tab types.
     Document,
     /// A scroll bar.
     Bar,
+    /// A value moved along a line, or by dragging.
+    Slider,
+    /// What everything the person does goes to once it is pressed.
+    Capture,
     Picture,
     Value,
     Label,
@@ -65,6 +72,14 @@ impl Kind {
     /// Whether what is typed goes into it.
     pub fn types(self) -> bool {
         matches!(self, Self::Field | Self::Document)
+    }
+    /// Whether Tab stops at it.
+    pub fn stops(self) -> bool {
+        self.types()
+            || matches!(
+                self,
+                Self::Button | Self::Bar | Self::Slider | Self::Capture
+            )
     }
 }
 
@@ -81,6 +96,9 @@ pub struct Region {
     pub focusable: bool,
     /// The pointer goes through it.
     pub clear: bool,
+    /// Whether it is the chosen one, where it is one of a choice.
+    #[cfg_attr(not(test), allow(dead_code, reason = "for the accessibility tree"))]
+    pub chosen: Option<bool>,
 }
 
 impl Region {
@@ -189,9 +207,6 @@ pub struct State {
     pub out: Output,
     pub shot: Shot,
     pub tip: Option<(Rect, String)>,
-    /// Parts asked for that this backend does not have and cannot draw a box
-    /// for in place.
-    pub missing: Vec<&'static str>,
 
     /// What is left of this frame's wheel, across and down. The innermost
     /// part that can scroll takes it.
@@ -202,12 +217,23 @@ pub struct State {
     /// All it did on the way.
     pub trail: Vec<Trace>,
     pub key_moves: Vec<KeyMove>,
+    /// The keys, letters and presses, as they came.
+    pub taken: Vec<Taken>,
+    /// The buttons that are down: primary, middle and secondary.
+    pub buttons: [bool; 3],
+    /// Shift, Ctrl, Alt and Command as they are held.
+    pub held_keys: [bool; 4],
     pub dropped: Vec<PathBuf>,
     /// The part the keyboard's focus just came to, for what scrolls to show.
     pub reveal: Option<Rect>,
+    /// It is to be in the middle, even if it is in sight already.
+    pub centre: bool,
     pub scrolls: HashMap<Id, Scrolled>,
     pub tables: HashMap<Id, Memory>,
     pub fields: HashMap<Id, Editor>,
+    pub passages: HashMap<Id, Passage>,
+    /// The part whose words were selected, and between which bytes.
+    pub selected: Option<(Id, usize, usize)>,
     pub clipboard: Clipboard,
     /// What an input method has put together so far and may still change.
     pub preedit: String,
@@ -271,17 +297,22 @@ impl State {
             out: Output::default(),
             shot: Shot::None,
             tip: None,
-            missing: Vec::new(),
             wheel: (0.0, 0.0),
             zoom: 1.0,
             moved: (0.0, 0.0),
             trail: Vec::new(),
             key_moves: Vec::new(),
+            taken: Vec::new(),
+            buttons: [false; 3],
+            held_keys: [false; 4],
             dropped: Vec::new(),
             reveal: None,
+            centre: false,
             scrolls: HashMap::new(),
             tables: HashMap::new(),
             fields: HashMap::new(),
+            passages: HashMap::new(),
+            selected: None,
             clipboard: Clipboard::default(),
             preedit: String::new(),
             heard: Vec::new(),
@@ -339,7 +370,7 @@ impl State {
         self.out = Output::default();
         self.tipped = self.tip.take().is_some();
         self.reveal = None;
-        self.missing.clear();
+        self.centre = false;
         self.text.next_frame();
         self.keep_focus_in_front();
         self.take_events();
@@ -357,6 +388,7 @@ impl State {
         self.wheel = (0.0, 0.0);
         self.zoom = 1.0;
         self.trail.clear();
+        self.taken.clear();
         self.key_moves.clear();
         let from = self.pointer;
         let mut taken = 0;
@@ -395,6 +427,7 @@ impl State {
     }
 
     fn take(&mut self, event: Event) {
+        self.note(event);
         match event {
             Event::Moved(at) => {
                 self.pointer = Some(at);
@@ -415,7 +448,11 @@ impl State {
             Event::Button(button, true) => {
                 let Some(at) = self.pointer else { return };
                 let on = self.hit(at);
-                self.focus = on.filter(|&id| self.is_field(id));
+                let kind = |id| self.last.iter().find(|region| region.id == id);
+                let takes = |region: &Region| region.kind.types() || region.kind == Kind::Capture;
+                self.focus =
+                    on.filter(|&id| kind(id).is_some_and(|r| r.enabled && r.focusable && takes(r)));
+                self.selected = self.selected.filter(|&(id, ..)| on == Some(id));
                 self.trail.push(Trace::Pressed(at, button));
                 self.pressed = Some((button, at));
                 // A second button does not take over the first one's press.
@@ -457,6 +494,28 @@ impl State {
                 self.wheel.1 += down;
             }
             Event::Zoom(by) => self.zoom *= by,
+        }
+    }
+
+    /// Keeps an event for a part that takes them all.
+    fn note(&mut self, event: Event) {
+        match event {
+            Event::Move(key) => self.taken.push(Taken::Key(key)),
+            Event::Text(c) => self.taken.push(Taken::Text(c.to_string())),
+            Event::Button(button, down) => {
+                let place = match button {
+                    Button::Primary => 0,
+                    Button::Middle => 1,
+                    Button::Secondary => 2,
+                };
+                self.buttons[place] = down;
+                if let Some(at) = self.pointer {
+                    self.taken.push(Taken::Button { at, button, down });
+                }
+            }
+            // The system does not say what is let go elsewhere.
+            Event::Front(false) => self.buttons = [false; 3],
+            _ => {}
         }
     }
 
@@ -612,6 +671,13 @@ impl State {
         before - self.heard.len()
     }
 
+    /// Says of the part put here last whether it is the chosen one.
+    pub fn mark(&mut self, chosen: Option<bool>) {
+        if let Some(region) = self.regions.last_mut() {
+            region.chosen = chosen;
+        }
+    }
+
     /// Puts a region on the page, as much of it as `clip` shows, and says what
     /// is done to it.
     pub fn region(&mut self, region: Region, clip: Rect) -> Response {
@@ -679,6 +745,13 @@ impl State {
     /// not say when it is let go.
     pub fn let_go(&mut self) {
         self.held = None;
+    }
+    /// The part that has everything the person does, if that is `id`.
+    pub fn captures(&self, id: Id) -> bool {
+        self.focus == Some(id) && self.focus_is(Kind::Capture)
+    }
+    pub fn pointer(&self) -> Option<Point> {
+        self.pointer
     }
     /// What was typed and nothing has taken yet.
     pub fn typed(&self) -> Vec<Input> {
@@ -774,6 +847,8 @@ impl State {
         let regions = &self.regions;
         self.fields
             .retain(|id, field| field.stays || regions.iter().any(|region| region.id == *id));
+        self.passages
+            .retain(|id, _| regions.iter().any(|region| region.id == *id));
         std::mem::take(&mut self.out)
     }
 }

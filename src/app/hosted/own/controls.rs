@@ -5,13 +5,15 @@ use super::core::{id, Id, Kind, Response};
 use super::flow::{Flow, Way, GAP};
 use super::icons;
 use super::pane::Pane;
-use super::text::Face;
+use super::text::{Face, Run};
 use crate::app::hosted::Row;
-use crate::components::{lerp_color, ChipKind, DialogFooter, ToolbarActionKind, BAND_CONTROL_H};
+use crate::components::{lerp_color, ChipKind, DialogFooter, ToolbarActionKind};
+use crate::components::{BAND_CHIP_COUNT_GAP, BAND_CONTROL_H};
 use crate::design::geometry::Height;
 use crate::design::icons::Icon;
 use crate::design::{palette, typography::Token};
 use crate::surface::{Point, Rect};
+use std::rc::Rc;
 
 /// Shows a control's tooltip while the pointer rests on it.
 pub fn say(pane: &Pane<'_>, rect: Rect, response: &Response, tooltip: &str) {
@@ -145,11 +147,19 @@ pub fn over(pane: &mut Pane<'_>, at: Point, icon: Icon, label: &str, tooltip: &s
 }
 
 /// A capsule that is one of several, of which one may be chosen.
-pub fn chip(pane: &mut Pane<'_>, label: &str, selected: bool) -> Row {
+/// `count` stands after its name, a step dimmer.
+pub fn chip(pane: &mut Pane<'_>, label: &str, count: Option<&str>, selected: bool) -> Row {
     let height = BAND_CONTROL_H;
     let words = pane.brush().lay_out(Token::Control.into(), label, None);
-    let rect = pane.flow.place(words.width + 26.0, height);
-    let (id, response) = pane.sense(rect, Kind::Button, label, false);
+    let count = count.map(|count| pane.brush().lay_out(Token::Metadata.into(), count, None));
+    let beside = |run: &Rc<Run>| BAND_CHIP_COUNT_GAP + run.width;
+    let wide = words.width + count.as_ref().map_or(0.0, beside);
+    let rect = pane.flow.place(wide + 26.0, height);
+    let name = match &count {
+        Some(count) => format!("{label} {}", count.words),
+        None => label.to_owned(),
+    };
+    let (id, response) = pane.sense(rect, Kind::Button, &name, false);
     let t = warmth(pane, id, &response);
     let pal = palette::current();
     let brush = pane.brush();
@@ -164,7 +174,15 @@ pub fn chip(pane: &mut Pane<'_>, label: &str, selected: bool) -> Row {
     // Half of the edge is outside.
     brush.outline(rect.inset(-width / 2.0), radius, width, ring);
     focus_ring(&brush, rect, radius, &response);
-    brush.text(rect.center(), MIDDLE, Token::Control, label, ink);
+    let middle = rect.center();
+    let left = middle.x - wide / 2.0;
+    let corner = |x: f32, run: &Run| Point::new(x, middle.y - run.height / 2.0);
+    brush.put(&words, corner(left, &words), ink);
+    if let Some(count) = &count {
+        let dim = if selected { pal.fg_dim } else { pal.fg_faint };
+        let x = left + words.width + BAND_CHIP_COUNT_GAP;
+        brush.put(count, corner(x, count), dim);
+    }
     answer(&response)
 }
 

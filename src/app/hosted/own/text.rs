@@ -11,6 +11,8 @@ use std::rc::Rc;
 /// The most the layout engine takes, in physical pixels.
 pub const WIDEST: f32 = 4096.0;
 pub const TALLEST: f32 = 2048.0;
+/// How far apart the places are that Tab goes to, in spaces.
+const TABS: u16 = 4;
 /// Runs kept before those the last frame did not use are dropped.
 const KEPT: usize = 512;
 
@@ -64,6 +66,8 @@ pub struct Run {
     baseline: f32,
     /// The mask's corner from the start of the first baseline.
     corner: (i32, i32),
+    /// There is more of it than was drawn.
+    pub cut: bool,
 }
 impl Run {
     /// Where the mask goes for a box at this physical point. The baseline
@@ -113,7 +117,7 @@ impl Text {
         let metrics = [&fonts[0], &fonts[4]].map(|bytes| height(bytes));
         let extra = extra.iter().map(|bytes| bytes.to_vec());
         Self {
-            system: TextSystem::new(fonts.into_iter().chain(extra)),
+            system: TextSystem::new(fonts.into_iter().chain(extra)).with_tabs(TABS),
             runs: HashMap::new(),
             frame: 0,
             metrics,
@@ -230,6 +234,7 @@ impl Text {
             height: height.max(line) / scale,
             baseline: up * size,
             corner: (image.origin[0] as i32, image.origin[1] as i32 - drawn),
+            cut: image.clipped || height >= TALLEST,
         });
         let used = self.frame;
         let kept = Kept {
@@ -260,6 +265,38 @@ impl Text {
             return Layout::new(&mut self.system, words, options);
         }
         layout
+    }
+    /// Words of several colours: each goes on to the byte beside it.
+    pub fn inked(
+        &mut self,
+        words: &str,
+        options: LayoutOptions,
+        inks: &[(usize, [u8; 3])],
+    ) -> Layout {
+        let layout = Layout::inked(&mut self.system, words, options, inks);
+        if layout.missing_glyphs() > 0 && self.search() {
+            return Layout::inked(&mut self.system, words, options, inks);
+        }
+        layout
+    }
+    /// What a layout of [`Text::inked`] shows, in its own colours.
+    pub fn painted(&mut self, layout: &Layout, light: bool) -> Mask {
+        const NONE: [u8; 4] = [0; 4];
+        let image = layout.raster(&mut self.system, 0..0, None, NONE, NONE);
+        let own = image.pixels.chunks_exact(4);
+        let own: Vec<Paint> = own
+            .map(|p| [p[0], p[1], p[2], weigh(p[3], light)])
+            .collect();
+        Mask {
+            width: image.width,
+            height: image.height,
+            cover: own.iter().map(|p| p[3]).collect(),
+            own: Some(own),
+        }
+    }
+    /// Ascent and descent for a size of 1.
+    pub fn metrics(&self, mono: bool) -> (f32, f32) {
+        self.metrics[usize::from(mono)]
     }
     /// Puts other words in a layout of [`Text::editable`].
     pub fn change(&mut self, layout: &mut Layout, words: &str) {
@@ -304,7 +341,7 @@ impl Text {
         #[cfg(feature = "cjk")]
         if let Some((bytes, _)) = crate::design::typography::system_cjk_font() {
             let fonts = crate::text::controls::bundled_fonts();
-            self.system = TextSystem::new(fonts.into_iter().chain([bytes.clone()]));
+            self.system = TextSystem::new(fonts.into_iter().chain([bytes.clone()])).with_tabs(TABS);
             return true;
         }
         false

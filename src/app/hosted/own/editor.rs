@@ -96,6 +96,10 @@ impl Editor {
         }
     }
 
+    pub fn text(&self) -> &str {
+        self.document.text()
+    }
+
     /// Takes over words the page changed itself.
     pub fn agree(&mut self, words: &str) {
         if self.document.text() != words {

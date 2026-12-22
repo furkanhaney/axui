@@ -53,6 +53,17 @@ pub fn mods(held: ModifiersState) -> Mods {
     }
 }
 
+/// Shift, Ctrl, Alt and Command, each as it is held.
+pub fn held(held: ModifiersState) -> [bool; 4] {
+    let command = cfg!(target_os = "macos") && held.super_key();
+    [
+        held.shift_key(),
+        held.control_key(),
+        held.alt_key(),
+        command,
+    ]
+}
+
 fn name(key: NamedKey) -> Option<Key> {
     Some(match key {
         NamedKey::Enter => Key::Enter,

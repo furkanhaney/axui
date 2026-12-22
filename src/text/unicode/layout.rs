@@ -17,6 +17,8 @@ pub struct TextSystem {
     /// The one face of a system made to show it: words are matched to it
     /// whatever they ask for.
     only: Option<Only>,
+    /// How many spaces apart the places are that Tab goes to.
+    tabs: u16,
 }
 #[derive(Clone, Copy)]
 struct Only {
@@ -41,7 +43,16 @@ impl TextSystem {
             fonts: FontSystem::new_with_locale_and_db("en-US".into(), db),
             cache: SwashCache::new(),
             only: None,
+            tabs: 8,
         }
+    }
+    #[cfg_attr(
+        not(feature = "own-backend"),
+        allow(dead_code, reason = "the desktop's toolkit has its own")
+    )]
+    pub(crate) fn with_tabs(mut self, spaces: u16) -> Self {
+        self.tabs = spaces;
+        self
     }
     #[cfg_attr(
         not(feature = "own-backend"),
@@ -191,6 +202,7 @@ impl Layout {
                 Wrap::None
             },
         );
+        buffer.set_tab_width(&mut system.fonts, system.tabs);
         let attrs = system.attrs(&options);
         // Paragraph boundaries belong to the platform. The backend recognizes only
         // CR/LF, coalesces LF CR, and ignores mandatory Unicode separators.

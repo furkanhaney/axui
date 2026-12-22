@@ -650,10 +650,17 @@ impl Buffer {
             || clamped_height_opt != self.height_opt
         {
             assert_ne!(metrics.font_size, 0.0, "font size cannot be 0");
+            // How tall the view is changes no row, only which are in it.
+            // (Axui's change.)
+            let same_rows = metrics == self.metrics && clamped_width_opt == self.width_opt;
             self.metrics = metrics;
             self.width_opt = clamped_width_opt;
             self.height_opt = clamped_height_opt;
-            self.relayout(font_system);
+            if same_rows {
+                self.redraw = true;
+            } else {
+                self.relayout(font_system);
+            }
             self.shape_until_scroll(font_system, false);
         }
     }

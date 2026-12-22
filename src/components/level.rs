@@ -16,14 +16,14 @@ use crate::design::typography::Token;
 pub const HEIGHT: f32 = 30.0;
 
 /// The bar's width when there is room for it, and the least it is drawn at.
-const BAR_MAX: f32 = 160.0;
-const BAR_MIN: f32 = 48.0;
-const BAR_THICK: f32 = 8.0;
+pub(crate) const BAR_MAX: f32 = 160.0;
+pub(crate) const BAR_MIN: f32 = 48.0;
+pub(crate) const BAR_THICK: f32 = 8.0;
 /// Space inside the capsule's ends and either side of the hairline.
-const PAD: f32 = 12.0;
+pub(crate) const PAD: f32 = 12.0;
 /// An arrow's square, and the gap between it and the number.
-const ARROW: f32 = 20.0;
-const ARROW_GAP: f32 = 2.0;
+pub(crate) const ARROW: f32 = 20.0;
+pub(crate) const ARROW_GAP: f32 = 2.0;
 
 /// One arrow beside the number: whether it can be used, and what it says (its tooltip and
 /// accessible name), e.g. "Previous level", or why it is shut ("Finish this level first").
@@ -90,7 +90,7 @@ fn fixed_width(p: &egui::Painter, level: &Level<'_>) -> f32 {
         + PAD
 }
 
-fn count_text(level: &Level<'_>) -> String {
+pub(crate) fn count_text(level: &Level<'_>) -> String {
     format!("{}/{}", level.done, level.total)
 }
 

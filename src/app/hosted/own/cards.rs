@@ -75,6 +75,7 @@ pub fn painted(
     pane: &mut Pane<'_>,
     spot: &Spot<'_>,
     name: &str,
+    chosen: Option<bool>,
     paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
 ) -> Row {
     let (rect, own) = match *spot {
@@ -86,6 +87,7 @@ pub fn painted(
         Spot::Over { rect, .. } => (rect, id(pane.id, ("painted over", name))),
     };
     let response = pane.sense_as(own, rect, Kind::Button, name, false);
+    pane.core.with(|s| s.mark(chosen));
     let t = warmth(pane, own, &response);
     let brush = pane.brush();
     match spot {

@@ -30,6 +30,7 @@ pub struct Bench {
     now: f64,
     /// The seconds from one frame to the next.
     pub pace: f64,
+    pub size: (f32, f32),
     pub out: Output,
 }
 impl Bench {
@@ -39,6 +40,7 @@ impl Bench {
             core: Core::new(Text::new(&[]), Waker(Arc::new(|| {}))),
             now: 0.0,
             pace: 1.0,
+            size: SIZE,
             out: Output::default(),
         }
     }
@@ -48,7 +50,7 @@ impl Bench {
             self.core.with(|s| s.push(event));
         }
         self.now += self.pace;
-        self.out = self.core.frame(SIZE, 1.0, self.now, draw);
+        self.out = self.core.frame(self.size, 1.0, self.now, draw);
     }
     pub fn frame(&mut self, events: &[Event], draw: impl FnOnce(&Context<'_>)) {
         self.draw(events, |core| draw(&Context(core)));
@@ -540,6 +542,24 @@ fn a_menu_opens_is_walked_and_chooses() {
 }
 
 #[test]
+fn menus_without_room_fold_into_one() {
+    let mut played = Played::new();
+    played.bench.size.0 = 260.0;
+    played.go(&[]);
+    played.click("More");
+    played.click("Game");
+    played.go(&[key(ESC)]);
+    played.click("Game");
+    played.click("Press it");
+    assert_eq!(played.game.presses, 10);
+    assert!(played.bench.regions().iter().all(|r| r.name != "Press it"));
+    // Not even that has room: better nothing than under the window's buttons.
+    played.bench.size.0 = 150.0;
+    played.go(&[]);
+    assert!(played.bench.regions().iter().all(|r| r.name != "More"));
+}
+
+#[test]
 fn a_narrow_row_wraps_and_the_band_grows() {
     let mut bench = Bench::new();
     let mut body = 0.0;
@@ -620,18 +640,4 @@ fn a_shot_waits_for_the_page_to_settle_and_then_closes_it() {
     bench.core.with(|s| s.shot = Shot::Written);
     bench.frame(&[], |ctx| assert!(ctx.capture(&mut harness)));
     assert!(bench.out.close);
-}
-
-#[test]
-fn a_part_that_is_missing_says_so() {
-    let mut bench = Bench::new();
-    bench.frame(&[], |ctx| {
-        ctx.body(false, |ui| {
-            ui.slider("Speed", &mut 1, 3);
-            ui.color("Ink", &mut [0; 3]);
-        });
-    });
-    for part in ["slider", "color"] {
-        assert!(bench.wrote(&format!("not built yet: {part}")), "{part}");
-    }
 }

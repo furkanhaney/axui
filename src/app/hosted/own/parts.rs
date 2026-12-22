@@ -1,7 +1,9 @@
 //! What a page asks of the part being drawn: [`Parts`] over [`Pane`]. Each
 //! part is drawn by the module named for it; one that is missing says so.
 use super::brush::overlap;
+use super::capture;
 use super::cards::{self, BLEED};
+use super::chart;
 use super::choices;
 use super::colors;
 use super::controls::{self, Tool};
@@ -12,18 +14,22 @@ use super::figures;
 use super::flow::{Way, ROW};
 use super::icons;
 use super::input;
+use super::level;
 use super::lists::{self, Line};
+use super::numbers;
 use super::pane::Pane;
+use super::prose;
 use super::raster::Picture;
 use super::settings;
+use super::sliders;
+use super::swatch;
 use super::table;
 use super::text::Face;
-use super::unbuilt::unbuilt;
 use crate::app::hosted::backend::{Amount, Control, Draw, Field, Nest, Parts, Spot, Words};
 use crate::app::hosted::{
     Captured, Caret, Charted, Cursor, Document, FieldResponse, Handled, Image, Row, Span, Trace,
 };
-use crate::components::chart::ChartSpec;
+use crate::components::chart::{ChartSpec, Mode};
 use crate::components::level::Level;
 use crate::components::menu::Item;
 use crate::components::stat::Stat;
@@ -34,14 +40,6 @@ use crate::design::{palette, theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Point, Rect};
 use std::sync::Arc;
 use std::time::Duration;
-
-impl Pane<'_> {
-    /// A missing part that would have answered whether it changed.
-    fn lacks(&mut self, part: &str) -> bool {
-        self.missing(part);
-        false
-    }
-}
 
 impl Parts for Pane<'_> {
     fn room(&self) -> Rect {
@@ -72,9 +70,8 @@ impl Parts for Pane<'_> {
     fn open_url(&self, url: &str) {
         self.core.with(|s| s.out.links.push(url.to_owned()));
     }
-    fn capture_input(&mut self, rect: Rect, _name: &str) -> Captured {
-        unbuilt(&self.brush(), rect, "capture_input");
-        Captured::default()
+    fn capture_input(&mut self, rect: Rect, name: &str) -> Captured {
+        capture::capture(self, rect, name)
     }
     fn document(&mut self, shown: Document<'_>, text: &mut String, caret: &mut Caret) -> bool {
         document::show(self, &shown, text, caret)
@@ -173,12 +170,11 @@ impl Parts for Pane<'_> {
     fn shortcuts(&mut self, rows: &[(&str, &str)]) {
         controls::shortcuts(self, rows);
     }
-    fn prose(&mut self, _style: Token, _spans: &[Span<'_>], _reveal: bool) -> Option<usize> {
-        self.missing("prose");
-        None
+    fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize> {
+        prose::prose(self, style, spans, reveal)
     }
-    fn output(&mut self, _scale: f32, _spans: &[Span<'_>]) {
-        self.missing("output");
+    fn output(&mut self, scale: f32, spans: &[Span<'_>]) {
+        prose::output(self, scale, spans);
     }
     fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink) {
         icons::draw(&self.brush(), rect, icon, colors::of(ink));
@@ -205,15 +201,9 @@ impl Parts for Pane<'_> {
     fn fact(&mut self, label: &str, value: &str) {
         figures::fact(self, label, value);
     }
-    fn chart(&mut self, height: f32, _stacked: bool, _chart: &ChartSpec<'_>) -> Charted {
-        let room = self.flow.place(self.flow.left().width, height);
-        unbuilt(&self.brush(), room, "chart");
-        Charted {
-            room,
-            sample: None,
-            series: None,
-            value: None,
-        }
+    fn chart(&mut self, height: f32, stacked: bool, chart: &ChartSpec<'_>) -> Charted {
+        let mode = if stacked { Mode::Stacked } else { Mode::Lines };
+        chart::show(self, height, mode, chart)
     }
     fn stats(&mut self, stats: &[Stat<'_>]) {
         figures::stats(self, stats);
@@ -290,7 +280,7 @@ impl Parts for Pane<'_> {
                 primary,
             } => controls::button(self, width, label, primary),
             Control::Chip { label, selected } | Control::Tab { label, selected } => {
-                controls::chip(self, label, selected)
+                controls::chip(self, label, None, selected)
             }
             Control::ListRow {
                 icon,
@@ -369,37 +359,35 @@ impl Parts for Pane<'_> {
         let mut brush = self.brush().within(rect.inset(-1.0));
         theme_thumbnail::paint_on(&mut brush, rect, palette::palette(theme.id()));
     }
-    fn slider(&mut self, _label: &str, _at: &mut usize, _last: usize) -> bool {
-        self.lacks("slider")
+    fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool {
+        sliders::places(self, label, at, last)
     }
-    fn amount(&mut self, _amount: Amount<'_>, _value: &mut i32) -> bool {
-        self.lacks("amount")
+    fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool {
+        sliders::amount(self, &amount, value)
     }
     fn position(
         &mut self,
-        _label: &str,
-        _value: &mut f64,
-        _most: f64,
-        _shown: &dyn Fn(f64) -> String,
+        label: &str,
+        value: &mut f64,
+        most: f64,
+        shown: &dyn Fn(f64) -> String,
     ) -> bool {
-        self.lacks("position")
+        sliders::position(self, label, value, most, shown)
     }
-    fn number(&mut self, _: &str, _value: &mut i32, _ends: (i32, i32), _unit: &str) -> bool {
-        self.lacks("number")
+    fn number(&mut self, label: &str, value: &mut i32, ends: (i32, i32), unit: &str) -> bool {
+        numbers::number(self, label, value, ends, unit)
     }
-    fn color(&mut self, _label: &str, _rgb: &mut [u8; 3]) -> bool {
-        self.lacks("color")
+    fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool {
+        swatch::color(self, label, rgb)
     }
-    fn stops(&mut self, _: &str, _stops: &[(f64, &str)], _chosen: usize) -> Option<usize> {
-        self.missing("stops");
-        None
+    fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
+        sliders::stops(self, label, stops, chosen)
     }
     fn field(&mut self, field: Field<'_>, text: &mut String) -> FieldResponse {
         fields::field(self, field, text)
     }
-    fn level(&mut self, rect: Rect, _level: &Level<'_>) -> (Rect, Option<i32>) {
-        unbuilt(&self.brush(), rect, "level");
-        (rect, None)
+    fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>) {
+        level::capsule(self, rect, level)
     }
     fn table(
         &mut self,
@@ -430,11 +418,10 @@ impl Parts for Pane<'_> {
         &mut self,
         spot: Spot<'_>,
         name: &str,
-        // Only an accessibility tree says it, and there is none yet.
-        _chosen: Option<bool>,
+        chosen: Option<bool>,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
     ) -> Row {
-        cards::painted(self, &spot, name, paint)
+        cards::painted(self, &spot, name, chosen, paint)
     }
     fn picture_card(
         &mut self,

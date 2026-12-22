@@ -90,6 +90,14 @@ impl Layout {
     pub(crate) fn options(&self) -> LayoutOptions {
         self.options
     }
+    /// Breaks its lines at another width, keeping the shapes of its letters.
+    pub(crate) fn rewrap(&mut self, system: &mut TextSystem, width: f32) {
+        self.options.width = width;
+        let height = self.options.height;
+        let buffer = Arc::make_mut(&mut self.buffer);
+        buffer.set_size(&mut system.fonts, Some(width), Some(height));
+        self.revision += 1;
+    }
     /// Scrolls to the paragraph `before` was at, for the same text in a room of
     /// another size.
     pub(crate) fn keep_place(&mut self, system: &mut TextSystem, before: &Self) {

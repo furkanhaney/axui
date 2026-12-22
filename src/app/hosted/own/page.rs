@@ -1,7 +1,7 @@
 //! One window's page: [`Page`] over [`Core`], and what an app asks while it
 //! starts.
 use super::core::{id, Core, Shot};
-use super::{notices, sheet, sidebar};
+use super::{filters, notices, sheet, sidebar};
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::hosted::backend::{Draw, Field, Page, Panel, Start};
 use crate::app::hosted::{Held, Input, Key, KeyMove, Notice, Shortcut, Thing, Waker};
@@ -57,13 +57,14 @@ impl Page for Core {
     }
     fn filter_band(
         &self,
+        // The desktop's own title bar shows it already.
         _mark: Icon,
-        _facets: &[Facet],
-        _state: &mut ShellState,
+        facets: &[Facet],
+        state: &mut ShellState,
+        // What a search over other apps is about, and there is none here.
         _search: &search::Context,
     ) -> ShellEvent {
-        self.missing("filter_band");
-        ShellEvent::None
+        filters::band(self, facets, state)
     }
     fn set_fullscreen(&self, on: bool) {
         self.with(|s| s.out.fullscreen = Some(on));

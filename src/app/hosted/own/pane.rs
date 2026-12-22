@@ -4,8 +4,8 @@
 use super::brush::Brush;
 use super::core::{id, Core, Id, Kind, Region, Response};
 use super::flow::Flow;
+use super::prose::{self, Piece};
 use super::text::Face;
-use super::unbuilt::{unbuilt, HEIGHT};
 use crate::app::hosted::backend::Draw;
 use crate::design::palette::Color;
 use crate::surface::{Point, Rect};
@@ -71,20 +71,11 @@ impl<'a> Pane<'a> {
             kind,
             name: name.to_owned(),
             enabled: self.enabled,
-            focusable: matches!(
-                kind,
-                Kind::Button | Kind::Field | Kind::Document | Kind::Bar
-            ),
+            focusable: kind.stops(),
             clear,
+            chosen: None,
         };
         self.core.with(|s| s.region(region, self.clip))
-    }
-
-    /// Marks a missing part in the flow.
-    pub fn missing(&mut self, part: &str) {
-        let width = self.flow.left().width.clamp(60.0, 260.0);
-        let rect = self.flow.place(width, HEIGHT);
-        unbuilt(&self.brush(), rect, part);
     }
 
     /// Lays `draw` out in a flow of its own and answers it as it ended.
@@ -110,6 +101,10 @@ impl<'a> Pane<'a> {
             .wrap(|| brush.lay_out(face, words, None).width)
             .filter(|width| width.is_finite());
         let run = brush.lay_out(face, words, wrap);
+        if run.cut {
+            prose::show(self, face, &[Piece::plain(words, color)], false);
+            return;
+        }
         let rect = self.flow.place(run.width, run.height);
         self.sense(rect, Kind::Label, words, true);
         brush.put(&run, Point::new(rect.x, rect.y), color);

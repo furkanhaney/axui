@@ -59,6 +59,8 @@ struct Running<A, B> {
     /// The field an input method is on for.
     typing: Option<Typing>,
     times: bool,
+    /// Where a picture is to show the pointer.
+    hover: Option<Point>,
     failed: Option<String>,
 }
 
@@ -99,11 +101,21 @@ pub fn run<A: App + 'static>(
         next: None,
         typing: None,
         times: std::env::var_os(TIMES).is_some(),
+        hover: hover(),
         failed: None,
     };
     running.core.with(|s| s.clipboard.connect());
     events.run_app(&mut running).map_err(|e| e.to_string())?;
     running.failed.map_or(Ok(()), Err)
+}
+
+/// `RASAT_HOVER=x,y` rests the pointer there for a screenshot of what a page
+/// shows under it.
+fn hover() -> Option<Point> {
+    std::env::var_os("RASAT_SHOT")?;
+    let place = std::env::var("RASAT_HOVER").ok()?;
+    let (x, y) = place.split_once(',')?;
+    Some(Point::new(x.trim().parse().ok()?, y.trim().parse().ok()?))
 }
 
 fn attributes(spec: &AppSpec, harness: &Harness) -> WindowAttributes {
@@ -224,6 +236,9 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
             return;
         }
         let start = Instant::now();
+        if let Some(at) = self.hover {
+            self.core.with(|s| s.push(Event::Moved(at)));
+        }
         let output = self.describe();
         let described = Instant::now();
         let items = self.core.with(|s| std::mem::take(&mut s.items));
@@ -467,7 +482,10 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
             WindowEvent::Focused(front) => self.front(front),
             WindowEvent::ModifiersChanged(mods) => {
                 self.mods = mods.state();
-                self.core.with(|s| s.mods = keys::mods(self.mods));
+                self.core.with(|s| {
+                    s.mods = keys::mods(self.mods);
+                    s.held_keys = keys::held(self.mods);
+                });
             }
             WindowEvent::KeyboardInput { event, .. } => self.key(&event),
             WindowEvent::Ime(event) => self.compose(event),

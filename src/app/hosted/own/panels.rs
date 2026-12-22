@@ -5,7 +5,6 @@ use super::core::{id, layer, Core, Id, Kind};
 use super::flow::{Flow, Way, GAP};
 use super::pane::Pane;
 use super::scroll::{self, Bar, Ways};
-use super::unbuilt::{unbuilt, HEIGHT};
 use crate::app::hosted::backend::{Draw, Panel, Parts as _};
 use crate::app::hosted::{Cursor, Edge, Place};
 use crate::components::page::MARGIN;
@@ -212,12 +211,6 @@ impl Core {
             let (width, height) = pane.flow.used();
             self.with(|s| s.measure(own, vec![width, height]));
         });
-    }
-
-    /// Marks a part of the window that is missing, across what is left of it.
-    pub fn missing(&self, part: &str) {
-        let rect = self.take(Wall::Top, HEIGHT);
-        unbuilt(&Brush::new(self, rect), rect, part);
     }
 
     pub fn divide(&self, panel: Panel<'_>, draw: Draw<'_>) {
