@@ -9,7 +9,7 @@ use crate::components::level::Level;
 use crate::components::menu::Item;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
-use crate::components::tabs::{TabMenu, TabRailResponse};
+use crate::components::tabs::{HorizontalTab, TabCommand, TabMenu, TabRailResponse};
 use crate::components::{ChipKind, ToolbarActionKind};
 use crate::design::file_icons::FileIcon;
 use crate::design::geometry::Radius;
@@ -232,6 +232,32 @@ pub enum Cursor {
     ResizeAcross,
     ResizeDown,
     Hidden,
+    /// Text that can be selected, and text that runs down the page.
+    Text,
+    TextDown,
+    Help,
+    /// A menu opens here.
+    Menu,
+    /// Busy, though it can be used, and busy so that it cannot.
+    Working,
+    Wait,
+    /// A link to this will be made, a copy, or it will be moved.
+    Link,
+    Copy,
+    Move,
+    /// What is held cannot be put down, or done, here.
+    Refused,
+    /// The page moves with the pointer, any way.
+    PanAnywhere,
+    ZoomIn,
+    ZoomOut,
+    /// A corner that moves along the diagonal that rises to the right, or
+    /// falls.
+    ResizeRising,
+    ResizeFalling,
+    /// The line between two columns, or two rows.
+    ResizeColumn,
+    ResizeRow,
 }
 
 /// A button of the pointer.
@@ -282,6 +308,54 @@ pub struct Captured {
     pub pointer: Option<Point>,
     /// How far the wheel turned, in points: down is negative.
     pub wheel: f32,
+}
+
+/// What a wheel's turn is counted in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    Points,
+    Lines,
+    Pages,
+}
+
+/// One thing done to a [`Ui::embed`] part.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Given {
+    Moved(Point),
+    Button {
+        at: Point,
+        button: Button,
+        down: bool,
+    },
+    /// The button at the side of the pointer that goes back, or forward.
+    Side {
+        at: Point,
+        forward: bool,
+        down: bool,
+    },
+    /// Up and to the left count up.
+    Wheel {
+        at: Point,
+        by: By,
+        across: f32,
+        down: f32,
+    },
+    Text(String),
+    Key(KeyMove),
+    Copy,
+    Cut,
+    Paste(String),
+}
+
+/// What a [`Ui::embed`] part was given this frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Embedded {
+    pub hovered: bool,
+    /// It has the keyboard. Without it, only the pointer's doings come.
+    pub focused: bool,
+    /// Shift, Ctrl, Alt and Command as they are now, in that order.
+    pub modifiers: [bool; 4],
+    pub events: Vec<Given>,
 }
 
 /// A [`Context::notice`].
@@ -397,6 +471,17 @@ pub struct OpenTab<'a> {
     /// Has changes that are not saved.
     pub dirty: bool,
     pub mark: Option<FileIcon>,
+}
+impl OpenTab<'_> {
+    /// Which of `tabs` a command chosen on the one at `index` closes, in
+    /// order.
+    pub fn closed_by(command: TabCommand, index: usize, tabs: &[OpenTab<'_>]) -> Vec<usize> {
+        let rail: Vec<HorizontalTab<'_>> = tabs
+            .iter()
+            .map(|tab| HorizontalTab::new(tab.label, tab.selected).dirty(tab.dirty))
+            .collect();
+        command.targets(index, &rail)
+    }
 }
 
 /// What was done to a [`Ui::handle`] this frame.
@@ -520,7 +605,18 @@ impl Context<'_> {
     }
     /// The documents open in the page, on a rail over its content.
     pub fn document_tabs(&self, id: &str, tabs: &[OpenTab<'_>], menu: TabMenu) -> TabRailResponse {
-        self.0.document_tabs(id, tabs, menu)
+        self.0.document_tabs(id, tabs, None, menu)
+    }
+    /// [`Context::document_tabs`] with a button after the last one that opens
+    /// another; `add` says so.
+    pub fn document_tabs_with_add(
+        &self,
+        id: &str,
+        tabs: &[OpenTab<'_>],
+        add: &str,
+        menu: TabMenu,
+    ) -> TabRailResponse {
+        self.0.document_tabs(id, tabs, Some(add), menu)
     }
     /// The page's actions, over its content.
     pub fn action_bar(&self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
@@ -1036,6 +1132,12 @@ impl Ui<'_> {
     /// held when that happens.
     pub fn capture_input(&mut self, rect: Rect, name: &str) -> Captured {
         self.0.capture_input(rect, name)
+    }
+    /// A page some other engine draws in `rect`, such as a web browser's: it
+    /// feels the pointer as it passes, and the keyboard once it was clicked.
+    /// Tab still leaves it.
+    pub fn embed(&mut self, rect: Rect, name: &str) -> Embedded {
+        self.0.embed(rect, name)
     }
     /// All the pointer did this frame, in order, for a drawing that follows a
     /// fast stroke more finely than frames do. It is not tied to a place: ask

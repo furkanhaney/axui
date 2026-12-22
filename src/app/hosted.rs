@@ -32,8 +32,8 @@ pub use gpu::{Gpu, GpuImage};
 pub use image::Image;
 pub use mesh::{Corner, Mesh};
 pub use parts::{
-    Button, Captured, Caret, Charted, Colours, Cursor, Document, Entry, Frame, Handled, Held,
-    Notice, OpenTab, Passage, Place, Row, Span, Taken, Thing, Trace, Waker,
+    Button, By, Captured, Caret, Charted, Colours, Cursor, Document, Embedded, Entry, Frame, Given,
+    Handled, Held, Notice, OpenTab, Passage, Place, Row, Span, Taken, Thing, Trace, Waker,
 };
 
 pub trait App {
@@ -73,6 +73,9 @@ pub trait App {
     /// Work that goes on while the page is hidden behind another tab. Draw
     /// nothing here.
     fn background(&mut self, _ctx: &Context<'_>) {}
+    /// The page is going away for good: let go of what outlives a frame, such
+    /// as another program it started.
+    fn on_exit(&mut self) {}
     /// The host is writing what the app wants kept between runs.
     fn save(&self, _saved: &mut Saved<'_>) {}
     /// How often a window of the app's own calls [`App::save`] while it is

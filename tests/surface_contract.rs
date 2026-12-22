@@ -1102,6 +1102,54 @@ mod desktop {
     }
 
     #[test]
+    fn an_embedded_page_feels_the_pointer_and_then_the_keyboard() {
+        use axui::app::hosted::{By, Embedded, Given};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let at = Pos2::new(60., 50.);
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0., -1.),
+            modifiers: Modifiers::NONE,
+        };
+        let mut seen: Vec<Embedded> = Vec::new();
+        for events in [
+            vec![Event::PointerMoved(at)],
+            vec![Event::Text("lost".into()), wheel],
+            button(at, true),
+            button(at, false),
+            vec![Event::Text("a".into()), Event::Copy],
+            key(Key::Escape, true),
+            key(Key::ArrowUp, true),
+        ] {
+            let draw = |ui: &mut Ui<'_>| {
+                seen.push(ui.embed(AREA, "Page"));
+                ui.chip("After", false);
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        let point = Point::new(60., 50.);
+        assert_eq!(seen[0].events, [Given::Moved(point)]);
+        let turned = Given::Wheel {
+            at: point,
+            by: By::Lines,
+            across: 0.,
+            down: -1.,
+        };
+        assert_eq!(
+            (&seen[1].events[..], seen[1].focused),
+            (&[turned][..], false)
+        );
+        assert_eq!(seen[2].events.len(), 2);
+        assert_eq!(seen[4].events, [Given::Text("a".into()), Given::Copy]);
+        assert!(
+            seen[5].focused && seen[6].focused,
+            "both keys are the page's"
+        );
+        assert!(matches!(seen[6].events[..], [Given::Key(k)] if k.down));
+    }
+
+    #[test]
     fn a_device_hears_of_a_new_amount_once() {
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);

@@ -9,8 +9,8 @@
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
 use super::{
-    Captured, Caret, Charted, Colours, Cursor, Document, Edge, Entry, FieldResponse, Frame,
-    Handled, Held, Image, Input, Key, KeyMove, Mesh, Notice, OpenTab, Passage, Place, Row,
+    Captured, Caret, Charted, Colours, Cursor, Document, Edge, Embedded, Entry, FieldResponse,
+    Frame, Handled, Held, Image, Input, Key, KeyMove, Mesh, Notice, OpenTab, Passage, Place, Row,
     Shortcut, Span, Thing, Trace, Typed, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
@@ -162,7 +162,13 @@ pub trait Page {
     ) -> Option<usize>;
     fn toggle_sidebar(&self, app_id: &str) -> bool;
     fn sidebar_file(&self, path: &std::path::Path);
-    fn document_tabs(&self, id: &str, tabs: &[OpenTab<'_>], menu: TabMenu) -> TabRailResponse;
+    fn document_tabs(
+        &self,
+        id: &str,
+        tabs: &[OpenTab<'_>],
+        add: Option<&str>,
+        menu: TabMenu,
+    ) -> TabRailResponse;
     fn explorer(&self, explorer: &mut Explorer) -> ExplorerResponse;
 }
 
@@ -393,6 +399,7 @@ pub trait Parts: Pictures {
     fn copy_text(&self, value: String);
     fn open_url(&self, url: &str);
     fn capture_input(&mut self, rect: Rect, name: &str) -> Captured;
+    fn embed(&mut self, rect: Rect, name: &str) -> Embedded;
     fn document(
         &mut self,
         shown: Document<'_>,

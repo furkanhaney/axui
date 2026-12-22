@@ -4,9 +4,9 @@ use super::backend::{
     Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Quantity, Spot, Start, Words,
 };
 use super::{
-    App, Button, Captured, Caret, Charted, Colours, Context, Cursor, Document, Edge, Entry,
-    FieldResponse, Handled, Held, Host, Image, Input, Key, KeyMove, Mesh, Notice, OpenTab, Passage,
-    Place, Row, Saved, Shortcut, Span, Taken, Thing, Trace, Typed, Ui, Waker,
+    App, Button, By, Captured, Caret, Charted, Colours, Context, Cursor, Document, Edge, Embedded,
+    Entry, FieldResponse, Given, Handled, Held, Host, Image, Input, Key, KeyMove, Mesh, Notice,
+    OpenTab, Passage, Place, Row, Saved, Shortcut, Span, Taken, Thing, Trace, Typed, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::HostContext;
@@ -117,6 +117,9 @@ impl<A: App> eframe::App for Hosted<A> {
     }
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.0.save(&mut Saved::from(storage));
+    }
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.0.on_exit();
     }
 }
 impl<A: App> KitApp for Hosted<A> {
@@ -719,7 +722,13 @@ impl Page for egui::Context {
     fn sidebar_file(&self, path: &std::path::Path) {
         self.data_mut(|d| d.insert_temp(sidebar_file_id(), path.to_path_buf()));
     }
-    fn document_tabs(&self, id: &str, tabs: &[OpenTab<'_>], menu: TabMenu) -> TabRailResponse {
+    fn document_tabs(
+        &self,
+        id: &str,
+        tabs: &[OpenTab<'_>],
+        add: Option<&str>,
+        menu: TabMenu,
+    ) -> TabRailResponse {
         let pal = palette::current();
         let rail: Vec<HorizontalTab<'_>> = tabs
             .iter()
@@ -738,7 +747,7 @@ impl Page for egui::Context {
             .height(HORIZONTAL_TAB_RAIL_HEIGHT)
             .frame(egui::Frame::NONE.fill(pal.panel));
         let rail = band.show(self, |ui| {
-            horizontal_tabs_with_menu(ui, id, &rail, None, menu)
+            horizontal_tabs_with_menu(ui, id, &rail, add, menu)
         });
         rail.inner
     }
@@ -936,6 +945,73 @@ impl Parts for egui::Ui {
             }
         })
     }
+    fn embed(&mut self, r: Rect, name: &str) -> Embedded {
+        let on = self.is_enabled();
+        let resp = self.allocate_rect(native(r), egui::Sense::click_and_drag());
+        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        if resp.clicked() || resp.drag_started() {
+            resp.request_focus();
+        }
+        let filter = egui::EventFilter {
+            tab: false,
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            escape: true,
+        };
+        self.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
+        let (focused, hovered) = (resp.has_focus(), resp.hovered());
+        let inside = |p: &egui::Pos2| resp.rect.contains(*p);
+        let point = |p: egui::Pos2| Point::new(p.x, p.y);
+        self.input(|i| {
+            let m = i.modifiers;
+            let given = |e: &egui::Event| match e {
+                egui::Event::PointerMoved(p) => inside(p).then(|| Given::Moved(point(*p))),
+                egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    ..
+                } if inside(pos) => {
+                    let forward = *button == egui::PointerButton::Extra2;
+                    Some(match taken_as_is(e) {
+                        Some(Taken::Button { at, button, down }) => {
+                            Given::Button { at, button, down }
+                        }
+                        _ => Given::Side {
+                            at: point(*pos),
+                            forward,
+                            down: *pressed,
+                        },
+                    })
+                }
+                egui::Event::MouseWheel { unit, delta, .. } if hovered => Some(Given::Wheel {
+                    at: point(i.pointer.hover_pos().unwrap_or(resp.rect.center())),
+                    by: match unit {
+                        egui::MouseWheelUnit::Point => By::Points,
+                        egui::MouseWheelUnit::Line => By::Lines,
+                        egui::MouseWheelUnit::Page => By::Pages,
+                    },
+                    across: delta.x,
+                    down: delta.y,
+                }),
+                _ if !focused => None,
+                egui::Event::Copy => Some(Given::Copy),
+                egui::Event::Cut => Some(Given::Cut),
+                egui::Event::Paste(text) => Some(Given::Paste(text.clone())),
+                egui::Event::Text(text) => Some(Given::Text(text.clone())),
+                e => key_move(e).map(Given::Key),
+            };
+            Embedded {
+                hovered,
+                focused,
+                modifiers: [m.shift, m.ctrl, m.alt, m.mac_cmd],
+                events: match on {
+                    true => i.events.iter().filter_map(given).collect(),
+                    false => Vec::new(),
+                },
+            }
+        })
+    }
     fn trail(&self) -> Vec<Trace> {
         let trace = |e: &egui::Event| match e {
             egui::Event::PointerMoved(p) => Some(Trace::Moved(Point::new(p.x, p.y))),
@@ -965,6 +1041,23 @@ impl Parts for egui::Ui {
             Cursor::ResizeAcross => C::ResizeHorizontal,
             Cursor::ResizeDown => C::ResizeVertical,
             Cursor::Hidden => C::None,
+            Cursor::Text => C::Text,
+            Cursor::TextDown => C::VerticalText,
+            Cursor::Help => C::Help,
+            Cursor::Menu => C::ContextMenu,
+            Cursor::Working => C::Progress,
+            Cursor::Wait => C::Wait,
+            Cursor::Link => C::Alias,
+            Cursor::Copy => C::Copy,
+            Cursor::Move => C::Move,
+            Cursor::Refused => C::NotAllowed,
+            Cursor::PanAnywhere => C::AllScroll,
+            Cursor::ZoomIn => C::ZoomIn,
+            Cursor::ZoomOut => C::ZoomOut,
+            Cursor::ResizeRising => C::ResizeNeSw,
+            Cursor::ResizeFalling => C::ResizeNwSe,
+            Cursor::ResizeColumn => C::ResizeColumn,
+            Cursor::ResizeRow => C::ResizeRow,
         });
     }
     fn nest(&mut self, how: Nest<'_>, draw: Draw<'_>) {
