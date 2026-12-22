@@ -1,0 +1,912 @@
+//! Hosted apps over egui and eframe. Everything that ties
+//! [`super`] to a toolkit is in this file.
+use super::backend::{Control, Draw, Field, Nest, Page, Panel, Parts, Start, Words};
+use super::{
+    App, Context, Edge, FieldResponse, Host, Input, Key, Place, Row, Saved, Shortcut, Ui, Waker,
+};
+use crate::app::runtime::hosting::HostContext;
+use crate::app::runtime::{self, Harness, KitApp};
+use crate::components::labels::{A11y, Placeholder, Primary, Secondary, Tooltip};
+use crate::components::level::{self, Level};
+use crate::components::stat::{self, Stat};
+use crate::components::table::{SortValue, Table, TableResponse};
+use crate::components::{self, menu::Menu, titlebar::Mark};
+use crate::components::{ActionBar, DialogFooter, Sidebar, ToolbarActionKind};
+use crate::design::geometry::Pad;
+use crate::design::icons::Icon;
+use crate::design::{palette, theme::Theme, typography::Token};
+use crate::surface::{Canvas, Ink, Pictures, Point, Pointer, Press, Readout, Rect, Role};
+use crate::surface::{Stroke, Style, Surface, Tile, Tone};
+use crate::text::strings::Lang;
+use egui::{Margin, Sense, Vec2, WidgetInfo, WidgetType};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// How far a drawing may reach past its room, for a border around it.
+const BLEED: f32 = 2.;
+
+// ---- Starting and saving ----
+
+impl<'a> From<&'a mut dyn eframe::Storage> for Saved<'a> {
+    fn from(storage: &'a mut dyn eframe::Storage) -> Self {
+        Self(Box::new(move |key, value| storage.set_string(key, value)))
+    }
+}
+impl Start for HostContext<'_, '_> {
+    fn saved(&self, key: &str) -> Option<String> {
+        self.storage.and_then(|s| s.get_string(key))
+    }
+    fn set_theme(&self, theme: Theme) {
+        theme.apply(&self.creation.egui_ctx);
+    }
+}
+impl<'a> From<&'a HostContext<'_, '_>> for Host<'a> {
+    fn from(host: &'a HostContext<'_, '_>) -> Self {
+        Self(host)
+    }
+}
+struct Hosted<A>(A);
+impl<A: App> eframe::App for Hosted<A> {
+    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.0.frame(&Context(ctx));
+    }
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.0.save(&mut Saved::from(storage));
+    }
+}
+impl<A: App> KitApp for Hosted<A> {
+    fn menus(&self) -> Vec<Menu<'_>> {
+        self.0.menus()
+    }
+    fn on_menu(&mut self, id: &str) {
+        self.0.on_menu(id);
+    }
+    fn on_activate(&mut self, ctx: &egui::Context) {
+        self.0.on_activate(&Context(ctx));
+    }
+    fn mark(&self) -> Mark<'_> {
+        self.0.mark().map_or(Mark::Rasat, Mark::Icon)
+    }
+    fn language(&self) -> Option<Lang> {
+        self.0.language()
+    }
+    fn dirty(&self) -> bool {
+        self.0.dirty()
+    }
+}
+/// The app as a host's catalogue wants it.
+pub fn host(app: impl App + 'static) -> Box<dyn KitApp> {
+    Box::new(Hosted(app))
+}
+/// Opens the app in a window of its own.
+pub fn run<A: App + 'static>(
+    spec: runtime::AppSpec,
+    build: impl FnOnce(Harness) -> A + 'static,
+) -> Result<(), String> {
+    run_with_host(spec, move |_, harness| build(harness))
+}
+/// [`run`] for an app that reads what it saved or sets its theme on start.
+pub fn run_with_host<A: App + 'static>(
+    spec: runtime::AppSpec,
+    build: impl FnOnce(&Host<'_>, Harness) -> A + 'static,
+) -> Result<(), String> {
+    runtime::run(spec, move |creation, harness, _| {
+        let context = HostContext {
+            creation,
+            storage: creation.storage,
+        };
+        host(build(&Host(&context), harness))
+    })
+    .map_err(|e| e.to_string())
+}
+
+// ---- The page ----
+
+impl<'a> From<&'a egui::Context> for Context<'a> {
+    fn from(ctx: &'a egui::Context) -> Self {
+        Self(ctx)
+    }
+}
+impl From<egui::Key> for Key {
+    fn from(k: egui::Key) -> Self {
+        use egui::Key as K;
+        match k {
+            K::Enter => Self::Enter,
+            K::Backspace => Self::Backspace,
+            K::Escape => Self::Escape,
+            K::Delete => Self::Delete,
+            K::Equals => Self::Equals,
+            K::Comma => Self::Comma,
+            K::Period => Self::Period,
+            K::Plus => Self::Plus,
+            K::Minus => Self::Minus,
+            K::Slash => Self::Slash,
+            K::Space => Self::Space,
+            K::Questionmark => Self::Question,
+            K::A => Self::A,
+            K::B => Self::B,
+            K::C => Self::C,
+            K::D => Self::D,
+            K::E => Self::E,
+            K::F => Self::F,
+            K::G => Self::G,
+            K::H => Self::H,
+            K::I => Self::I,
+            K::J => Self::J,
+            K::K => Self::K,
+            K::L => Self::L,
+            K::M => Self::M,
+            K::N => Self::N,
+            K::O => Self::O,
+            K::P => Self::P,
+            K::Q => Self::Q,
+            K::R => Self::R,
+            K::S => Self::S,
+            K::T => Self::T,
+            K::U => Self::U,
+            K::V => Self::V,
+            K::W => Self::W,
+            K::X => Self::X,
+            K::Y => Self::Y,
+            K::Z => Self::Z,
+            K::F1 => Self::F1,
+            K::ArrowUp => Self::ArrowUp,
+            K::ArrowDown => Self::ArrowDown,
+            K::ArrowLeft => Self::ArrowLeft,
+            K::ArrowRight => Self::ArrowRight,
+            K::Home => Self::Home,
+            K::End => Self::End,
+            K::Num0 => Self::Digit(0),
+            K::Num1 => Self::Digit(1),
+            K::Num2 => Self::Digit(2),
+            K::Num3 => Self::Digit(3),
+            K::Num4 => Self::Digit(4),
+            K::Num5 => Self::Digit(5),
+            K::Num6 => Self::Digit(6),
+            K::Num7 => Self::Digit(7),
+            K::Num8 => Self::Digit(8),
+            K::Num9 => Self::Digit(9),
+            _ => Self::Other,
+        }
+    }
+}
+
+fn panel_frame() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(palette::current().panel)
+        .inner_margin(Pad::by(Pad::Panel, Pad::Panel))
+}
+fn unless(disabled: bool, ui: &mut egui::Ui, draw: Draw<'_>) {
+    if disabled {
+        ui.disable();
+    }
+    draw(ui);
+}
+
+impl Page for egui::Context {
+    fn width(&self) -> f32 {
+        self.content_rect().width()
+    }
+    fn focused(&self) -> bool {
+        self.input(|i| i.focused)
+    }
+    fn typing(&self) -> bool {
+        self.wants_keyboard_input()
+    }
+    fn consume(&self, modifier: Shortcut, key: Key) -> bool {
+        use egui::Modifiers as M;
+        let m = match modifier {
+            Shortcut::Command => M::COMMAND,
+            Shortcut::CommandShift => M::COMMAND | M::SHIFT,
+            Shortcut::Shift => M::SHIFT,
+            Shortcut::Alt => M::ALT,
+            Shortcut::Plain => M::NONE,
+        };
+        if key == Key::Other {
+            return false;
+        }
+        egui::Key::ALL
+            .iter()
+            .find(|&&k| Key::from(k) == key)
+            .is_some_and(|&k| self.input_mut(|i| i.consume_key(m, k)))
+    }
+    fn input(&self) -> Vec<Input> {
+        let focused = self.memory(|m| m.focused().is_some());
+        self.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::Text(s) if s.chars().count() == 1 => {
+                        s.chars().next().map(Input::Character)
+                    }
+                    egui::Event::Key {
+                        key, pressed: true, ..
+                    } => match Key::from(*key) {
+                        Key::Enter if focused => None,
+                        k @ (Key::Enter | Key::Backspace | Key::Escape | Key::Delete) => {
+                            Some(Input::Press(k))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+    fn repaint_after(&self, delay: Duration) {
+        self.request_repaint_after(delay);
+    }
+    fn waker(&self) -> Waker {
+        let ctx = self.clone();
+        Waker(Arc::new(move || ctx.request_repaint()))
+    }
+    fn set_theme(&self, theme: Theme) {
+        theme.apply(self);
+    }
+    fn close(&self) {
+        self.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+    fn capture(&self, harness: &mut Harness, ready: bool) -> bool {
+        harness.capture_when(self, ready)
+    }
+    fn panel(&self, panel: Panel<'_>, draw: Draw<'_>) {
+        match panel {
+            Panel::Band { id, edge } => {
+                let id = id.to_owned();
+                let panel = match edge {
+                    Edge::Top => egui::TopBottomPanel::top(id),
+                    Edge::Bottom => egui::TopBottomPanel::bottom(id),
+                };
+                let frame = egui::Frame::NONE
+                    .fill(palette::gray_tier(palette::current(), 0x0f))
+                    .inner_margin(Pad::by(Pad::Panel, Pad::Snug));
+                panel.frame(frame).show(self, |ui| draw(ui));
+            }
+            Panel::Body { disabled } => {
+                let ground = egui::Frame::NONE.fill(palette::current().bg);
+                components::page::body_framed(self, ground, |ui| unless(disabled, ui, draw));
+            }
+            Panel::Scroll {
+                id,
+                width,
+                disabled,
+            } => {
+                components::page::scroll_body(self, id, width, |ui| unless(disabled, ui, draw));
+            }
+            Panel::Actions { id } => {
+                ActionBar::new(id).show(self, |bar| draw(bar.ui()));
+            }
+            Panel::Side { id, width } => {
+                egui::SidePanel::right(id.to_owned())
+                    .exact_width(width)
+                    .resizable(false)
+                    .frame(panel_frame())
+                    .show(self, |ui| draw(ui));
+            }
+            Panel::Bottom { id } => {
+                egui::TopBottomPanel::bottom(id.to_owned())
+                    .resizable(false)
+                    .frame(panel_frame())
+                    .show(self, |ui| draw(ui));
+            }
+            Panel::Floating { id, place } => {
+                let area = egui::Area::new(egui::Id::new(id)).order(egui::Order::Foreground);
+                let area = match place {
+                    Place::BottomRight(x, y) => area.anchor(egui::Align2::RIGHT_BOTTOM, [-x, -y]),
+                    Place::Centred(p) => area
+                        .pivot(egui::Align2::CENTER_CENTER)
+                        .fixed_pos([p.x, p.y]),
+                };
+                area.show(self, |ui| draw(ui));
+            }
+        }
+    }
+    fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>) {
+        components::sheet::show(self, id, title, open, |ui| draw(ui));
+    }
+    fn search_bar(&self, id: &str, query: &mut String, label: &str) {
+        ActionBar::new(id).show(self, |bar| {
+            bar.search(query, label);
+        });
+    }
+    fn sidebar(
+        &self,
+        app_id: &str,
+        current: Option<usize>,
+        places: &[(&str, Icon)],
+    ) -> Option<usize> {
+        Sidebar::new(app_id)
+            .show(self, current, |rows| {
+                for (i, &(label, icon)) in places.iter().enumerate() {
+                    rows.item(Some(i), label, icon);
+                }
+            })
+            .clicked
+            .flatten()
+    }
+}
+
+// ---- Parts of the page ----
+
+impl<'a> From<&'a mut egui::Ui> for Ui<'a> {
+    fn from(ui: &'a mut egui::Ui) -> Self {
+        Self(ui)
+    }
+}
+fn native(r: Rect) -> egui::Rect {
+    egui::Rect::from_min_size(egui::pos2(r.x, r.y), egui::vec2(r.width, r.height))
+}
+fn logical(r: egui::Rect) -> Rect {
+    Rect {
+        x: r.left(),
+        y: r.top(),
+        width: r.width(),
+        height: r.height(),
+    }
+}
+/// Paints a drawing in `rect`, which it may pass by [`BLEED`].
+fn bleeding(p: &egui::Painter, rect: egui::Rect, paint: impl FnOnce(&mut dyn Canvas, Rect)) {
+    let clip = rect.expand(BLEED).intersect(p.clip_rect());
+    paint(&mut Painting(p.with_clip_rect(clip)), logical(rect));
+}
+fn answer(r: &egui::Response) -> Row {
+    Row {
+        clicked: r.clicked(),
+        pointed: r.hovered() || r.has_focus(),
+    }
+}
+
+impl Parts for egui::Ui {
+    fn room(&self) -> Rect {
+        logical(self.available_rect_before_wrap())
+    }
+    fn left(&self) -> (f32, f32) {
+        (self.available_width(), self.available_height())
+    }
+    fn gap(&self) -> f32 {
+        self.spacing().item_spacing.x
+    }
+    fn now(&self) -> f64 {
+        self.input(|i| i.time)
+    }
+    fn repaint_after(&self, delay: Duration) {
+        self.ctx().request_repaint_after(delay);
+    }
+    fn copy_text(&self, value: String) {
+        self.ctx().copy_text(value);
+    }
+    fn nest(&mut self, how: Nest<'_>, draw: Draw<'_>) {
+        use egui::{Align, Layout};
+        match how {
+            Nest::Row => {
+                self.horizontal(|ui| draw(ui));
+            }
+            Nest::RowTop => {
+                self.horizontal_top(|ui| draw(ui));
+            }
+            Nest::Trailing => {
+                self.with_layout(Layout::right_to_left(Align::Center), |ui| draw(ui));
+            }
+            Nest::Wrapped(gap) => {
+                self.horizontal_wrapped(|ui| {
+                    if let Some(gap) = gap {
+                        ui.spacing_mut().item_spacing = Vec2::splat(gap);
+                    }
+                    draw(ui);
+                });
+            }
+            Nest::Beside => {
+                self.with_layout(Layout::left_to_right(Align::Min), |ui| draw(ui));
+            }
+            Nest::Line(width, height) => {
+                let across = Layout::left_to_right(Align::Center);
+                self.allocate_ui_with_layout(Vec2::new(width, height), across, |ui| draw(ui));
+            }
+            Nest::Region(width, height) => {
+                let down = Layout::top_down(Align::Min);
+                self.allocate_ui_with_layout(Vec2::new(width, height), down, |ui| draw(ui));
+            }
+            Nest::Stack => {
+                self.vertical(|ui| draw(ui));
+            }
+            Nest::Column(width) => {
+                self.vertical(|ui| {
+                    ui.set_width(width);
+                    draw(ui);
+                });
+            }
+            Nest::Centered => {
+                self.vertical_centered(|ui| draw(ui));
+            }
+            Nest::Enabled(on) => {
+                self.add_enabled_ui(on, |ui| draw(ui));
+            }
+            Nest::Inset { x, y, ground } => {
+                egui::Frame::NONE
+                    .fill(ground.map_or(egui::Color32::TRANSPARENT, color))
+                    .corner_radius(6.)
+                    .inner_margin(Margin::symmetric(x, y))
+                    .show(self, |ui| draw(ui));
+            }
+            Nest::Card => {
+                components::panel::raised_surface(self, |ui| draw(ui));
+            }
+            Nest::Popup(padding) => {
+                let pal = palette::current();
+                egui::Frame::new()
+                    .fill(pal.panel)
+                    .stroke(egui::Stroke::new(1., pal.edge))
+                    .corner_radius(10.)
+                    .inner_margin(padding)
+                    .show(self, |ui| draw(ui));
+            }
+            Nest::Tip(tip) => {
+                self.scope(|ui| draw(ui)).response.on_hover_text(tip);
+            }
+            Nest::Sliding(id) => {
+                egui::ScrollArea::horizontal()
+                    .id_salt(id)
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(self, |ui| draw(ui));
+            }
+            Nest::Scroll { id, height } => {
+                egui::ScrollArea::vertical()
+                    .id_salt(id)
+                    .auto_shrink([false, false])
+                    .max_height(height)
+                    .show(self, |ui| draw(ui));
+            }
+            Nest::Grid { id, columns, gap } => {
+                egui::Grid::new(id)
+                    .num_columns(columns)
+                    .spacing(gap)
+                    .show(self, |ui| draw(ui));
+            }
+        }
+    }
+    fn columns(&mut self, count: usize, draw: &mut dyn FnMut(&mut dyn Parts, usize)) {
+        self.columns(count, |columns| {
+            for (i, column) in columns.iter_mut().enumerate() {
+                // A column justifies its content, which spreads a line's words;
+                // `vertical` lays them out plainly.
+                column.vertical(|ui| draw(ui, i));
+            }
+        });
+    }
+    fn next_row(&mut self) {
+        self.end_row();
+    }
+    fn space(&mut self, points: f32) {
+        self.add_space(points);
+    }
+    fn fill_width(&mut self) {
+        self.set_width(self.available_width());
+    }
+    fn set_height(&mut self, height: f32) {
+        self.set_height(height);
+    }
+    fn words(&mut self, kind: Words, text: &str) {
+        let pal = palette::current();
+        match kind {
+            Words::Plain => {
+                self.label(text);
+            }
+            Words::Heading => {
+                self.heading(text);
+            }
+            Words::GuideTitle => self
+                .heading(text)
+                .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text)),
+            Words::Title => {
+                self.label(egui::RichText::new(text).font(Token::ScreenTitle.font_id()));
+            }
+            Words::Warning => {
+                self.colored_label(pal.warn, text);
+            }
+            Words::Styled(style, None) => {
+                self.label(style.rich(text, pal));
+            }
+            Words::Styled(style, Some(ink)) => {
+                self.label(style.rich(text, pal).color(color(ink)));
+            }
+            Words::Section => {
+                components::section_header(self, text);
+            }
+            Words::LongSection => {
+                self.horizontal_top(|ui| {
+                    let (bar, _) = ui.allocate_exact_size(Vec2::new(3., 13.), Sense::hover());
+                    ui.painter().rect_filled(bar, 1., pal.accent);
+                    ui.add(egui::Label::new(Token::Overline.rich(text, pal)).wrap());
+                });
+            }
+        }
+    }
+    fn text_at(&mut self, rect: Rect, style: Token, s: &str, ink: Ink, lines: usize, middle: bool) {
+        let (rect, ink) = (native(rect), color(ink));
+        let galley = style.layout_wrapped(self.painter(), s, ink, rect.width(), lines);
+        let mut at = egui::Rect::from_min_size(rect.min, galley.size());
+        if middle {
+            at = at.translate(Vec2::new(0., (rect.height() - at.height()) / 2.));
+        }
+        self.painter().galley(at.min, galley, ink);
+        let place = ("text_at", rect.min.x as i32, rect.min.y as i32);
+        let id = self.id().with(place);
+        self.interact(at, id, Sense::hover())
+            .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, s));
+    }
+    fn separator(&mut self) {
+        self.separator();
+    }
+    fn group_rule(&mut self) {
+        components::band_group_rule(self);
+    }
+    fn shortcuts(&mut self, rows: &[(&str, &str)]) {
+        components::sheet::shortcut_list(self, rows);
+    }
+    fn stats(&mut self, stats: &[Stat<'_>]) {
+        stat::strip(self, stats);
+    }
+    fn press(&mut self, control: Control<'_>) -> Row {
+        let kind = ToolbarActionKind::Neutral;
+        let r = match control {
+            Control::Tool {
+                icon,
+                label,
+                tooltip,
+            } => components::toolbar_action(self, icon, label, A11y(label), Tooltip(tooltip), kind),
+            Control::Icon {
+                icon,
+                label,
+                tooltip,
+                on: None,
+            } => components::toolbar_icon_action(self, icon, A11y(label), Tooltip(tooltip), kind),
+            Control::Icon {
+                icon,
+                label,
+                tooltip,
+                on: Some(on),
+            } => components::toolbar_icon_toggle(self, icon, A11y(label), Tooltip(tooltip), on),
+            Control::Button {
+                width,
+                label,
+                primary: true,
+            } => components::button_primary(self, width, label),
+            Control::Button {
+                width,
+                label,
+                primary: false,
+            } => components::button_secondary(self, width, label),
+            Control::ListRow { label, selected } => {
+                components::list_item_icon(self, label, None, selected, 0.)
+            }
+            Control::Chip { label, selected } => {
+                return Row {
+                    clicked: components::band_chip(self, label, selected),
+                    pointed: false,
+                }
+            }
+            Control::Switch {
+                label,
+                tooltip,
+                mut on,
+            } => {
+                let words = Token::Caption.rich(label, palette::current());
+                self.toggle_value(&mut on, words).on_hover_text(tooltip)
+            }
+        };
+        answer(&r)
+    }
+    fn footer(&mut self, secondary: &str, primary: &str) -> DialogFooter {
+        self.horizontal(|ui| components::dialog_footer(ui, Secondary(secondary), Primary(primary)))
+            .inner
+    }
+    fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize> {
+        components::settings::seg_pick(self, options)
+    }
+    fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool {
+        let slider = egui::Slider::new(at, 0..=last)
+            .show_value(false)
+            .text(label);
+        self.add(slider).changed()
+    }
+    fn field(&mut self, field: Field<'_>, text: &mut String) -> FieldResponse {
+        let r = match field {
+            Field::Labelled { label, limit } => {
+                self.label(format!("{label}:"));
+                let mut r = self.add(
+                    egui::TextEdit::singleline(text)
+                        .desired_width(f32::INFINITY)
+                        .char_limit(limit),
+                );
+                components::a11y_text_field(self, &mut r, label, text);
+                if let Some((i, _)) = text.char_indices().nth(limit) {
+                    text.truncate(i);
+                }
+                r
+            }
+            Field::Hinted { width, label, hint } => {
+                components::text_field(self, text, width, A11y(label), Placeholder(hint))
+            }
+        };
+        FieldResponse {
+            changed: r.changed(),
+            submitted: r.lost_focus() && self.input(|i| i.key_pressed(egui::Key::Enter)),
+        }
+    }
+    fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>) {
+        let shown = level::capsule_in(self, native(rect), level);
+        (logical(shown.response.rect), shown.step)
+    }
+    fn table(
+        &mut self,
+        table: Table<'_>,
+        rows: usize,
+        key: &mut dyn FnMut(usize, usize) -> SortValue,
+        cell: &mut dyn FnMut(&mut dyn Parts, usize, usize),
+    ) -> TableResponse {
+        table.show(self, rows, key, |ui, row, col| cell(ui, row, col))
+    }
+    fn claim(&mut self, width: f32, height: f32) -> Rect {
+        logical(self.allocate_space(Vec2::new(width, height)).1)
+    }
+    fn drawing(
+        &mut self,
+        size: (f32, f32),
+        name: Option<&str>,
+        paint: &mut dyn FnMut(&mut dyn Canvas, Rect),
+    ) {
+        let rect = if let Some(name) = name {
+            let room = self.claim(size.0, size.1);
+            self.picture(room, name, &mut |_| {});
+            native(room)
+        } else {
+            self.allocate_exact_size(size.into(), Sense::hover()).0
+        };
+        bleeding(self.painter(), rect, paint);
+    }
+    fn picture_card(
+        &mut self,
+        size: (f32, f32),
+        title: &str,
+        about: &str,
+        selected: bool,
+        paint: &mut dyn FnMut(&mut dyn Canvas, Rect),
+    ) -> bool {
+        components::picture_card(self, size.into(), title, about, selected, |p, rect, _| {
+            bleeding(p, rect, paint);
+        })
+    }
+}
+
+impl Surface for egui::Ui {
+    fn bounds(&self) -> Rect {
+        let r = self.max_rect();
+        Rect {
+            x: r.left(),
+            y: r.top(),
+            width: r.width(),
+            height: r.height(),
+        }
+    }
+    fn readout(&mut self, r: Rect, d: Readout<'_>) {
+        let rect = native(r);
+        let pal = palette::current();
+        let resp = self.allocate_rect(rect, egui::Sense::hover());
+        resp.widget_info(|| WidgetInfo {
+            label: Some(d.name.into()),
+            current_text_value: Some(d.value.into()),
+            ..WidgetInfo::new(WidgetType::Other)
+        });
+        let p = self.painter();
+        p.rect(
+            rect,
+            d.radius,
+            pal.well,
+            egui::Stroke::new(1., pal.edge),
+            egui::StrokeKind::Inside,
+        );
+        let mut size = d.font_size;
+        let galley = loop {
+            let g = p.layout_no_wrap(d.value.into(), egui::FontId::proportional(size), pal.fg);
+            if g.size().x <= rect.width() - 2. * d.inset || size <= d.min_font_size {
+                break g;
+            }
+            size = (size - 2.).max(d.min_font_size);
+        };
+        // Past the smallest size the value loses its beginning, not its end.
+        let room = rect.shrink2(egui::vec2(d.inset, 0.));
+        p.with_clip_rect(room.intersect(p.clip_rect())).galley(
+            rect.right_bottom() - egui::vec2(d.inset, 18.) - galley.size(),
+            galley,
+            pal.fg,
+        );
+    }
+    fn tile(&mut self, r: Rect, t: Tile<'_>) -> bool {
+        let rect = native(r);
+        let pal = palette::current();
+        let resp = self.allocate_rect(rect, egui::Sense::click());
+        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, t.label));
+        let (fill, ink) = match t.tone {
+            Tone::Neutral => (palette::gray_tier(pal, 0x26), pal.fg),
+            Tone::Quiet => (palette::gray_tier(pal, 0x1c), pal.fg_dim),
+            Tone::Accent => (pal.accent_soft, pal.accent),
+            Tone::Primary => (pal.accent, pal.on_accent),
+        };
+        let fill = if resp.is_pointer_button_down_on() {
+            fill.gamma_multiply(0.75)
+        } else if resp.hovered() || t.selected {
+            fill.gamma_multiply(1.25)
+        } else {
+            fill
+        };
+        let p = self.painter();
+        p.rect_filled(rect, t.radius, fill);
+        if resp.has_focus() {
+            p.rect_stroke(
+                rect.expand(2.),
+                t.radius + 2.,
+                egui::Stroke::new(2., pal.accent),
+                egui::StrokeKind::Outside,
+            );
+        }
+        p.with_clip_rect(rect.intersect(p.clip_rect())).text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            t.label,
+            egui::FontId::proportional(t.font_size),
+            ink,
+        );
+        resp.clicked()
+    }
+}
+
+impl Pictures for egui::Ui {
+    fn picture(&mut self, r: Rect, name: &str, paint: &mut dyn FnMut(&mut dyn Canvas)) {
+        let rect = native(r);
+        let on = self.is_enabled();
+        self.allocate_rect(rect, egui::Sense::hover())
+            .widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        self.paint(r, paint);
+    }
+    fn target(&mut self, r: Rect, name: &str) -> Pointer {
+        let on = self.is_enabled();
+        let resp = self.allocate_rect(native(r), egui::Sense::click());
+        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        let at = |p: egui::Pos2| Point::new(p.x, p.y);
+        let pressed = resp.interact_pointer_pos().map(at);
+        Pointer {
+            hover: resp.hover_pos().map(at),
+            held: pressed.filter(|_| resp.is_pointer_button_down_on()),
+            click: pressed.filter(|_| resp.clicked()),
+            other_click: pressed.filter(|_| resp.secondary_clicked()),
+        }
+    }
+    fn stroke_target(&mut self, r: Rect, name: &str) -> Stroke {
+        let on = self.is_enabled();
+        let resp = self.allocate_rect(native(r), egui::Sense::click_and_drag());
+        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        let (pressed, down, primary, pos) = self.input(|i| {
+            let p = &i.pointer;
+            let primary = p.button_down(egui::PointerButton::Primary);
+            (p.any_pressed(), p.any_down(), primary, p.interact_pos())
+        });
+        let point = |p: egui::Pos2| Point::new(p.x, p.y);
+        let here = pos.map(point).filter(|_| on);
+        Stroke {
+            hover: resp.hover_pos().map(point),
+            pressed: here
+                .filter(|_| pressed && resp.contains_pointer())
+                .map(|at| Press {
+                    at,
+                    other: !primary,
+                }),
+            held: here.filter(|_| down),
+        }
+    }
+    fn part(&mut self, r: Rect, name: &str) {
+        let on = self.is_enabled();
+        let resp = self.allocate_rect(native(r), egui::Sense::hover());
+        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Label, on, name));
+        resp.on_hover_text(name);
+    }
+    fn paint(&mut self, r: Rect, paint: &mut dyn FnMut(&mut dyn Canvas)) {
+        let rect = native(r);
+        let p = self.painter();
+        paint(&mut Painting(
+            p.with_clip_rect(rect.intersect(p.clip_rect())),
+        ));
+    }
+}
+
+struct Painting(egui::Painter);
+fn color(ink: Ink) -> egui::Color32 {
+    let pal = palette::current();
+    let full = match ink.role {
+        Role::Page => pal.bg,
+        Role::Well => pal.well,
+        Role::Panel => pal.panel,
+        Role::Edge => pal.edge,
+        Role::Strong => pal.fg,
+        Role::Dim => pal.fg_dim,
+        Role::Faint => pal.fg_faint,
+        Role::Accent => pal.accent,
+        Role::AccentSoft => pal.accent_soft,
+        Role::OnAccent => pal.on_accent,
+        Role::Warn => pal.warn,
+        Role::Good => pal.ok,
+        Role::Danger => pal.danger,
+        Role::DangerSoft => pal.danger_wash,
+        Role::Own(r, g, b) => egui::Color32::from_rgb(r, g, b),
+    };
+    if ink.alpha == u8::MAX {
+        full
+    } else {
+        palette::at_alpha(full, ink.alpha)
+    }
+}
+fn at(p: Point) -> egui::Pos2 {
+    egui::pos2(p.x, p.y)
+}
+impl Canvas for Painting {
+    fn fill(&mut self, rect: Rect, radius: f32, ink: Ink) {
+        self.0.rect_filled(native(rect), radius, color(ink));
+    }
+    fn outline(&mut self, rect: Rect, radius: f32, width: f32, ink: Ink) {
+        self.0.rect_stroke(
+            native(rect),
+            radius,
+            egui::Stroke::new(width, color(ink)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    fn disc(&mut self, center: Point, radius: f32, ink: Ink) {
+        self.0.circle_filled(at(center), radius, color(ink));
+    }
+    fn ring(&mut self, center: Point, radius: f32, width: f32, ink: Ink) {
+        let stroke = egui::Stroke::new(width, color(ink));
+        self.0.circle_stroke(at(center), radius, stroke);
+    }
+    fn line(&mut self, from: Point, to: Point, width: f32, ink: Ink) {
+        let stroke = egui::Stroke::new(width, color(ink));
+        self.0.line_segment([at(from), at(to)], stroke);
+    }
+    fn shape(&mut self, corners: &[Point], ink: Ink) {
+        let corners = corners.iter().map(|&p| at(p)).collect();
+        let fill = egui::Shape::convex_polygon(corners, color(ink), egui::Stroke::NONE);
+        self.0.add(fill);
+    }
+    fn shape_edge(&mut self, corners: &[Point], width: f32, ink: Ink) {
+        let corners = corners.iter().map(|&p| at(p)).collect();
+        let stroke = egui::Stroke::new(width, color(ink));
+        self.0.add(egui::Shape::closed_line(corners, stroke));
+    }
+    fn text(&mut self, center: Point, size: f32, text: &str, ink: Ink) {
+        let font = egui::FontId::proportional(size);
+        let middle = egui::Align2::CENTER_CENTER;
+        self.0.text(at(center), middle, text, font, color(ink));
+    }
+    fn text_before(&mut self, end: Point, size: f32, text: &str, ink: Ink) {
+        let font = egui::FontId::proportional(size);
+        let before = egui::Align2::RIGHT_CENTER;
+        self.0.text(at(end), before, text, font, color(ink));
+    }
+    fn text_after(&mut self, start: Point, size: f32, text: &str, ink: Ink) {
+        let font = egui::FontId::proportional(size);
+        let after = egui::Align2::LEFT_CENTER;
+        self.0.text(at(start), after, text, font, color(ink));
+    }
+    fn styled(&mut self, center: Point, style: Style, scale: f32, text: &str, ink: Ink) {
+        let token = match style {
+            Style::Display => Token::Display,
+            Style::Title => Token::ScreenTitle,
+            Style::Heading => Token::CardTitle,
+            Style::Note => Token::Metadata,
+            Style::Caption => Token::Caption,
+        };
+        let middle = egui::Align2::CENTER_CENTER;
+        token.paint_scaled(&self.0, at(center), middle, text, color(ink), scale);
+    }
+    fn title(&mut self, center: Point, text: &str, ink: Ink) {
+        self.styled(center, Style::Title, 1.0, text, ink);
+    }
+}

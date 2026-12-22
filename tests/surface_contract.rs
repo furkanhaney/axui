@@ -26,6 +26,21 @@ fn the_contract_names_no_backend() {
     assert_eq!(leaks(include_str!("../src/surface.rs")), []);
 }
 
+/// A second backend has to implement what these say, so only `desktop` may
+/// know the one there is.
+#[test]
+fn the_hosted_interface_names_no_toolkit() {
+    for (file, source) in [
+        ("hosted.rs", include_str!("../src/app/hosted.rs")),
+        ("backend.rs", include_str!("../src/app/hosted/backend.rs")),
+        ("parts.rs", include_str!("../src/app/hosted/parts.rs")),
+    ] {
+        let mut found = leaks(source);
+        found.retain(|(_, word)| !["std", "crate", "super"].contains(&word.as_str()));
+        assert_eq!(found, [], "{file}");
+    }
+}
+
 #[test]
 fn the_scan_catches_a_leak() {
     for line in [

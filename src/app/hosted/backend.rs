@@ -1,0 +1,241 @@
+//! What a window's toolkit gives a hosted app: the only way out of [`Ui`],
+//! [`Context`] and [`Host`]. `desktop` implements it over today's toolkit; a
+//! second backend implements the same traits and no app changes.
+//!
+//! Apps never see these names. Their friendlier methods are in the parent
+//! module and in `parts`, which turn each call into one of these.
+//!
+//! [`Ui`]: super::Ui
+//! [`Context`]: super::Context
+//! [`Host`]: super::Host
+use super::{Edge, FieldResponse, Input, Key, Place, Row, Shortcut, Waker};
+use crate::app::runtime::Harness;
+use crate::components::level::Level;
+use crate::components::stat::Stat;
+use crate::components::table::{SortValue, Table, TableResponse};
+use crate::components::DialogFooter;
+use crate::design::icons::Icon;
+use crate::design::{theme::Theme, typography::Token};
+use crate::surface::{Canvas, Ink, Pictures, Rect};
+use std::time::Duration;
+
+/// Draws the content of a part. A backend calls it at most once a frame.
+pub type Draw<'d> = &'d mut dyn FnMut(&mut dyn Parts);
+
+/// What a starting app may ask, before there is a page.
+pub trait Start {
+    fn saved(&self, key: &str) -> Option<String>;
+    fn set_theme(&self, theme: Theme);
+}
+
+/// A part of the window, for [`Page::panel`].
+pub enum Panel<'a> {
+    Band {
+        id: &'a str,
+        edge: Edge,
+    },
+    Body {
+        disabled: bool,
+    },
+    Scroll {
+        id: &'a str,
+        /// The most the content may take.
+        width: Option<f32>,
+        disabled: bool,
+    },
+    Actions {
+        id: &'a str,
+    },
+    Side {
+        id: &'a str,
+        width: f32,
+    },
+    Bottom {
+        id: &'a str,
+    },
+    Floating {
+        id: &'a str,
+        place: Place,
+    },
+}
+
+/// One window's page.
+pub trait Page {
+    fn width(&self) -> f32;
+    fn focused(&self) -> bool;
+    /// Whether a text field is taking what is typed.
+    fn typing(&self) -> bool;
+    fn consume(&self, modifier: Shortcut, key: Key) -> bool;
+    fn input(&self) -> Vec<Input>;
+    fn repaint_after(&self, delay: Duration);
+    fn waker(&self) -> Waker;
+    fn set_theme(&self, theme: Theme);
+    fn close(&self);
+    fn capture(&self, harness: &mut Harness, ready: bool) -> bool;
+    fn panel(&self, panel: Panel<'_>, draw: Draw<'_>);
+    fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>);
+    fn search_bar(&self, id: &str, query: &mut String, label: &str);
+    /// Answers the index of a clicked place.
+    fn sidebar(
+        &self,
+        app_id: &str,
+        current: Option<usize>,
+        places: &[(&str, Icon)],
+    ) -> Option<usize>;
+}
+
+/// How [`Parts::nest`] lays its content out. Each is the [`super::Ui`] method
+/// of the same name.
+pub enum Nest<'a> {
+    Row,
+    RowTop,
+    Trailing,
+    /// With the gap between parts, or the page's own.
+    Wrapped(Option<f32>),
+    Beside,
+    Line(f32, f32),
+    Region(f32, f32),
+    Stack,
+    Column(f32),
+    Centered,
+    Enabled(bool),
+    Inset {
+        x: i8,
+        y: i8,
+        ground: Option<Ink>,
+    },
+    Card,
+    Popup(i8),
+    Tip(&'a str),
+    Sliding(&'a str),
+    Scroll {
+        id: &'a str,
+        height: f32,
+    },
+    Grid {
+        id: &'a str,
+        columns: usize,
+        gap: (f32, f32),
+    },
+}
+
+/// What [`Parts::words`] writes.
+pub enum Words {
+    Plain,
+    Heading,
+    /// A heading read out as a plain label.
+    GuideTitle,
+    Title,
+    Warning,
+    Styled(Token, Option<Ink>),
+    Section,
+    LongSection,
+}
+
+/// Something to press.
+pub enum Control<'a> {
+    Tool {
+        icon: Icon,
+        label: &'a str,
+        tooltip: &'a str,
+    },
+    /// `on` is None for a button that does not stay pressed.
+    Icon {
+        icon: Icon,
+        label: &'a str,
+        tooltip: &'a str,
+        on: Option<bool>,
+    },
+    Button {
+        width: f32,
+        label: &'a str,
+        primary: bool,
+    },
+    Chip {
+        label: &'a str,
+        selected: bool,
+    },
+    Switch {
+        label: &'a str,
+        tooltip: &'a str,
+        on: bool,
+    },
+    ListRow {
+        label: &'a str,
+        selected: bool,
+    },
+}
+
+/// A text field.
+pub enum Field<'a> {
+    /// Its label is drawn before it.
+    Labelled { label: &'a str, limit: usize },
+    /// It shows `hint` while empty; `label` is only its accessible name.
+    Hinted {
+        width: f32,
+        label: &'a str,
+        hint: &'a str,
+    },
+}
+
+/// The part of a page being drawn.
+pub trait Parts: Pictures {
+    /// The room left, both ways, before a wrapping row wraps.
+    fn room(&self) -> Rect;
+    /// The room left for the next part: across, then down.
+    fn left(&self) -> (f32, f32);
+    fn gap(&self) -> f32;
+    fn now(&self) -> f64;
+    fn repaint_after(&self, delay: Duration);
+    fn copy_text(&self, value: String);
+
+    fn nest(&mut self, how: Nest<'_>, draw: Draw<'_>);
+    /// `draw` gets each column's index.
+    fn columns(&mut self, count: usize, draw: &mut dyn FnMut(&mut dyn Parts, usize));
+    fn next_row(&mut self);
+    fn space(&mut self, points: f32);
+    fn fill_width(&mut self);
+    fn set_height(&mut self, height: f32);
+
+    fn words(&mut self, kind: Words, text: &str);
+    fn text_at(&mut self, rect: Rect, style: Token, s: &str, ink: Ink, lines: usize, middle: bool);
+    fn separator(&mut self);
+    fn group_rule(&mut self);
+    fn shortcuts(&mut self, rows: &[(&str, &str)]);
+    fn stats(&mut self, stats: &[Stat<'_>]);
+
+    /// `clicked` also stands for a switch that changed.
+    fn press(&mut self, control: Control<'_>) -> Row;
+    fn footer(&mut self, secondary: &str, primary: &str) -> DialogFooter;
+    fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize>;
+    fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool;
+    fn field(&mut self, field: Field<'_>, text: &mut String) -> FieldResponse;
+    fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>);
+    fn table(
+        &mut self,
+        table: Table<'_>,
+        rows: usize,
+        key: &mut dyn FnMut(usize, usize) -> SortValue,
+        cell: &mut dyn FnMut(&mut dyn Parts, usize, usize),
+    ) -> TableResponse;
+
+    /// Takes a part of the flow and says where.
+    fn claim(&mut self, width: f32, height: f32) -> Rect;
+    /// A drawing in the flow. One without a name is decoration. It may reach
+    /// 2 points past its room, for a border around it.
+    fn drawing(
+        &mut self,
+        size: (f32, f32),
+        name: Option<&str>,
+        paint: &mut dyn FnMut(&mut dyn Canvas, Rect),
+    );
+    /// `paint` gets the picture's room.
+    fn picture_card(
+        &mut self,
+        size: (f32, f32),
+        title: &str,
+        about: &str,
+        selected: bool,
+        paint: &mut dyn FnMut(&mut dyn Canvas, Rect),
+    ) -> bool;
+}

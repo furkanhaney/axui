@@ -1,34 +1,14 @@
 //! The parts a page is laid out from: rows, columns, cards, lists, tables and
 //! decorative drawings, each over the Axui component of the same purpose.
-use super::{color, native, Context, FieldResponse, Painting, Ui};
-use crate::components::labels::{A11y, Placeholder, Tooltip};
-use crate::components::level::{self, Level};
-use crate::components::stat::{self, Stat};
+use super::{Context, Control, Field, FieldResponse, Nest, Panel, Ui, Words};
+use crate::components::level::Level;
+use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
-use crate::components::{self, ActionBar, Sidebar, ToolbarActionKind};
-use crate::design::geometry::Pad;
 use crate::design::icons::Icon;
-use crate::design::{palette, typography::Token};
-use crate::surface::{Canvas, Ink, Pictures, Point, Rect};
-use egui::{Margin, Sense, Vec2, WidgetInfo, WidgetType};
-
-/// How far a drawing may reach past its room, for a border around it.
-const BLEED: f32 = 2.;
-
-fn panel_frame() -> egui::Frame {
-    egui::Frame::NONE
-        .fill(palette::current().panel)
-        .inner_margin(Pad::by(Pad::Panel, Pad::Panel))
-}
-
-fn logical(r: egui::Rect) -> Rect {
-    Rect {
-        x: r.left(),
-        y: r.top(),
-        width: r.width(),
-        height: r.height(),
-    }
-}
+use crate::design::typography::Token;
+use crate::surface::{Canvas, Ink, Point, Rect};
+use std::sync::Arc;
+use std::time::Duration;
 
 /// Where a [`Context::floating`] part sits on the page.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,10 +21,10 @@ pub enum Place {
 
 /// Wakes a sleeping page from another thread, when work it waits for is done.
 #[derive(Clone)]
-pub struct Waker(egui::Context);
+pub struct Waker(pub(super) Arc<dyn Fn() + Send + Sync>);
 impl Waker {
     pub fn wake(&self) {
-        self.0.request_repaint();
+        (self.0)();
     }
 }
 
@@ -58,33 +38,24 @@ pub struct Row {
 
 impl Context<'_> {
     pub fn waker(&self) -> Waker {
-        Waker(self.0.clone())
+        self.0.waker()
     }
     /// Whether a text field is taking what is typed, so the page's own keys
     /// should keep out of it.
     pub fn typing(&self) -> bool {
-        self.0.wants_keyboard_input()
+        self.0.typing()
     }
     /// A part over the page, as large as its content. Draw it after the body.
     pub fn floating(&self, id: &str, place: Place, draw: impl FnOnce(&mut Ui<'_>)) {
-        let area = egui::Area::new(egui::Id::new(id)).order(egui::Order::Foreground);
-        let area = match place {
-            Place::BottomRight(x, y) => area.anchor(egui::Align2::RIGHT_BOTTOM, [-x, -y]),
-            Place::Centred(p) => area
-                .pivot(egui::Align2::CENTER_CENTER)
-                .fixed_pos([p.x, p.y]),
-        };
-        area.show(self.0, |ui| draw(&mut Ui(ui)));
+        self.panel(Panel::Floating { id, place }, draw);
     }
     /// An action bar holding only a search for the page's content.
     pub fn search_bar(&self, id: &str, query: &mut String, label: &str) {
-        ActionBar::new(id).show(self.0, |bar| {
-            bar.search(query, label);
-        });
+        self.0.search_bar(id, query, label);
     }
     /// The width of the whole page, to choose between layouts.
     pub fn width(&self) -> f32 {
-        self.0.content_rect().width()
+        self.0.width()
     }
     /// The app's places, in the shared sidebar. Answers a clicked one.
     pub fn sidebar<T: Copy + PartialEq>(
@@ -93,36 +64,34 @@ impl Context<'_> {
         current: T,
         places: &[(T, &str, Icon)],
     ) -> Option<T> {
-        Sidebar::new(app_id)
-            .show(self.0, current, |rows| {
-                for &(place, label, icon) in places {
-                    rows.item(place, label, icon);
-                }
-            })
-            .clicked
+        let current = places.iter().position(|(place, _, _)| *place == current);
+        let rows: Vec<(&str, Icon)> = places
+            .iter()
+            .map(|&(_, label, icon)| (label, icon))
+            .collect();
+        let clicked = self.0.sidebar(app_id, current, &rows)?;
+        places.get(clicked).map(|&(place, _, _)| place)
     }
     /// The page's actions, over its content.
     pub fn action_bar(&self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
-        ActionBar::new(id).show(self.0, |bar| draw(&mut Ui(bar.ui())));
+        self.panel(Panel::Actions { id }, draw);
     }
     /// A panel of fixed width down the right side.
     pub fn side_panel(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
-        egui::SidePanel::right(id.to_owned())
-            .exact_width(width)
-            .resizable(false)
-            .frame(panel_frame())
-            .show(self.0, |ui| draw(&mut Ui(ui)));
+        self.panel(Panel::Side { id, width }, draw);
     }
     /// [`Context::side_panel`]'s place on a page too narrow for one.
     pub fn bottom_panel(&self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
-        egui::TopBottomPanel::bottom(id.to_owned())
-            .resizable(false)
-            .frame(panel_frame())
-            .show(self.0, |ui| draw(&mut Ui(ui)));
+        self.panel(Panel::Bottom { id }, draw);
     }
     /// A scrolling body whose content is at most `width` wide.
     pub fn scroll_column(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
-        components::page::scroll_body(self.0, id, Some(width), |ui| draw(&mut Ui(ui)));
+        let panel = Panel::Scroll {
+            id,
+            width: Some(width),
+            disabled: false,
+        };
+        self.panel(panel, draw);
     }
 }
 
@@ -130,40 +99,32 @@ impl Context<'_> {
 impl Ui<'_> {
     /// The room left on this line.
     pub fn width(&self) -> f32 {
-        self.0.available_width()
+        self.0.left().0
     }
     /// The room left below.
     pub fn height(&self) -> f32 {
-        self.0.available_height()
+        self.0.left().1
     }
     /// The room left, both ways.
     pub fn room(&self) -> Rect {
-        logical(self.0.available_rect_before_wrap())
+        self.0.room()
     }
     /// The space the layout puts between two neighbours on a line.
     pub fn gap(&self) -> f32 {
-        self.0.spacing().item_spacing.x
+        self.0.gap()
     }
     /// Parts side by side, each with the whole height left.
     pub fn beside(&mut self, draw: impl FnOnce(&mut Ui<'_>)) {
-        let across = egui::Layout::left_to_right(egui::Align::Min);
-        self.0.with_layout(across, |ui| draw(&mut Ui(ui)));
+        self.nest(Nest::Beside, draw);
     }
     /// A row of a set size, its parts centred on its height.
     pub fn line(&mut self, width: f32, height: f32, draw: impl FnOnce(&mut Ui<'_>)) {
-        let across = egui::Layout::left_to_right(egui::Align::Center);
-        self.0
-            .allocate_ui_with_layout(Vec2::new(width, height), across, |ui| draw(&mut Ui(ui)));
+        self.nest(Nest::Line(width, height), draw);
     }
     /// `count` columns of equal width. `draw` gets each one's index.
     pub fn columns(&mut self, count: usize, mut draw: impl FnMut(&mut Ui<'_>, usize)) {
-        self.0.columns(count, |columns| {
-            for (i, column) in columns.iter_mut().enumerate() {
-                // A column justifies its content, which spreads a line's words;
-                // `vertical` lays them out plainly.
-                column.vertical(|ui| draw(&mut Ui(ui), i));
-            }
-        });
+        self.0
+            .columns(count, &mut |parts, i| draw(&mut Ui(parts), i));
     }
     /// Cells in `columns` columns, each as wide as its widest cell. End a row
     /// with [`Ui::next_row`].
@@ -174,93 +135,62 @@ impl Ui<'_> {
         gap: (f32, f32),
         draw: impl FnOnce(&mut Ui<'_>),
     ) {
-        egui::Grid::new(id)
-            .num_columns(columns)
-            .spacing(gap)
-            .show(self.0, |ui| draw(&mut Ui(ui)));
+        self.nest(Nest::Grid { id, columns, gap }, draw);
     }
     pub fn next_row(&mut self) {
-        self.0.end_row();
+        self.0.next_row();
     }
     /// One line that slides sideways when it is wider than its room.
     pub fn sliding(&mut self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
-        egui::ScrollArea::horizontal()
-            .id_salt(id)
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(self.0, |ui| draw(&mut Ui(ui)));
+        self.nest(Nest::Sliding(id), draw);
     }
     /// A framed card for [`Context::floating`], `padding` inside its edge.
     pub fn popup(&mut self, padding: i8, draw: impl FnOnce(&mut Ui<'_>)) {
-        let pal = palette::current();
-        egui::Frame::new()
-            .fill(pal.panel)
-            .stroke(egui::Stroke::new(1., pal.edge))
-            .corner_radius(10.)
-            .inner_margin(padding)
-            .show(self.0, |ui| draw(&mut Ui(ui)));
+        self.nest(Nest::Popup(padding), draw);
     }
     /// Says `tip` while the pointer rests on what `draw` puts here.
     pub fn tip(&mut self, tip: &str, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.0
-            .scope(|ui| draw(&mut Ui(ui)))
-            .response
-            .on_hover_text(tip);
+        self.nest(Nest::Tip(tip), draw);
     }
     /// A row whose parts hang from its top.
     pub fn row_top(&mut self, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.0.horizontal_top(|ui| draw(&mut Ui(ui)));
+        self.nest(Nest::RowTop, draw);
     }
     /// A row that wraps, with `gap` between its parts both ways.
     pub fn wrapped(&mut self, gap: f32, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.0.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::splat(gap);
-            draw(&mut Ui(ui));
-        });
+        self.nest(Nest::Wrapped(Some(gap)), draw);
     }
     /// Parts one under another, as wide as they need.
     pub fn stack(&mut self, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.0.vertical(|ui| draw(&mut Ui(ui)));
+        self.nest(Nest::Stack, draw);
     }
     /// Parts one under another in a column of fixed width.
     pub fn column(&mut self, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.0.vertical(|ui| {
-            ui.set_width(width);
-            draw(&mut Ui(ui));
-        });
+        self.nest(Nest::Column(width), draw);
     }
     pub fn centered(&mut self, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.0.vertical_centered(|ui| draw(&mut Ui(ui)));
+        self.nest(Nest::Centered, draw);
     }
     /// A part of a set size, laid out from its top left.
     pub fn region(&mut self, width: f32, height: f32, draw: impl FnOnce(&mut Ui<'_>)) {
-        let down = egui::Layout::top_down(egui::Align::Min);
-        self.0
-            .allocate_ui_with_layout(Vec2::new(width, height), down, |ui| draw(&mut Ui(ui)));
+        self.nest(Nest::Region(width, height), draw);
     }
     /// A part `x` in from the sides and `y` from above and below, on a tinted
     /// ground when given one.
     pub fn inset(&mut self, x: i8, y: i8, ground: Option<Ink>, draw: impl FnOnce(&mut Ui<'_>)) {
-        egui::Frame::NONE
-            .fill(ground.map_or(egui::Color32::TRANSPARENT, color))
-            .corner_radius(6.)
-            .inner_margin(Margin::symmetric(x, y))
-            .show(self.0, |ui| draw(&mut Ui(ui)));
+        self.nest(Nest::Inset { x, y, ground }, draw);
     }
     /// Makes the part being drawn take the whole width it was offered.
     pub fn fill_width(&mut self) {
-        self.0.set_width(self.0.available_width());
+        self.0.fill_width();
     }
     /// A raised card as wide as its room.
     pub fn card(&mut self, draw: impl FnOnce(&mut Ui<'_>)) {
-        components::panel::raised_surface(self.0, |ui| draw(&mut Ui(ui)));
+        self.nest(Nest::Card, draw);
     }
     /// A part that scrolls when its content is taller than `height`.
     pub fn scroll(&mut self, id: &str, height: f32, draw: impl FnOnce(&mut Ui<'_>)) {
-        egui::ScrollArea::vertical()
-            .id_salt(id)
-            .auto_shrink([false, false])
-            .max_height(height)
-            .show(self.0, |ui| draw(&mut Ui(ui)));
+        self.nest(Nest::Scroll { id, height }, draw);
     }
     /// Makes the part being drawn this tall.
     pub fn set_height(&mut self, height: f32) {
@@ -268,15 +198,15 @@ impl Ui<'_> {
     }
     /// The page's clock, in seconds. Only differences mean anything.
     pub fn now(&self) -> f64 {
-        self.0.input(|i| i.time)
+        self.0.now()
     }
     /// Asks for another frame after `seconds`, or sooner if something happens.
     pub fn repaint_after(&self, seconds: f32) {
-        self.0.ctx().request_repaint_after_secs(seconds);
+        self.0.repaint_after(Duration::from_secs_f32(seconds));
     }
     /// Asks for the next frame at once, while something moves.
     pub fn repaint(&self) {
-        self.0.ctx().request_repaint();
+        self.0.repaint_after(Duration::ZERO);
     }
 }
 
@@ -284,21 +214,15 @@ impl Ui<'_> {
 impl Ui<'_> {
     /// [`Ui::text`] in a given ink.
     pub fn text_in(&mut self, style: Token, s: impl Into<String>, ink: Ink) {
-        self.0
-            .label(style.rich(s, palette::current()).color(color(ink)));
+        self.0.words(Words::Styled(style, Some(ink)), &s.into());
     }
     /// The heading of a group of settings or figures.
     pub fn section(&mut self, title: &str) {
-        components::section_header(self.0, title);
+        self.0.words(Words::Section, title);
     }
     /// [`Ui::section`] for a phrase that may need a second line.
     pub fn section_long(&mut self, title: &str) {
-        let pal = palette::current();
-        self.0.horizontal_top(|ui| {
-            let (bar, _) = ui.allocate_exact_size(Vec2::new(3., 13.), Sense::hover());
-            ui.painter().rect_filled(bar, 1., pal.accent);
-            ui.add(egui::Label::new(Token::Overline.rich(title, pal)).wrap());
-        });
+        self.0.words(Words::LongSection, title);
     }
     /// Text in a place of its own, outside the page's flow: wrapped to `rect`,
     /// cut after `lines`, and centred on its height when `middle`.
@@ -311,41 +235,27 @@ impl Ui<'_> {
         lines: usize,
         middle: bool,
     ) {
-        let (rect, ink) = (native(rect), color(ink));
-        let galley = style.layout_wrapped(self.0.painter(), s, ink, rect.width(), lines);
-        let mut at = egui::Rect::from_min_size(rect.min, galley.size());
-        if middle {
-            at = at.translate(Vec2::new(0., (rect.height() - at.height()) / 2.));
-        }
-        self.0.painter().galley(at.min, galley, ink);
-        let id = self
-            .0
-            .id()
-            .with(("text_at", rect.min.x as i32, rect.min.y as i32));
-        self.0
-            .interact(at, id, Sense::hover())
-            .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, s));
+        self.0.text_at(rect, style, s, ink, lines, middle);
     }
     /// A game's [`Level`] badge at the left of `rect`. Answers its place, and
     /// the arrow clicked: -1 for the level before, 1 for the one after.
     pub fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>) {
-        let shown = level::capsule_in(self.0, native(rect), level);
-        (logical(shown.response.rect), shown.step)
+        self.0.level(rect, level)
     }
     /// A small word that stays lit while `on`. Answers whether it changed.
     pub fn switch(&mut self, label: &str, tooltip: &str, on: &mut bool) -> bool {
-        let words = Token::Caption.rich(label, palette::current());
-        self.0
-            .toggle_value(on, words)
-            .on_hover_text(tooltip)
-            .changed()
+        let switch = Control::Switch {
+            label,
+            tooltip,
+            on: *on,
+        };
+        let changed = self.0.press(switch).clicked;
+        *on ^= changed;
+        changed
     }
     /// A place on a line of `last` + 1 steps. Answers whether it moved.
     pub fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool {
-        let slider = egui::Slider::new(at, 0..=last)
-            .show_value(false)
-            .text(label);
-        self.0.add(slider).changed()
+        self.0.slider(label, at, last)
     }
     /// A text field that shows `hint` while empty. `label` is its accessible
     /// name; nothing draws it.
@@ -356,33 +266,42 @@ impl Ui<'_> {
         label: &str,
         hint: &str,
     ) -> FieldResponse {
-        let r = components::text_field(self.0, text, width, A11y(label), Placeholder(hint));
-        FieldResponse {
-            changed: r.changed(),
-            submitted: r.lost_focus() && self.0.input(|i| i.key_pressed(egui::Key::Enter)),
-        }
+        self.0.field(Field::Hinted { width, label, hint }, text)
     }
     /// The page's main action.
     pub fn primary(&mut self, width: f32, label: &str) -> bool {
-        components::button_primary(self.0, width, label).clicked()
+        let button = Control::Button {
+            width,
+            label,
+            primary: true,
+        };
+        self.0.press(button).clicked
+    }
+    fn icon(&mut self, icon: Icon, label: &str, tooltip: &str, on: Option<bool>) -> bool {
+        let control = Control::Icon {
+            icon,
+            label,
+            tooltip,
+            on,
+        };
+        self.0.press(control).clicked
     }
     /// A toolbar button without words; `label` is its accessible name.
     pub fn icon_button(&mut self, icon: Icon, label: &str, tooltip: &str) -> bool {
-        let kind = ToolbarActionKind::Neutral;
-        components::toolbar_icon_action(self.0, icon, A11y(label), Tooltip(tooltip), kind).clicked()
+        self.icon(icon, label, tooltip, None)
     }
     /// [`Ui::icon_button`] that stays pressed while `on`.
     pub fn icon_toggle(&mut self, icon: Icon, label: &str, tooltip: &str, on: bool) -> bool {
-        components::toolbar_icon_toggle(self.0, icon, A11y(label), Tooltip(tooltip), on).clicked()
+        self.icon(icon, label, tooltip, Some(on))
     }
     /// The rule between two groups of toolbar buttons.
     pub fn group_rule(&mut self) {
-        components::band_group_rule(self.0);
+        self.0.group_rule();
     }
     /// A choice among a few, each with whether it is in effect. Answers the
     /// index of a clicked one.
     pub fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize> {
-        components::settings::seg_pick(self.0, options)
+        self.0.segments(options)
     }
     /// One line of a list of places or things.
     pub fn list_item(&mut self, label: &str, selected: bool) -> bool {
@@ -391,34 +310,43 @@ impl Ui<'_> {
     /// [`Ui::list_item`] that also says when it is pointed at, for a page that
     /// previews what the row would do.
     pub fn list_row(&mut self, label: &str, selected: bool) -> Row {
-        let r = components::list_item_icon(self.0, label, None, selected, 0.);
-        Row {
-            clicked: r.clicked(),
-            pointed: r.hovered() || r.has_focus(),
-        }
+        self.0.press(Control::ListRow { label, selected })
     }
     pub fn stats(&mut self, stats: &[Stat<'_>]) {
-        stat::strip(self.0, stats);
+        self.0.stats(stats);
     }
     /// Draws a [`Table`]; see [`Table::show`] for `key` and `cell`.
     pub fn table(
         &mut self,
         table: Table<'_>,
         rows: usize,
-        key: impl FnMut(usize, usize) -> SortValue,
+        mut key: impl FnMut(usize, usize) -> SortValue,
         mut cell: impl FnMut(&mut Ui<'_>, usize, usize),
     ) -> TableResponse {
-        table.show(self.0, rows, key, |ui, row, col| {
-            cell(&mut Ui(ui), row, col);
+        self.0.table(table, rows, &mut key, &mut |parts, row, col| {
+            cell(&mut Ui(parts), row, col);
         })
     }
 }
 
 /// Drawings in the flow of a page.
 impl Ui<'_> {
+    fn draw(
+        &mut self,
+        size: (f32, f32),
+        name: Option<&str>,
+        paint: impl FnOnce(&mut dyn Canvas, Rect),
+    ) {
+        let mut paint = Some(paint);
+        self.0.drawing(size, name, &mut |canvas, room| {
+            if let Some(paint) = paint.take() {
+                paint(canvas, room);
+            }
+        });
+    }
     /// Takes a part of the flow for a [`Pictures`] call, and says where.
     pub fn claim(&mut self, width: f32, height: f32) -> Rect {
-        logical(self.0.allocate_space(Vec2::new(width, height)).1)
+        self.0.claim(width, height)
     }
     /// A [`Pictures::picture`] of a set size, in the flow of the page. Like
     /// [`Ui::drawing`], it may reach 2 points past its room.
@@ -429,21 +357,12 @@ impl Ui<'_> {
         name: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect),
     ) {
-        let room = self.claim(width, height);
-        self.picture(room, name, &mut |_| {});
-        let p = self.0.painter();
-        let clip = native(room).expand(BLEED).intersect(p.clip_rect());
-        paint(&mut Painting(p.with_clip_rect(clip)), room);
+        self.draw((width, height), Some(name), paint);
     }
     /// A decorative drawing of a set size. It has no accessible name, so the
     /// words beside it must say what it shows.
     pub fn drawing(&mut self, width: f32, height: f32, paint: impl FnOnce(&mut dyn Canvas, Rect)) {
-        let (rect, _) = self
-            .0
-            .allocate_exact_size(Vec2::new(width, height), Sense::hover());
-        let p = self.0.painter();
-        let clip = rect.expand(BLEED).intersect(p.clip_rect());
-        paint(&mut Painting(p.with_clip_rect(clip)), logical(rect));
+        self.draw((width, height), None, paint);
     }
     /// A selectable card with a picture over its title and explanation.
     /// `paint` gets the picture's room and the ink that shows selection.
@@ -456,11 +375,12 @@ impl Ui<'_> {
         paint: impl FnOnce(&mut dyn Canvas, Rect, Ink),
     ) -> bool {
         let ink = if selected { Ink::ACCENT } else { Ink::FAINT };
-        let size = Vec2::new(size.0, size.1);
-        components::picture_card(self.0, size, title, about, selected, |p, rect, _| {
-            let room = logical(rect);
-            let clip = native(room).expand(BLEED).intersect(p.clip_rect());
-            paint(&mut Painting(p.with_clip_rect(clip)), room, ink);
-        })
+        let mut paint = Some(paint);
+        self.0
+            .picture_card(size, title, about, selected, &mut |canvas, room| {
+                if let Some(paint) = paint.take() {
+                    paint(canvas, room, ink);
+                }
+            })
     }
 }

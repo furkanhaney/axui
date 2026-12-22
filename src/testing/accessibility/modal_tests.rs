@@ -445,7 +445,7 @@ fn wcag_2_1_2_modal_census_matches_the_roster_exactly() {
             // `Context::floating` leaves the page enabled, draws no backdrop and takes
             // no focus: Tab walks through it like any part of the page. See
             // tab_walks_through_a_floating_part in tests/surface_contract.rs.
-            if name == "app/hosted/parts.rs"
+            if name == "app/hosted/desktop.rs"
                 && chain.starts_with("egui::Area::new(egui::Id::new(id))")
             {
                 continue;
