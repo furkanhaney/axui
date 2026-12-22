@@ -468,6 +468,22 @@ impl Page for egui::Context {
     fn set_fullscreen(&self, on: bool) {
         self.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
     }
+    fn add_face(&self, name: &str, bytes: Vec<u8>) -> bool {
+        if ttf_parser::Face::parse(&bytes, 0).is_err() {
+            return false;
+        }
+        use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
+        // A family of its own, holding only this face, leaves everyone else's
+        // letters alone.
+        let own = InsertFontFamily {
+            family: egui::FontFamily::Name(name.into()),
+            priority: FontPriority::Highest,
+        };
+        let data = egui::FontData::from_owned(bytes);
+        self.add_font(FontInsert::new(name, data, vec![own]));
+        self.request_repaint();
+        true
+    }
     fn fullscreen(&self) -> bool {
         self.input(|i| i.viewport().fullscreen.unwrap_or(false))
     }
@@ -1058,8 +1074,8 @@ impl Parts for egui::Ui {
             Words::Title => {
                 self.label(egui::RichText::new(text).font(Token::ScreenTitle.font_id()));
             }
-            Words::Written => {
-                crate::text::controls::label(self, text, Token::Body);
+            Words::Written(style) => {
+                crate::text::controls::label(self, text, style);
             }
             Words::Warning => {
                 self.colored_label(pal.warn, text);
@@ -1080,6 +1096,18 @@ impl Parts for egui::Ui {
                     ui.add(egui::Label::new(Token::Overline.rich(text, pal)).wrap());
                 });
             }
+        }
+    }
+    fn text_in_face(&mut self, face: &str, style: Token, text: &str) {
+        let family = egui::FontFamily::Name(face.into());
+        // Laying text out in a family the toolkit does not have yet panics.
+        let there = self
+            .ctx()
+            .fonts(|f| f.definitions().families.contains_key(&family));
+        if there {
+            let font = egui::FontId::new(style.spec().size, family);
+            let text = egui::RichText::new(text).font(font);
+            self.label(text.color(palette::current().fg));
         }
     }
     fn text_at(&mut self, rect: Rect, style: Token, s: &str, ink: Ink, lines: usize, middle: bool) {

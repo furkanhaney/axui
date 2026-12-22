@@ -615,7 +615,18 @@ impl Ui<'_> {
     /// Reading text from outside the app, such as a file's name, which may be in
     /// any script.
     pub fn written(&mut self, s: &str) {
-        self.0.words(Words::Written, s);
+        self.written_in(Token::Body, s);
+    }
+    /// [`Ui::written`] in a style of the caller's.
+    pub fn written_in(&mut self, style: Token, s: &str) {
+        self.0.words(Words::Written(style), s);
+    }
+    /// Text at a style's size in the letters of a font added with
+    /// [`Context::add_face`], to show what the font looks like. A face shows
+    /// from the frame after it was added; until then, and for a name that was
+    /// never added, there is nothing.
+    pub fn text_in_face(&mut self, face: &str, style: Token, s: &str) {
+        self.0.text_in_face(face, style, s);
     }
     /// What something is called, then what it is, on one line of a list.
     pub fn fact(&mut self, label: &str, value: &str) {

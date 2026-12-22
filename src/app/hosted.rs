@@ -252,6 +252,12 @@ impl Context<'_> {
     pub fn set_fullscreen(&self, on: bool) {
         self.0.set_fullscreen(on);
     }
+    /// Makes the TTF or OTF font in these bytes one that [`Ui::text_in_face`]
+    /// can show. It never becomes the letters of this app or of another. Name it
+    /// after its contents: a name is added once. False where they are no font.
+    pub fn add_face(&self, name: &str, bytes: Vec<u8>) -> bool {
+        self.0.add_face(name, bytes)
+    }
     pub fn fullscreen(&self) -> bool {
         self.0.fullscreen()
     }

@@ -1152,6 +1152,33 @@ mod desktop {
     }
 
     #[test]
+    fn a_face_shows_once_it_is_there_and_no_font_is_refused() {
+        let font = include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf");
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut widths = Vec::new();
+        for step in 0..3 {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                let page = Context::from(ctx);
+                if step == 0 {
+                    assert!(page.add_face("contract-mono", font.to_vec()));
+                    assert!(!page.add_face("contract-broken", b"no font".to_vec()));
+                }
+                page.body(false, |ui| {
+                    ui.row(|ui| {
+                        ui.text_in_face("contract-broken", Token::Body, "iii");
+                        let before = ui.width();
+                        ui.text_in_face("contract-mono", Token::Body, "iiii");
+                        widths.push(before - ui.width());
+                    });
+                });
+            });
+        }
+        assert!(widths[0].abs() < 0.5, "not there yet: {widths:?}");
+        assert!(widths[2] > 20., "drawn in wide letters: {widths:?}");
+    }
+
+    #[test]
     fn the_unsaved_question_answers_with_what_was_pressed() {
         use axui::app::close_guard::{CloseChoice, ClosePrompt};
         let ctx = egui::Context::default();

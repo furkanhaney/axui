@@ -116,6 +116,7 @@ pub trait Page {
     ) -> ShellEvent;
     fn set_fullscreen(&self, on: bool);
     fn fullscreen(&self) -> bool;
+    fn add_face(&self, name: &str, bytes: Vec<u8>) -> bool;
     fn set_window_size(&self, width: f32, height: f32);
     fn now(&self) -> f64;
     fn held(&self) -> Held;
@@ -216,7 +217,7 @@ pub enum Words {
     Title,
     Warning,
     /// Shaped for any script.
-    Written,
+    Written(Token),
     Styled(Token, Option<Ink>),
     Section,
     LongSection,
@@ -374,6 +375,7 @@ pub trait Parts: Pictures {
     fn set_height(&mut self, height: f32);
 
     fn words(&mut self, kind: Words, text: &str);
+    fn text_in_face(&mut self, face: &str, style: Token, text: &str);
     fn text_at(&mut self, rect: Rect, style: Token, s: &str, ink: Ink, lines: usize, middle: bool);
     fn separator(&mut self);
     fn group_rule(&mut self);
