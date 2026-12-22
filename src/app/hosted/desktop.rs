@@ -1178,6 +1178,17 @@ impl Parts for egui::Ui {
         components::controls::slider_reading(self, A11y(amount.label), value, ends, step, &shown)
             .changed()
     }
+    fn position(
+        &mut self,
+        label: &str,
+        value: &mut f64,
+        most: f64,
+        shown: &dyn Fn(f64) -> String,
+    ) -> bool {
+        let step = most / 100.;
+        components::controls::slider_reading(self, A11y(label), value, 0.0..=most, step, shown)
+            .changed()
+    }
     fn number(
         &mut self,
         label: &str,

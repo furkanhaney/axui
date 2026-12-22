@@ -657,6 +657,18 @@ impl Ui<'_> {
         };
         self.0.amount(amount, value)
     }
+    /// A place between 0 and `most` on a continuous line, such as the time in
+    /// a film, shown beside the track as `shown` puts it. An arrow key moves
+    /// it a hundredth of the way. Answers whether it moved.
+    pub fn position(
+        &mut self,
+        label: &str,
+        value: &mut f64,
+        most: f64,
+        shown: impl Fn(f64) -> String,
+    ) -> bool {
+        self.0.position(label, value, most, &shown)
+    }
     /// A slider that rests only at `stops`, each a value and the word under
     /// it. It takes the width there is. Answers the index of a newly chosen
     /// one.

@@ -510,6 +510,36 @@ mod desktop {
     }
 
     #[test]
+    fn a_position_moves_by_a_hundredth_from_the_keyboard() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut at = 10.;
+        let mut all = Vec::new();
+        for events in [
+            Vec::new(),
+            key(Key::Tab, true),
+            key(Key::ArrowRight, true),
+            key(Key::Home, true),
+            key(Key::End, true),
+        ] {
+            let mut moved = false;
+            let draw = |ui: &mut Ui<'_>| {
+                moved |= ui.position("Timeline", &mut at, 50., |v| format!("{v:.1}"));
+            };
+            let _ = frame(&ctx, events, draw, true);
+            all.push((at, moved));
+        }
+        let expected = [
+            (10., false),
+            (10., false),
+            (10.5, true),
+            (0., true),
+            (50., true),
+        ];
+        assert_eq!(all, expected);
+    }
+
+    #[test]
     fn a_ruled_line_lights_up_even_under_its_own_button() {
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);

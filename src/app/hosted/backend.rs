@@ -359,6 +359,15 @@ pub trait Parts: Pictures {
     ) -> Option<usize>;
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool;
     fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool;
+    /// A slider over the fractions from 0 to `most`, as wide as its room. An
+    /// arrow key moves it a hundredth of the way.
+    fn position(
+        &mut self,
+        label: &str,
+        value: &mut f64,
+        most: f64,
+        shown: &dyn Fn(f64) -> String,
+    ) -> bool;
     fn number(&mut self, label: &str, value: &mut i32, ends: (i32, i32), unit: &str) -> bool;
     fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool;
     fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize>;
