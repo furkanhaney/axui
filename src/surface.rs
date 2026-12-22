@@ -221,6 +221,8 @@ pub trait Canvas {
     fn line(&mut self, from: Point, to: Point, width: f32, ink: Ink);
     /// One line of plain text, `size` points tall, centred on a point.
     fn text(&mut self, center: Point, size: f32, text: &str, ink: Ink);
+    /// [`Canvas::text`] whose right edge's middle is at `end`.
+    fn text_before(&mut self, end: Point, size: f32, text: &str, ink: Ink);
     /// One line of text in the host's title style, centred on a point.
     fn title(&mut self, center: Point, text: &str, ink: Ink);
 }
@@ -235,6 +237,23 @@ pub struct Pointer {
     pub other_click: Option<Point>,
 }
 
+/// What the pointer does over a [`Pictures::stroke_target`] this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stroke {
+    pub hover: Option<Point>,
+    /// A button went down here, on the target.
+    pub pressed: Option<Press>,
+    /// Where the pointer is while a button is held, wherever it was pressed
+    /// and even once it has left the target. None ends the stroke.
+    pub held: Option<Point>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Press {
+    pub at: Point,
+    /// Whether it was a button other than the primary one.
+    pub other: bool,
+}
+
 /// A host that can show pictures as well as controls.
 pub trait Pictures: Surface {
     /// Shows a picture named `name` for assistive technology, clipped to
@@ -245,6 +264,9 @@ pub trait Pictures: Surface {
     /// then [`Pictures::paint`] the outcome in the same frame. The page must
     /// offer the same moves on the keyboard.
     fn target(&mut self, rect: Rect, name: &str) -> Pointer;
+    /// A [`Pictures::target`] for strokes that begin on the press and follow
+    /// the pointer, such as filling squares in a grid.
+    fn stroke_target(&mut self, rect: Rect, name: &str) -> Stroke;
     /// Paints, clipped to `rect`, without claiming a place or a name.
     fn paint(&mut self, rect: Rect, paint: &mut dyn FnMut(&mut dyn Canvas));
 }

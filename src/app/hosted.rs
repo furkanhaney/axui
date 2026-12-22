@@ -7,7 +7,7 @@ use crate::design::geometry::Pad;
 use crate::design::icons::Icon;
 use crate::design::{palette, theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Pictures, Point, Readout, Rect, Surface, Tile, Tone};
-use crate::surface::{Pointer, Role};
+use crate::surface::{Pointer, Press, Role, Stroke};
 use crate::text::strings::Lang;
 use egui::{WidgetInfo, WidgetType};
 
@@ -24,6 +24,11 @@ pub trait App {
     /// The picture beside the menus.
     fn mark(&self) -> Mark<'_> {
         Mark::Rasat
+    }
+    /// Whether closing now would lose something. The host names the app when
+    /// it asks.
+    fn dirty(&self) -> bool {
+        false
     }
     /// The app's own language; None follows the shared one.
     fn language(&self) -> Option<Lang> {
@@ -81,6 +86,9 @@ impl<A: App> KitApp for Hosted<A> {
     }
     fn language(&self) -> Option<Lang> {
         self.0.language()
+    }
+    fn dirty(&self) -> bool {
+        self.0.dirty()
     }
 }
 pub fn host(app: impl App + 'static) -> Box<dyn KitApp> {
@@ -142,23 +150,38 @@ pub enum Key {
     Digit(u8),
     Space,
     Question,
-    A,
-    D,
-    H,
-    N,
-    O,
-    P,
-    S,
-    T,
-    W,
-    Z,
-    Y,
     F1,
     ArrowUp,
     ArrowDown,
     ArrowLeft,
     ArrowRight,
     Other,
+    A,
+    B,
+    C,
+    D,
+    E,
+    F,
+    G,
+    H,
+    I,
+    J,
+    K,
+    L,
+    M,
+    N,
+    O,
+    P,
+    Q,
+    R,
+    S,
+    T,
+    U,
+    V,
+    W,
+    X,
+    Y,
+    Z,
 }
 impl From<egui::Key> for Key {
     fn from(k: egui::Key) -> Self {
@@ -177,16 +200,31 @@ impl From<egui::Key> for Key {
             K::Space => Self::Space,
             K::Questionmark => Self::Question,
             K::A => Self::A,
+            K::B => Self::B,
+            K::C => Self::C,
             K::D => Self::D,
-            K::N => Self::N,
+            K::E => Self::E,
+            K::F => Self::F,
+            K::G => Self::G,
             K::H => Self::H,
+            K::I => Self::I,
+            K::J => Self::J,
+            K::K => Self::K,
+            K::L => Self::L,
+            K::M => Self::M,
+            K::N => Self::N,
             K::O => Self::O,
             K::P => Self::P,
-            K::T => Self::T,
+            K::Q => Self::Q,
+            K::R => Self::R,
             K::S => Self::S,
+            K::T => Self::T,
+            K::U => Self::U,
+            K::V => Self::V,
             K::W => Self::W,
-            K::Z => Self::Z,
+            K::X => Self::X,
             K::Y => Self::Y,
+            K::Z => Self::Z,
             K::F1 => Self::F1,
             K::ArrowUp => Self::ArrowUp,
             K::ArrowDown => Self::ArrowDown,
@@ -510,6 +548,30 @@ impl Pictures for Ui<'_> {
             other_click: pressed.filter(|_| resp.secondary_clicked()),
         }
     }
+    fn stroke_target(&mut self, r: Rect, name: &str) -> Stroke {
+        let on = self.0.is_enabled();
+        let resp = self
+            .0
+            .allocate_rect(native(r), egui::Sense::click_and_drag());
+        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        let (pressed, down, primary, pos) = self.0.input(|i| {
+            let p = &i.pointer;
+            let primary = p.button_down(egui::PointerButton::Primary);
+            (p.any_pressed(), p.any_down(), primary, p.interact_pos())
+        });
+        let point = |p: egui::Pos2| Point::new(p.x, p.y);
+        let here = pos.map(point).filter(|_| on);
+        Stroke {
+            hover: resp.hover_pos().map(point),
+            pressed: here
+                .filter(|_| pressed && resp.contains_pointer())
+                .map(|at| Press {
+                    at,
+                    other: !primary,
+                }),
+            held: here.filter(|_| down),
+        }
+    }
     fn paint(&mut self, r: Rect, paint: &mut dyn FnMut(&mut dyn Canvas)) {
         let rect = native(r);
         let p = self.0.painter();
@@ -569,6 +631,11 @@ impl Canvas for Painting {
         let font = egui::FontId::proportional(size);
         let middle = egui::Align2::CENTER_CENTER;
         self.0.text(at(center), middle, text, font, color(ink));
+    }
+    fn text_before(&mut self, end: Point, size: f32, text: &str, ink: Ink) {
+        let font = egui::FontId::proportional(size);
+        let before = egui::Align2::RIGHT_CENTER;
+        self.0.text(at(end), before, text, font, color(ink));
     }
     fn title(&mut self, center: Point, text: &str, ink: Ink) {
         let middle = egui::Align2::CENTER_CENTER;
