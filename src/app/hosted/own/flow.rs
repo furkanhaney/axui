@@ -9,7 +9,7 @@ use crate::surface::{Point, Rect};
 /// The space between neighbours, across and down, unless a page sets its own.
 pub const GAP: (f32, f32) = (8.0, 3.0);
 /// The least height of a row, so a line of words keeps its distance.
-const ROW: f32 = 18.0;
+pub const ROW: f32 = 18.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {

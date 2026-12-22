@@ -3,7 +3,7 @@
 use super::brush::{Brush, START};
 use super::controls::focus_ring;
 use super::core::{id, layer, Core, Id, Kind};
-use super::flow::Flow;
+use super::flow::{Flow, GAP};
 use super::icons;
 use super::pane::Pane;
 use super::scroll::{self, Bar, Ways};
@@ -49,14 +49,14 @@ fn sheet(core: &Core, own: Id, title: &str, draw: Draw<'_>) -> bool {
     // As tall as its body was the last time, within the window.
     let body_id = id(own, "body");
     let width = (window.width - 2.0 * MARGIN).clamp(120.0, WIDEST);
-    let most = (window.height - 2.0 * MARGIN - HEADER - 2.0).max(40.0);
+    let most = (window.height - 2.0 * MARGIN - HEADER - 2.0 - GAP.1).max(40.0);
     let known = core.with(|s| s.measured(body_id).map(|sizes| sizes[1]));
     let wanted = known.unwrap_or(0.0);
     let rect = Rect {
         x: window.center().x - width / 2.0,
         y: MARGIN,
         width,
-        height: HEADER + 2.0 + wanted.min(most),
+        height: HEADER + 2.0 + GAP.1 + wanted.min(most),
     };
     let radius = Radius::Overlay.pt();
     brush.fill(rect, radius, pal.panel);
@@ -71,13 +71,13 @@ fn sheet(core: &Core, own: Id, title: &str, draw: Draw<'_>) -> bool {
     let at = Point::new(bar.x + INSET, bar.center().y);
     brush.text(at, START, Token::CardTitle, title, pal.fg);
     let closed = close(&mut frame, bar);
-    let under = Point::new(bar.x, bar.bottom() - 0.5);
+    let under = Point::new(bar.x, bar.bottom() + 0.5);
     let end = Point::new(bar.right(), under.y);
     brush.line(under, end, 1.0, pal.edge);
 
     let room = Rect {
-        y: bar.bottom(),
-        height: rect.bottom() - 1.0 - bar.bottom(),
+        y: bar.bottom() + GAP.1,
+        height: rect.bottom() - 1.0 - bar.bottom() - GAP.1,
         ..bar
     };
     let mut body = Pane::new(core, body_id, Flow::down(room), true);

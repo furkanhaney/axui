@@ -25,48 +25,51 @@ const AREA: Rect = Rect {
     height: 40.0,
 };
 
-struct Bench {
-    core: Core,
+pub struct Bench {
+    pub core: Core,
     now: f64,
-    out: Output,
+    /// The seconds from one frame to the next.
+    pub pace: f64,
+    pub out: Output,
 }
 impl Bench {
-    fn new() -> Self {
+    pub fn new() -> Self {
         crate::design::palette::set_current_theme(0);
         Self {
             core: Core::new(Text::new(&[]), Waker(Arc::new(|| {}))),
             now: 0.0,
+            pace: 1.0,
             out: Output::default(),
         }
     }
-    /// One frame, a second after the last.
-    fn draw(&mut self, events: &[Event], draw: impl FnOnce(&Core)) {
+    /// One frame, `pace` after the last.
+    pub fn draw(&mut self, events: &[Event], draw: impl FnOnce(&Core)) {
         for &event in events {
             self.core.with(|s| s.push(event));
         }
-        self.now += 1.0;
+        self.now += self.pace;
         self.out = self.core.frame(SIZE, 1.0, self.now, draw);
     }
-    fn frame(&mut self, events: &[Event], draw: impl FnOnce(&Context<'_>)) {
+    pub fn frame(&mut self, events: &[Event], draw: impl FnOnce(&Context<'_>)) {
         self.draw(events, |core| draw(&Context(core)));
     }
-    fn page(&mut self, events: &[Event], disabled: bool, draw: impl FnOnce(&mut Ui<'_>)) {
+    pub fn page(&mut self, events: &[Event], disabled: bool, draw: impl FnOnce(&mut Ui<'_>)) {
         self.frame(events, |ctx| ctx.body(disabled, draw));
     }
-    fn regions(&self) -> Vec<Region> {
+    pub fn regions(&self) -> Vec<Region> {
         self.core.with(|s| s.regions.clone())
     }
-    fn named(&self, name: &str) -> Region {
+    pub fn named(&self, name: &str) -> Region {
         // The one in front: a sheet's Close is over the window's.
         let named = self.regions().into_iter().filter(|r| r.name == name);
         let found = named.max_by_key(|r| r.layer);
         found.unwrap_or_else(|| panic!("nothing is named {name:?}"))
     }
-    fn items(&self) -> Vec<Item> {
+    pub fn items(&self) -> Vec<Item> {
         self.core.with(|s| s.items.clone())
     }
     /// Every text drawn: its words, clip and place.
-    fn texts(&self) -> Vec<(String, Area, Area)> {
+    pub fn texts(&self) -> Vec<(String, Area, Area)> {
         let text = |item: &Item| match &item.shape {
             Shape::Text(mask, (x, y), words) => {
                 Some((words.to_string(), item.clip, mask.area(*x, *y)))
@@ -75,29 +78,29 @@ impl Bench {
         };
         self.items().iter().filter_map(text).collect()
     }
-    fn wrote(&self, words: &str) -> bool {
+    pub fn wrote(&self, words: &str) -> bool {
         self.texts().iter().any(|(text, ..)| text.contains(words))
     }
 }
 
-fn at(x: f32, y: f32) -> Event {
+pub fn at(x: f32, y: f32) -> Event {
     Event::Moved(Point::new(x, y))
 }
-fn over(region: &Region) -> Event {
+pub fn over(region: &Region) -> Event {
     Event::Moved(region.rect.center())
 }
-const DOWN: Event = Event::Button(Button::Primary, true);
-const UP: Event = Event::Button(Button::Primary, false);
-fn key(code: Key) -> Event {
+pub const DOWN: Event = Event::Button(Button::Primary, true);
+pub const UP: Event = Event::Button(Button::Primary, false);
+pub fn key(code: Key) -> Event {
     Event::Key(KeyPress {
         key: code,
         mods: Mods::default(),
         repeat: false,
     })
 }
-const TAB: Key = Key::Tab;
-const ENTER: Key = Key::Enter;
-const ESC: Key = Key::Escape;
+pub const TAB: Key = Key::Tab;
+pub const ENTER: Key = Key::Enter;
+pub const ESC: Key = Key::Escape;
 
 fn pair() -> Grid {
     Grid {

@@ -140,11 +140,10 @@ impl Parts for Pane<'_> {
             let y = rect.center().y;
             (Point::new(rect.x, y), Point::new(rect.right(), y))
         } else {
-            // As tall as the row, but no reason for it to be: it would never
-            // get lower again.
-            let (top, tall) = (self.flow.left().y, self.flow.row());
-            let x = self.flow.place(ROOM, 0.0).center().x;
-            (Point::new(x, top), Point::new(x, top + tall))
+            // As tall as a line of words, however tall the row is.
+            let rect = self.flow.place(ROOM, super::flow::ROW);
+            let x = rect.center().x;
+            (Point::new(x, rect.y), Point::new(x, rect.bottom()))
         };
         brush.line(from, to, 1.0, color);
     }

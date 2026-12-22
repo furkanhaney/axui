@@ -328,6 +328,11 @@ impl State {
             if button && (self.pressed.is_some() || self.clicked.is_some()) {
                 break;
             }
+            // The last of a drag is shown before it ends.
+            let dragged = self.held.is_some() && self.pointer != from;
+            if matches!(event, Event::Button(_, false)) && dragged {
+                break;
+            }
             taken += 1;
             // An app may act on it late in its frame, past what it changes.
             self.again(Duration::ZERO);

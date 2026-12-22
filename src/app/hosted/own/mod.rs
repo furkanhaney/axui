@@ -36,6 +36,8 @@ mod lists;
 mod menu;
 mod nests;
 mod page;
+#[cfg(test)]
+mod page_tests;
 mod pane;
 mod panels;
 mod parts;

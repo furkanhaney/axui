@@ -200,13 +200,14 @@ pub fn segments(pane: &mut Pane<'_>, options: &[(&str, bool)]) -> Option<usize> 
         if response.activated() && !selected {
             clicked = Some(i);
         }
-        let next = options.get(i + 1);
-        if !selected && next.is_some_and(|(_, selected)| !selected) {
-            let (from, to) = (
-                Point::new(x, strip.y + 5.0),
-                Point::new(x, strip.bottom() - 5.0),
-            );
-            brush.line(from, to, 1.0, pal.edge);
+    }
+    // Over the grounds of both neighbours, so after all of them.
+    let mut x = strip.x;
+    for (pair, width) in options.windows(2).zip(&widths) {
+        x += width;
+        if pair.iter().all(|(_, selected)| !selected) {
+            let (from, to) = (strip.y + 5.0, strip.bottom() - 5.0);
+            brush.line(Point::new(x, from), Point::new(x, to), 1.0, pal.edge);
         }
     }
     brush.outline(strip, RADIUS, 1.0, pal.edge);

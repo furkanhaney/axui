@@ -244,10 +244,18 @@ impl Pane<'_> {
                 self.brush().line(from, to, 1.0, palette::current().edge);
             }
             Nest::Card => {
-                let pad = f32::from(Pad::Card.pt());
-                self.ground((pad, pad), true, &raised(Radius::Surface.pt()), draw);
+                // The edge is outside the padding.
+                let pad = |pad: Pad| f32::from(pad.pt()) + 1.0;
+                self.ground(
+                    (pad(Pad::Card), pad(Pad::Panel)),
+                    true,
+                    &raised(Radius::Surface.pt()),
+                    draw,
+                );
             }
             Nest::Popup(pad) => {
+                // As in a card.
+                let pad = pad + 1.0;
                 self.ground((pad, pad), false, &raised(10.0), draw);
             }
             Nest::Tip(tip) => {

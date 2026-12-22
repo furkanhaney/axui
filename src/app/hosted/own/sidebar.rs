@@ -77,7 +77,9 @@ pub fn show(
         layout.width = drag.width;
         to = Some(drag.mode);
     }
-    if mode == PaneMode::Hidden && handle.click.is_some() {
+    // The end of a drag that hid it is no click on the strip.
+    let was_hidden = layout.mode(app_id) == PaneMode::Hidden;
+    if was_hidden && mode == PaneMode::Hidden && handle.click.is_some() {
         to = Some(shown_again(&path, app_id));
     }
     let modes = SIDEBAR.modes();
