@@ -2441,6 +2441,128 @@ mod desktop {
         assert!((18..=20).contains(&first[3]), "{first:?}");
     }
 
+    /// One app that shows another: the guest is drawn, saved under its own
+    /// name, and gets the window's menus only when asked.
+    #[test]
+    fn a_guest_is_shown_saved_and_ended_with_its_window() {
+        use axui::app::hosted::{host, App, Guest, Host, Hosted, OpenTab, Saved, WindowTabs};
+        use axui::app::runtime::hosting::{AppRegistration, HostContext, NamespacedStorage};
+        use axui::app::runtime::{AppSpec, Harness, KitApp};
+        use axui::components::tabs::{HorizontalTabAction, TabRailResponse};
+        use eframe::App as _;
+        use std::cell::Cell;
+        thread_local!(static ENDED: Cell<usize> = const { Cell::new(0) });
+
+        struct Inner(usize);
+        impl App for Inner {
+            fn frame(&mut self, ctx: &Context<'_>) {
+                self.0 += 1;
+                ctx.body(false, |ui| {
+                    ui.button(90., "Inside");
+                });
+            }
+            fn dirty(&self) -> bool {
+                true
+            }
+            fn on_exit(&mut self) {
+                ENDED.set(ENDED.get() + 1);
+            }
+            fn save(&self, saved: &mut Saved<'_>) {
+                saved.set("drawn", (self.0 > 0).to_string());
+            }
+        }
+        struct Outer {
+            guest: Guest,
+            picked: Option<usize>,
+        }
+        impl App for Outer {
+            fn frame(&mut self, ctx: &Context<'_>) {
+                self.guest.show(ctx);
+            }
+            fn guests(&mut self) -> Vec<&mut Guest> {
+                vec![&mut self.guest]
+            }
+            fn window_tabs(&self) -> Option<WindowTabs<'_>> {
+                Some(WindowTabs {
+                    tabs: vec![OpenTab {
+                        label: self.guest.spec().name,
+                        selected: true,
+                        dirty: self.guest.dirty(),
+                        mark: None,
+                    }],
+                    add: Some("Another"),
+                    menu: Default::default(),
+                })
+            }
+            fn on_window_tabs(&mut self, _: &Context<'_>, done: TabRailResponse) {
+                if let Some(HorizontalTabAction::Select(at)) = done.action {
+                    self.picked = Some(at);
+                }
+            }
+            fn save(&self, saved: &mut Saved<'_>) {
+                saved.set("drawn", "outer".to_owned());
+            }
+        }
+        #[derive(Default)]
+        struct Store(std::collections::HashMap<String, String>);
+        impl eframe::Storage for Store {
+            fn get_string(&self, key: &str) -> Option<String> {
+                self.0.get(key).cloned()
+            }
+            fn set_string(&mut self, key: &str, value: String) {
+                self.0.insert(key.to_owned(), value);
+            }
+            fn flush(&mut self) {}
+        }
+
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let context = HostContext {
+            creation: &creation,
+            storage: None,
+        };
+        let registration = AppRegistration {
+            spec: AppSpec {
+                name: "Inner",
+                app_id: "test.inner",
+                ..AppSpec::default()
+            },
+            create: |_, _, _| Ok(host(Inner(0))),
+            legacy_keys: &[],
+        };
+        let guest = Host::from(&context)
+            .admit(registration, Harness::default(), Vec::new())
+            .expect("a guest");
+        let mut outer = Hosted(Outer {
+            guest,
+            picked: None,
+        });
+        ctx.enable_accesskit();
+        let mut frame = eframe::Frame::_new_kittest();
+        let out = ctx.run(egui::RawInput::default(), |ctx| {
+            outer.update(ctx, &mut frame)
+        });
+        assert_eq!(node(&out, "Inside").role(), egui::accesskit::Role::Button);
+        let tabs = outer.work_tabs().expect("tabs");
+        assert_eq!((tabs.len(), tabs[0].dirty), (1, true));
+        assert_eq!(outer.work_tab_add().as_deref(), Some("Another"));
+        drop(tabs);
+        outer.on_work_tab(&ctx, HorizontalTabAction::Select(0));
+        assert_eq!(outer.0.picked, Some(0));
+
+        let mut store = Store::default();
+        outer.save(&mut store);
+        assert_eq!(store.0.get("drawn").map(String::as_str), Some("outer"));
+        let inner = NamespacedStorage::new("test.inner", &mut store);
+        assert_eq!(
+            eframe::Storage::get_string(&inner, "drawn").as_deref(),
+            Some("true")
+        );
+        outer.on_exit(None);
+        assert_eq!(ENDED.get(), 1);
+    }
+
     /// A button over a card is pressed in its place, and by the keyboard too.
     #[test]
     fn a_button_over_a_card_is_pressed_alone_by_pointer_and_by_keyboard() {

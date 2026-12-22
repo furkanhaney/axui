@@ -76,6 +76,8 @@ pub enum Mark<'a> {
     Icon(Icon),
     /// An app's own drawing, handed the mark's rect and the live palette (Files' folder).
     Custom(&'a dyn Fn(&Painter, Rect, &Palette)),
+    /// The same for an app that does not name the toolkit.
+    Drawn(fn(&mut dyn crate::surface::Canvas, crate::surface::Rect)),
 }
 
 /// What fills a slot: paints and interacts inside the rect the bar hands it.
@@ -673,6 +675,9 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
                 }
                 Mark::Icon(icon) => draw_icon(ui.painter(), mark_rect, icon, palette.accent),
                 Mark::Custom(paint) => paint(ui.painter(), mark_rect, palette),
+                Mark::Drawn(paint) => {
+                    crate::app::hosted::draw_mark(ui.painter(), mark_rect, paint);
+                }
             }
             let mut last = mark_rect;
             if show_title && !unified {

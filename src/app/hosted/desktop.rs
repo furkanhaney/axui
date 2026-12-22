@@ -1,7 +1,8 @@
 //! Hosted apps over egui and eframe. Everything that ties
 //! [`super`] to a toolkit is in this file.
 use super::backend::{
-    Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Quantity, Spot, Start, Words,
+    Amount, Control, Draw, Field, Keep, Nest, Page, Panel, Parts, Quantity, Resident, Spot, Start,
+    Window, Words,
 };
 use super::{
     App, Button, By, Captured, Caret, Charted, Colours, Context, Cursor, Divider, Document, Edge,
@@ -10,7 +11,7 @@ use super::{
     Taken, Thing, Touched, Trace, Typed, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
-use crate::app::runtime::hosting::HostContext;
+use crate::app::runtime::hosting::{AppRegistration, HostContext, HostedApp};
 use crate::app::runtime::{self, Harness, KitApp};
 use crate::components::chart::ChartSpec;
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -25,13 +26,13 @@ use crate::components::splitter::{Splitter, SplitterAxis};
 use crate::components::stat::{self, Stat};
 use crate::components::table::{SortValue, Table, TableResponse};
 use crate::components::tabs::{
-    horizontal_tabs_with_menu, HorizontalTab, TabMark, TabMenu, TabRailResponse,
-    HORIZONTAL_TAB_RAIL_HEIGHT,
+    horizontal_tabs_with_menu, HorizontalTab, HorizontalTabAction, TabCommand, TabMark, TabMenu,
+    TabRailResponse, HORIZONTAL_TAB_RAIL_HEIGHT,
 };
 use crate::components::{
     self,
     menu::{Item, Menu},
-    titlebar::Mark,
+    titlebar::{AppIcon, Mark, OpenApp},
 };
 use crate::components::{ActionBar, DialogFooter, Sidebar, ToolbarActionKind};
 use crate::design::file_icons::FileMark;
@@ -54,7 +55,16 @@ const BLEED: f32 = 2.;
 
 impl<'a> From<&'a mut dyn eframe::Storage> for Saved<'a> {
     fn from(storage: &'a mut dyn eframe::Storage) -> Self {
-        Self(Box::new(move |key, value| storage.set_string(key, value)))
+        Self(Box::new(Storage(storage)))
+    }
+}
+struct Storage<'a>(&'a mut dyn eframe::Storage);
+impl Keep for Storage<'_> {
+    fn get(&self, key: &str) -> Option<String> {
+        self.0.get_string(key)
+    }
+    fn set(&mut self, key: &str, value: String) {
+        self.0.set_string(key, value);
     }
 }
 impl Start for HostContext<'_, '_> {
@@ -67,6 +77,19 @@ impl Start for HostContext<'_, '_> {
     }
     fn set_theme(&self, theme: Theme) {
         theme.apply(&self.creation.egui_ctx);
+    }
+    fn admit(
+        &self,
+        registration: AppRegistration,
+        harness: Harness,
+        args: Vec<OsString>,
+    ) -> Result<Box<dyn Resident>, String> {
+        let ctx = self.creation.egui_ctx.clone();
+        let mut data = egui::util::IdTypeMap::default();
+        let app = apart(&ctx, &mut data, || {
+            HostedApp::create(registration, self.creation, harness, args)
+        })?;
+        Ok(Box::new(Lodger { app, data, ctx }))
     }
 }
 impl<'a> From<&'a HostContext<'_, '_>> for Host<'a> {
@@ -88,15 +111,93 @@ impl<'a> From<&'a egui::Context> for Host<'a> {
         Self(ctx)
     }
 }
+/// Runs `f` with what the toolkit remembers between frames swapped for `data`.
+fn apart<R>(ctx: &egui::Context, data: &mut egui::util::IdTypeMap, f: impl FnOnce() -> R) -> R {
+    ctx.memory_mut(|m| std::mem::swap(&mut m.data, data));
+    let result = f();
+    ctx.memory_mut(|m| std::mem::swap(&mut m.data, data));
+    result
+}
+
+struct Lodger {
+    app: HostedApp,
+    data: egui::util::IdTypeMap,
+    ctx: egui::Context,
+}
+impl Resident for Lodger {
+    fn show(&mut self, window: &mut dyn std::any::Any) {
+        if let Some(frame) = window.downcast_mut::<eframe::Frame>() {
+            let Self { app, data, ctx } = self;
+            apart(ctx, data, || eframe::App::update(app, ctx, frame));
+        }
+    }
+    fn dirty(&self) -> bool {
+        self.app.dirty()
+    }
+    fn language(&self) -> Option<Lang> {
+        self.app.language()
+    }
+    fn menus(&self) -> Vec<Menu<'_>> {
+        self.app.menus()
+    }
+    fn on_menu(&mut self, id: &str) {
+        self.app.on_menu(id);
+    }
+    fn on_activate(&mut self) {
+        let Self { app, data, ctx } = self;
+        apart(ctx, data, || app.on_activate(ctx));
+    }
+    fn on_close(&mut self) {
+        let Self { app, data, ctx } = self;
+        apart(ctx, data, || app.on_close(ctx));
+    }
+    fn background(&mut self) {
+        let Self { app, data, ctx } = self;
+        apart(ctx, data, || app.background_tick(ctx));
+    }
+    fn open_args(&mut self, args: Vec<OsString>) {
+        let Self { app, data, ctx } = self;
+        apart(ctx, data, || app.open_args(args));
+    }
+    fn save(&mut self, saved: &mut Saved<'_>) {
+        eframe::App::save(&mut self.app, &mut Through(saved));
+    }
+    fn on_exit(&mut self) {
+        eframe::App::on_exit(&mut self.app, None);
+    }
+}
+/// A guest's storage inside its host's.
+struct Through<'a, 'b>(&'a mut Saved<'b>);
+impl eframe::Storage for Through<'_, '_> {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0 .0.get(key)
+    }
+    fn set_string(&mut self, key: &str, value: String) {
+        self.0.set(key, value);
+    }
+    fn flush(&mut self) {}
+}
+
+struct Framed<'a>(std::cell::RefCell<&'a mut eframe::Frame>);
+impl Window for Framed<'_> {
+    fn lend(&self, show: &mut dyn FnMut(&mut dyn std::any::Any)) {
+        // A guest that holds guests lends a frame of its own.
+        if let Ok(mut frame) = self.0.try_borrow_mut() {
+            show(&mut **frame);
+        }
+    }
+}
+
 /// The app as eframe runs it. A test harness for eframe apps takes one too.
 pub struct Hosted<A>(pub A);
 impl<A: App> eframe::App for Hosted<A> {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let back = |e: &egui::Event| matches!(e, egui::Event::WindowFocused(true));
         if ctx.input(|i| i.events.iter().any(back)) {
-            self.0.on_activate(&Context(ctx));
+            self.0.on_activate(&Context(ctx, None));
         }
-        self.0.frame(&Context(ctx));
+        let window = Framed(frame.into());
+        self.0.frame(&Context(ctx, Some(&window)));
         if ctx.input(|i| i.viewport().close_requested()) && !self.0.may_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
@@ -119,9 +220,16 @@ impl<A: App> eframe::App for Hosted<A> {
         self.0.save_every()
     }
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        self.0.save(&mut Saved::from(storage));
+        let mut saved = Saved::from(storage);
+        self.0.save(&mut saved);
+        for guest in self.0.guests() {
+            guest.save(&mut saved);
+        }
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        for guest in self.0.guests() {
+            guest.on_exit();
+        }
         self.0.on_exit();
     }
 }
@@ -133,16 +241,67 @@ impl<A: App> KitApp for Hosted<A> {
         self.0.on_menu(id);
     }
     fn on_activate(&mut self, ctx: &egui::Context) {
-        self.0.on_activate(&Context(ctx));
+        self.0.on_activate(&Context(ctx, None));
     }
     fn open_args(&mut self, args: Vec<OsString>) {
         self.0.open_args(args);
     }
     fn background_tick(&mut self, ctx: &egui::Context) {
-        self.0.background(&Context(ctx));
+        self.0.background(&Context(ctx, None));
     }
     fn mark(&self) -> Mark<'_> {
-        self.0.mark().map_or(Mark::Rasat, Mark::Icon)
+        match self.0.draw_mark() {
+            Some(paint) => Mark::Drawn(paint),
+            None => self.0.mark().map_or(Mark::Rasat, Mark::Icon),
+        }
+    }
+    fn before_titlebar(&mut self, ctx: &egui::Context) {
+        self.0.before_frame(&Context(ctx, None));
+    }
+    fn work_tabs(&self) -> Option<Vec<HorizontalTab<'_>>> {
+        Some(on_rail(&self.0.window_tabs()?.tabs))
+    }
+    fn work_tab_add(&self) -> Option<String> {
+        self.0.window_tabs()?.add.map(str::to_owned)
+    }
+    fn work_tab_menu(&self) -> Option<TabMenu> {
+        Some(self.0.window_tabs()?.menu)
+    }
+    fn on_work_tab(&mut self, ctx: &egui::Context, action: HorizontalTabAction) {
+        let done = TabRailResponse {
+            action: Some(action),
+            ..Default::default()
+        };
+        self.0.on_window_tabs(&Context(ctx, None), done);
+    }
+    fn on_work_tab_command(&mut self, ctx: &egui::Context, index: usize, command: TabCommand) {
+        let done = TabRailResponse {
+            command: Some((index, command)),
+            ..Default::default()
+        };
+        self.0.on_window_tabs(&Context(ctx, None), done);
+    }
+    fn applications(&self) -> Option<Vec<OpenApp<'_>>> {
+        let mut shown = Vec::new();
+        for app in self.0.applications()? {
+            shown.push(OpenApp {
+                id: app.id,
+                label: app.label,
+                current: app.current,
+                icon: AppIcon::Vector(app.icon),
+                window_title: "",
+            });
+        }
+        Some(shown)
+    }
+    fn on_application(&mut self, id: u64) {
+        self.0.on_application(id);
+    }
+    fn mark_panel(&self) -> Option<(f32, String)> {
+        self.0.mark_panel()
+    }
+    fn mark_panel_ui(&mut self, ui: &mut egui::Ui) -> bool {
+        self.0.mark_panel_ui(&mut Ui(ui))
     }
     fn language(&self) -> Option<Lang> {
         self.0.language()
@@ -188,7 +347,7 @@ pub fn run_with_args<A: App + 'static>(
 
 impl<'a> From<&'a egui::Context> for Context<'a> {
     fn from(ctx: &'a egui::Context) -> Self {
-        Self(ctx)
+        Self(ctx, None)
     }
 }
 impl From<egui::Key> for Key {
@@ -743,20 +902,7 @@ impl Page for egui::Context {
         add: Option<&str>,
         menu: TabMenu,
     ) -> TabRailResponse {
-        let pal = palette::current();
-        let rail: Vec<HorizontalTab<'_>> = tabs
-            .iter()
-            .map(|tab| {
-                let shown = HorizontalTab::new(tab.label, tab.selected).dirty(tab.dirty);
-                tab.mark.map_or(shown, |icon| {
-                    let mark = match icon.mark {
-                        FileMark::Icon(icon) => TabMark::Icon(icon),
-                        FileMark::Badge(text) => TabMark::Badge(text),
-                    };
-                    shown.mark(mark, icon.color(pal))
-                })
-            })
-            .collect();
+        let (pal, rail) = (palette::current(), on_rail(tabs));
         let band = components::page::Band::top(id)
             .height(HORIZONTAL_TAB_RAIL_HEIGHT)
             .frame(egui::Frame::NONE.fill(pal.panel));
@@ -768,6 +914,27 @@ impl Page for egui::Context {
     fn explorer(&self, explorer: &mut Explorer) -> ExplorerResponse {
         explorer.show(self)
     }
+}
+
+fn on_rail<'a>(tabs: &[OpenTab<'a>]) -> Vec<HorizontalTab<'a>> {
+    let pal = palette::current();
+    let shown = |tab: &OpenTab<'a>| {
+        let shown = HorizontalTab::new(tab.label, tab.selected).dirty(tab.dirty);
+        tab.mark.map_or(shown, |icon| {
+            let mark = match icon.mark {
+                FileMark::Icon(icon) => TabMark::Icon(icon),
+                FileMark::Badge(text) => TabMark::Badge(text),
+            };
+            shown.mark(mark, icon.color(pal))
+        })
+    };
+    tabs.iter().map(shown).collect()
+}
+
+/// Paints an app's own mark in the title bar.
+pub(crate) fn draw_mark(p: &egui::Painter, rect: egui::Rect, paint: fn(&mut dyn Canvas, Rect)) {
+    let p = p.with_clip_rect(rect.intersect(p.clip_rect()));
+    paint(&mut Painting(p), logical(rect));
 }
 
 /// The toolkit's own copy of an image, made or renewed if need be.
