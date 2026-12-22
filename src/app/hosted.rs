@@ -7,11 +7,12 @@ use crate::design::geometry::Pad;
 use crate::design::icons::Icon;
 use crate::design::{palette, theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Pictures, Point, Readout, Rect, Surface, Tile, Tone};
-use crate::surface::{Pointer, Press, Role, Stroke};
+use crate::surface::{Pointer, Press, Role, Stroke, Style};
 use crate::text::strings::Lang;
 use egui::{WidgetInfo, WidgetType};
 
 mod parts;
+pub use parts::{Place, Row, Waker};
 
 pub trait App {
     fn frame(&mut self, ctx: &Context<'_>);
@@ -155,6 +156,8 @@ pub enum Key {
     ArrowDown,
     ArrowLeft,
     ArrowRight,
+    Home,
+    End,
     Other,
     A,
     B,
@@ -230,6 +233,8 @@ impl From<egui::Key> for Key {
             K::ArrowDown => Self::ArrowDown,
             K::ArrowLeft => Self::ArrowLeft,
             K::ArrowRight => Self::ArrowRight,
+            K::Home => Self::Home,
+            K::End => Self::End,
             K::Num0 => Self::Digit(0),
             K::Num1 => Self::Digit(1),
             K::Num2 => Self::Digit(2),
@@ -341,6 +346,10 @@ impl Context<'_> {
     }
     pub fn capture(&self, h: &mut Harness) -> bool {
         h.capture(self.0)
+    }
+    /// [`Context::capture`] that waits until the page is worth looking at.
+    pub fn capture_when(&self, h: &mut Harness, ready: bool) -> bool {
+        h.capture_when(self.0, ready)
     }
 }
 pub struct Ui<'a>(&'a mut egui::Ui);
@@ -544,6 +553,7 @@ impl Pictures for Ui<'_> {
         let pressed = resp.interact_pointer_pos().map(at);
         Pointer {
             hover: resp.hover_pos().map(at),
+            held: pressed.filter(|_| resp.is_pointer_button_down_on()),
             click: pressed.filter(|_| resp.clicked()),
             other_click: pressed.filter(|_| resp.secondary_clicked()),
         }
@@ -572,6 +582,12 @@ impl Pictures for Ui<'_> {
             held: here.filter(|_| down),
         }
     }
+    fn part(&mut self, r: Rect, name: &str) {
+        let on = self.0.is_enabled();
+        let resp = self.0.allocate_rect(native(r), egui::Sense::hover());
+        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Label, on, name));
+        resp.on_hover_text(name);
+    }
     fn paint(&mut self, r: Rect, paint: &mut dyn FnMut(&mut dyn Canvas)) {
         let rect = native(r);
         let p = self.0.painter();
@@ -587,13 +603,19 @@ fn color(ink: Ink) -> egui::Color32 {
     let full = match ink.role {
         Role::Page => pal.bg,
         Role::Well => pal.well,
+        Role::Panel => pal.panel,
+        Role::Edge => pal.edge,
         Role::Strong => pal.fg,
         Role::Dim => pal.fg_dim,
         Role::Faint => pal.fg_faint,
         Role::Accent => pal.accent,
+        Role::AccentSoft => pal.accent_soft,
+        Role::OnAccent => pal.on_accent,
         Role::Warn => pal.warn,
         Role::Good => pal.ok,
         Role::Danger => pal.danger,
+        Role::DangerSoft => pal.danger_wash,
+        Role::Own(r, g, b) => egui::Color32::from_rgb(r, g, b),
     };
     if ink.alpha == u8::MAX {
         full
@@ -627,6 +649,16 @@ impl Canvas for Painting {
         let stroke = egui::Stroke::new(width, color(ink));
         self.0.line_segment([at(from), at(to)], stroke);
     }
+    fn shape(&mut self, corners: &[Point], ink: Ink) {
+        let corners = corners.iter().map(|&p| at(p)).collect();
+        let fill = egui::Shape::convex_polygon(corners, color(ink), egui::Stroke::NONE);
+        self.0.add(fill);
+    }
+    fn shape_edge(&mut self, corners: &[Point], width: f32, ink: Ink) {
+        let corners = corners.iter().map(|&p| at(p)).collect();
+        let stroke = egui::Stroke::new(width, color(ink));
+        self.0.add(egui::Shape::closed_line(corners, stroke));
+    }
     fn text(&mut self, center: Point, size: f32, text: &str, ink: Ink) {
         let font = egui::FontId::proportional(size);
         let middle = egui::Align2::CENTER_CENTER;
@@ -637,9 +669,24 @@ impl Canvas for Painting {
         let before = egui::Align2::RIGHT_CENTER;
         self.0.text(at(end), before, text, font, color(ink));
     }
-    fn title(&mut self, center: Point, text: &str, ink: Ink) {
+    fn text_after(&mut self, start: Point, size: f32, text: &str, ink: Ink) {
+        let font = egui::FontId::proportional(size);
+        let after = egui::Align2::LEFT_CENTER;
+        self.0.text(at(start), after, text, font, color(ink));
+    }
+    fn styled(&mut self, center: Point, style: Style, scale: f32, text: &str, ink: Ink) {
+        let token = match style {
+            Style::Display => Token::Display,
+            Style::Title => Token::ScreenTitle,
+            Style::Heading => Token::CardTitle,
+            Style::Note => Token::Metadata,
+            Style::Caption => Token::Caption,
+        };
         let middle = egui::Align2::CENTER_CENTER;
-        Token::ScreenTitle.paint_scaled(&self.0, at(center), middle, text, color(ink), 1.0);
+        token.paint_scaled(&self.0, at(center), middle, text, color(ink), scale);
+    }
+    fn title(&mut self, center: Point, text: &str, ink: Ink) {
+        self.styled(center, Style::Title, 1.0, text, ink);
     }
 }
 

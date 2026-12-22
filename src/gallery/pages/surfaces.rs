@@ -39,6 +39,7 @@ pub(super) const PAGE: Page = Page {
         "surface::Pictures",
         "surface::Canvas",
         "surface::Ink",
+        "surface::Style",
         "surface::Pointer",
         "surface::Stroke",
         "surface::Press",

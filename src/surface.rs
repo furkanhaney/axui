@@ -98,6 +98,10 @@ pub enum Role {
     Page,
     /// The sunken ground a picture sits on.
     Well,
+    /// The raised ground of a panel or card.
+    Panel,
+    /// The hairline between two surfaces.
+    Edge,
     /// Text, and the strongest mark.
     Strong,
     /// Secondary text.
@@ -105,9 +109,18 @@ pub enum Role {
     /// A hairline or a mark meant to recede.
     Faint,
     Accent,
+    /// A ground that says a place is chosen, quieter than `Accent`.
+    AccentSoft,
+    /// Text on an `Accent` ground.
+    OnAccent,
     Warn,
     Good,
     Danger,
+    /// A ground that says something went wrong here.
+    DangerSoft,
+    /// A colour that belongs to the thing drawn, such as a gem or a flag:
+    /// red, green and blue, the same in every theme.
+    Own(u8, u8, u8),
 }
 
 /// A role and how opaque it is, from 0 to 255.
@@ -119,13 +132,18 @@ pub struct Ink {
 impl Ink {
     pub const PAGE: Ink = Ink::of(Role::Page);
     pub const WELL: Ink = Ink::of(Role::Well);
+    pub const PANEL: Ink = Ink::of(Role::Panel);
+    pub const EDGE: Ink = Ink::of(Role::Edge);
     pub const STRONG: Ink = Ink::of(Role::Strong);
     pub const DIM: Ink = Ink::of(Role::Dim);
     pub const FAINT: Ink = Ink::of(Role::Faint);
     pub const ACCENT: Ink = Ink::of(Role::Accent);
+    pub const ACCENT_SOFT: Ink = Ink::of(Role::AccentSoft);
+    pub const ON_ACCENT: Ink = Ink::of(Role::OnAccent);
     pub const WARN: Ink = Ink::of(Role::Warn);
     pub const GOOD: Ink = Ink::of(Role::Good);
     pub const DANGER: Ink = Ink::of(Role::Danger);
+    pub const DANGER_SOFT: Ink = Ink::of(Role::DangerSoft);
 
     pub const fn of(role: Role) -> Ink {
         Ink { role, alpha: 255 }
@@ -210,6 +228,19 @@ pub trait Surface {
     fn tile(&mut self, rect: Rect, tile: Tile<'_>) -> bool;
 }
 
+/// The host's text styles, for [`Canvas::styled`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    /// A digit or letter that is the picture's own subject.
+    Display,
+    Title,
+    /// A short heading inside a picture.
+    Heading,
+    Note,
+    /// The smallest text, such as an axis label or a pencil mark.
+    Caption,
+}
+
 /// Paints one picture. Coordinates are the page's own, as in [`Surface`].
 pub trait Canvas {
     fn fill(&mut self, rect: Rect, radius: f32, ink: Ink);
@@ -219,10 +250,19 @@ pub trait Canvas {
     /// A circle's edge, `width` thick, half of it on each side of `radius`.
     fn ring(&mut self, center: Point, radius: f32, width: f32, ink: Ink);
     fn line(&mut self, from: Point, to: Point, width: f32, ink: Ink);
+    /// A filled shape with no dents: its corners in order, either way round.
+    fn shape(&mut self, corners: &[Point], ink: Ink);
+    /// The edge of a [`Canvas::shape`], `width` thick, half of it outside.
+    fn shape_edge(&mut self, corners: &[Point], width: f32, ink: Ink);
     /// One line of plain text, `size` points tall, centred on a point.
     fn text(&mut self, center: Point, size: f32, text: &str, ink: Ink);
     /// [`Canvas::text`] whose right edge's middle is at `end`.
     fn text_before(&mut self, end: Point, size: f32, text: &str, ink: Ink);
+    /// [`Canvas::text`] whose left edge's middle is at `start`.
+    fn text_after(&mut self, start: Point, size: f32, text: &str, ink: Ink);
+    /// One line in one of the host's styles, `scale` times its usual size,
+    /// centred on a point.
+    fn styled(&mut self, center: Point, style: Style, scale: f32, text: &str, ink: Ink);
     /// One line of text in the host's title style, centred on a point.
     fn title(&mut self, center: Point, text: &str, ink: Ink);
 }
@@ -235,6 +275,9 @@ pub struct Pointer {
     pub click: Option<Point>,
     /// Where the secondary button clicked.
     pub other_click: Option<Point>,
+    /// Where the pointer is while a button that went down here may still
+    /// become a click. Use a [`Pictures::stroke_target`] to follow a drag.
+    pub held: Option<Point>,
 }
 
 /// What the pointer does over a [`Pictures::stroke_target`] this frame.
@@ -267,6 +310,10 @@ pub trait Pictures: Surface {
     /// A [`Pictures::target`] for strokes that begin on the press and follow
     /// the pointer, such as filling squares in a grid.
     fn stroke_target(&mut self, rect: Rect, name: &str) -> Stroke;
+    /// Names one part of a picture, such as a board's cell, for assistive
+    /// technology and for whoever rests the pointer on it. It draws nothing
+    /// and leaves clicks to the target it lies on.
+    fn part(&mut self, rect: Rect, name: &str);
     /// Paints, clipped to `rect`, without claiming a place or a name.
     fn paint(&mut self, rect: Rect, paint: &mut dyn FnMut(&mut dyn Canvas));
 }

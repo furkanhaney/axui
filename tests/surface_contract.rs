@@ -43,7 +43,9 @@ fn the_scan_catches_a_leak() {
 #[cfg(feature = "app")]
 mod desktop {
     use axui::app::hosted::Ui;
-    use axui::surface::{Grid, Ink, Pictures, Point, Readout, Rect, Surface, Tile, Tone};
+    #[cfg(feature = "accesskit")]
+    use axui::app::hosted::{Context, Place};
+    use axui::surface::{Grid, Ink, Pictures, Point, Readout, Rect, Role, Surface, Tile, Tone};
     use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 
     const AREA: Rect = Rect {
@@ -344,6 +346,167 @@ mod desktop {
             assert_eq!(clicks, want(primary));
             assert_eq!(others, want(!primary));
         }
+    }
+
+    /// A stroke starts on the target and is followed off it, until release. A
+    /// target follows a press only while it may still be a click.
+    #[test]
+    fn a_stroke_is_followed_off_its_target_and_ends_on_release() {
+        for which in [PointerButton::Primary, PointerButton::Secondary] {
+            let button = |x: f32, y: f32, pressed| {
+                let pos = Pos2::new(x, y);
+                let modifiers = Modifiers::NONE;
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: which,
+                        pressed,
+                        modifiers,
+                    },
+                ]
+            };
+            let batches = [
+                Vec::new(),
+                button(60., 50., true),
+                vec![Event::PointerMoved(Pos2::new(90., 200.))],
+                button(90., 200., false),
+                Vec::new(),
+            ];
+            let (inside, outside) = (Point::new(60., 50.), Point::new(90., 200.));
+            for stroke in [true, false] {
+                let ctx = egui::Context::default();
+                let (mut presses, mut held) = (Vec::new(), Vec::new());
+                for events in batches.clone() {
+                    let mut now = None;
+                    let draw = |ui: &mut Ui<'_>| {
+                        if stroke {
+                            let s = ui.stroke_target(AREA, "Grid");
+                            presses.extend(s.pressed);
+                            now = s.held;
+                        } else {
+                            now = ui.target(AREA, "Grid").held;
+                        }
+                    };
+                    let _ = frame(&ctx, events, draw, true);
+                    held.push(now);
+                }
+                let off = stroke.then_some(outside);
+                assert_eq!(held, [None, Some(inside), off, None, None]);
+                if stroke {
+                    let other = which == PointerButton::Secondary;
+                    assert_eq!(presses.len(), 1);
+                    assert_eq!((presses[0].at, presses[0].other), (inside, other));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn text_starts_or_ends_at_its_point_and_an_own_colour_is_kept() {
+        let ctx = egui::Context::default();
+        let own = Ink::of(Role::Own(1, 2, 3));
+        let output = frame(
+            &ctx,
+            Vec::new(),
+            |ui| {
+                ui.paint(AREA, &mut |canvas| {
+                    canvas.text_after(Point::new(40., 50.), 12., "after", own);
+                    canvas.text_before(Point::new(200., 50.), 12., "before", own);
+                    let corner = |x, y| Point::new(x, y);
+                    canvas.shape(&[corner(30., 35.), corner(50., 35.), corner(40., 60.)], own);
+                });
+            },
+            true,
+        );
+        let (mut words, mut shapes) = (0, 0);
+        for clipped in &output.shapes {
+            match &clipped.shape {
+                egui::Shape::Text(t) => {
+                    let line = t.galley.rect.translate(t.pos.to_vec2());
+                    let (edge, want) = match t.galley.text() {
+                        "after" => (line.left(), 40.),
+                        "before" => (line.right(), 200.),
+                        _ => continue,
+                    };
+                    assert!((edge - want).abs() < 1., "{line:?}");
+                    assert!((line.center().y - 50.).abs() < 1., "{line:?}");
+                    words += 1;
+                }
+                egui::Shape::Path(p) if p.fill == egui::Color32::from_rgb(1, 2, 3) => shapes += 1,
+                _ => {}
+            }
+        }
+        assert_eq!((words, shapes), (2, 1));
+    }
+
+    #[cfg(feature = "accesskit")]
+    #[test]
+    fn a_part_is_named_and_leaves_the_click_to_its_target() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let at = Pos2::new(60., 50.);
+        let mut clicks = 0;
+        let mut named = 0;
+        for events in [Vec::new(), button(at, true), button(at, false)] {
+            let draw = |ui: &mut Ui<'_>| {
+                clicks += usize::from(ui.target(AREA, "Board").click.is_some());
+                ui.part(pair().cell(0, 0), "Row 1: empty");
+            };
+            let output = frame(&ctx, events, draw, true);
+            let update = output.platform_output.accesskit_update.expect("a tree");
+            let text = |n: &egui::accesskit::Node| {
+                axui::testing::accessibility::text_of(n) == Some("Row 1: empty")
+            };
+            named = update.nodes.iter().filter(|(_, n)| text(n)).count();
+        }
+        assert_eq!((clicks, named), (1, 1));
+    }
+
+    /// A floating part is no dialog: Tab goes from the page into it and out
+    /// again, and the page under it still takes clicks.
+    #[cfg(feature = "accesskit")]
+    #[test]
+    fn tab_walks_through_a_floating_part() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        axui::design::typography::install_fonts(&ctx);
+        let at = Pos2::new(60., 50.);
+        let mut focus = Vec::new();
+        let mut clicks = 0;
+        let tab = || key(Key::Tab, true);
+        let batches = [Vec::new(), Vec::new(), tab(), tab(), tab()];
+        for events in batches
+            .into_iter()
+            .chain([button(at, true), button(at, false)])
+        {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.body(false, |ui| {
+                    clicks += usize::from(ui.tile(pair().cell(0, 0), tile("Under")));
+                });
+                page.floating("card", Place::BottomRight(10., 10.), |ui| {
+                    ui.popup(8, |ui| {
+                        ui.button(80., "Over");
+                    });
+                });
+            });
+            let tree = output.platform_output.accesskit_update.expect("a tree");
+            let on = tree.nodes.iter().find(|(id, _)| *id == tree.focus);
+            focus.push(on.and_then(|(_, n)| n.label().map(str::to_owned)));
+        }
+        let walked: Vec<_> = focus[2..5].iter().flatten().map(String::as_str).collect();
+        assert!(walked.contains(&"Over"), "Tab goes in: {focus:?}");
+        assert!(walked.contains(&"Under"), "and out: {focus:?}");
+        assert_eq!(clicks, 1);
     }
 
     #[test]
