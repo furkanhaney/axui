@@ -50,15 +50,18 @@ pub const EXPLORER: PaneSpec = PaneSpec {
     hide_label: "Hide Explorer",
 };
 
-// Rows run 20% larger than a list's: a tree is read for long stretches beside
-// a document, and at list size it looked small next to the rest (owner, 2026-12-12).
-const SCALE: f32 = 1.2;
-pub const ROW_HEIGHT: f32 = 34.0;
-const INDENT: f32 = 19.0;
+// Rows run 8% larger than a list's: a tree is read for long stretches beside
+// a document, and at list size it looked small next to the rest (owner,
+// 2026-12-12, which made it 20%), but at 20% it looked large beside the rest
+// of the desktop (owner, 2026-12-22: 10% smaller). Row, indent and icons
+// shrink with the text.
+const SCALE: f32 = 1.08;
+pub const ROW_HEIGHT: f32 = 31.0;
+const INDENT: f32 = 17.0;
 const PAD: f32 = 8.0;
-const CHEVRON: f32 = 19.0;
-const ICON_SLOT: f32 = 29.0;
-const ICON: f32 = 22.0;
+const CHEVRON: f32 = 17.0;
+const ICON_SLOT: f32 = 26.0;
+const ICON: f32 = 20.0;
 const TYPE_AHEAD_RESET: f64 = 0.8;
 const HOVER_OPENS: f64 = 0.7;
 const EDGE_SCROLL: f32 = 28.0;
