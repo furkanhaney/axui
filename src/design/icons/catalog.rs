@@ -207,6 +207,9 @@ pub enum Icon {
     Dots,
     /// Drift: a bathroom scale seen from above, a dial window with its needle.
     Scale,
+    /// Snooker: a cue's tip coming in at an angle to the cue ball, an object ball
+    /// beyond it.
+    Cue,
     /// Brightness: a disc with eight short rays.
     Sun,
     /// Night light and suspend: a crescent.
@@ -229,7 +232,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 102] = [
+    pub const ALL: [Self; 103] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -325,6 +328,7 @@ impl Icon {
         Self::Nonogram,
         Self::Dots,
         Self::Scale,
+        Self::Cue,
         Self::Sun,
         Self::Moon,
         Self::Power,
@@ -433,6 +437,7 @@ impl Icon {
             Self::Nonogram => "Nonogram",
             Self::Dots => "Dots",
             Self::Scale => "Scale",
+            Self::Cue => "Cue",
             Self::Sun => "Sun",
             Self::Moon => "Moon",
             Self::Power => "Power",

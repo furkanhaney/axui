@@ -1102,6 +1102,13 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line((9.0, 12.0), (20.0, 12.0));
             poly(&[(16.0, 8.0), (20.0, 12.0), (16.0, 16.0)], false);
         }
+        Icon::Cue => {
+            // The cue comes in from the upper left toward the cue ball (a ring);
+            // the object ball it will strike sits beyond, filled.
+            line((2.5, 2.5), (9.0, 9.0));
+            p.circle_stroke(pt(12.0, 12.0), 3.6 * scale, stroke);
+            p.circle_filled(pt(18.0, 18.0), 3.6 * scale, color);
+        }
         Icon::Undescribed => {
             // A question mark: the hook's arc from upper-left round to the right and down to
             // the stem, then a detached dot. Drawn rather than typed so it sits on the same
