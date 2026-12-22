@@ -309,6 +309,11 @@ impl Context<'_> {
     ) {
         self.panel(Panel::Detail { id, width, between }, draw);
     }
+    /// The page's own places down its left side, for one that needs more there
+    /// than [`Context::sidebar`] draws: a button, counts, a note at the foot.
+    pub fn nav_panel(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.panel(Panel::Nav { id, width }, draw);
+    }
     /// A narrow strip of tools down the left side, `width` wide.
     pub fn rail(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
         self.panel(Panel::Rail { id, width }, draw);
@@ -814,6 +819,15 @@ impl Ui<'_> {
             selected,
         };
         self.0.press(row)
+    }
+    /// One of the page's main places, in a [`Context::nav_panel`].
+    pub fn nav_item(&mut self, icon: Icon, label: &str, selected: bool) -> bool {
+        let place = Control::Place {
+            icon,
+            label,
+            selected,
+        };
+        self.0.press(place).clicked
     }
     /// [`Ui::list_item`] with a picture of what kind of thing it is.
     pub fn list_item_with(&mut self, icon: Icon, label: &str, selected: bool) -> bool {

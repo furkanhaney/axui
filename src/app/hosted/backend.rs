@@ -60,6 +60,11 @@ pub enum Panel<'a> {
         width: f32,
     },
     /// A narrow strip of tools on the left.
+    /// Places to go, beside everything else.
+    Nav {
+        id: &'a str,
+        width: f32,
+    },
     Rail {
         id: &'a str,
         width: f32,
@@ -246,6 +251,12 @@ pub enum Control<'a> {
         label: &'a str,
         tooltip: &'a str,
         on: bool,
+    },
+    /// A place in a [`Panel::Nav`].
+    Place {
+        icon: Icon,
+        label: &'a str,
+        selected: bool,
     },
     ListRow {
         icon: Option<Icon>,

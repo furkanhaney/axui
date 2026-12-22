@@ -526,6 +526,13 @@ impl Page for egui::Context {
                     .frame(panel_frame())
                     .show(self, |ui| draw(ui));
             }
+            Panel::Nav { id, width } => {
+                egui::SidePanel::left(id.to_owned())
+                    .resizable(false)
+                    .default_width(width)
+                    .frame(components::panel::nav_panel(false))
+                    .show(self, |ui| draw(ui));
+            }
             Panel::Rail { id, width } => {
                 egui::SidePanel::left(id.to_owned())
                     .resizable(false)
@@ -1139,6 +1146,17 @@ impl Parts for egui::Ui {
                 label,
                 primary: false,
             } => components::button_secondary(self, width, label),
+            Control::Place {
+                icon,
+                label,
+                selected,
+            } => {
+                let clicked = components::nav_item_icon(self, label, Some(icon), selected, 0.);
+                return Row {
+                    clicked,
+                    ..Row::default()
+                };
+            }
             Control::ListRow {
                 icon,
                 label,
