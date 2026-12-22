@@ -38,7 +38,9 @@ fn the_hosted_interface_names_no_toolkit() {
         ("mesh.rs", include_str!("../src/app/hosted/mesh.rs")),
         ("drawing.rs", include_str!("../src/design/icons/drawing.rs")),
     ] {
-        let mut found = leaks(source);
+        // The name of a feature is no use of what it turns on.
+        let source = source.replace("#[cfg(feature = \"wgpu\")]", "");
+        let mut found = leaks(&source);
         found.retain(|(_, word)| !["std", "crate", "super"].contains(&word.as_str()));
         assert_eq!(found, [], "{file}");
     }
