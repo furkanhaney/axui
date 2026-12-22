@@ -965,6 +965,75 @@ mod desktop {
     }
 
     #[test]
+    fn alt_with_the_command_key_is_a_shortcut_of_its_own() {
+        let press = |alt| {
+            let ctx = egui::Context::default();
+            let modifiers = egui::Modifiers {
+                alt,
+                ..egui::Modifiers::COMMAND
+            };
+            let input = egui::RawInput {
+                modifiers,
+                events: vec![Event::Key {
+                    key: egui::Key::Num1,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                }],
+                ..Default::default()
+            };
+            let mut taken = [false; 2];
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                taken = [
+                    axui::app::hosted::Shortcut::CommandAlt,
+                    axui::app::hosted::Shortcut::Command,
+                ]
+                .map(|with| page.consume(with, axui::app::hosted::Key::Digit(1)));
+            });
+            taken
+        };
+        assert_eq!(press(true), [true, false]);
+        assert_eq!(press(false), [false, true]);
+    }
+
+    #[test]
+    fn a_command_hides_the_sidebar_and_brings_it_back() {
+        let dir = std::env::temp_dir().join(format!("axui-sidebar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sidebar.toml");
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut shown = Vec::new();
+        let mut room = Vec::new();
+        for step in 0..12 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(900., 500.),
+                )),
+                time: Some(f64::from(step)),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.sidebar_file(&file);
+                if step == 4 || step == 8 {
+                    shown.push(page.toggle_sidebar("contract"));
+                }
+                page.sidebar("contract", 0, &[(0, "All", axui::design::icons::Icon::Tag)]);
+                room.push(ctx.available_rect().width());
+            });
+        }
+        std::fs::remove_file(&file).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(shown, [false, true]);
+        assert!(room[7] > room[3], "hidden gives its room back: {room:?}");
+        assert!((room[11] - room[3]).abs() < 0.5, "it returns: {room:?}");
+    }
+
+    #[test]
     fn the_unsaved_question_answers_with_what_was_pressed() {
         use axui::app::close_guard::{CloseChoice, ClosePrompt};
         let ctx = egui::Context::default();

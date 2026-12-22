@@ -359,6 +359,7 @@ impl Page for egui::Context {
         let m = match modifier {
             Shortcut::Command => M::COMMAND,
             Shortcut::CommandShift => M::COMMAND | M::SHIFT,
+            Shortcut::CommandAlt => M::COMMAND | M::ALT,
             Shortcut::Shift => M::SHIFT,
             Shortcut::Alt => M::ALT,
             Shortcut::Plain => M::NONE,
@@ -595,7 +596,7 @@ impl Page for egui::Context {
         current: Option<usize>,
         places: &[(&str, Icon)],
     ) -> Option<usize> {
-        Sidebar::new(app_id)
+        sidebar_of(self, app_id)
             .show(self, current, |rows| {
                 for (i, &(label, icon)) in places.iter().enumerate() {
                     rows.item(Some(i), label, icon);
@@ -603,6 +604,26 @@ impl Page for egui::Context {
             })
             .clicked
             .flatten()
+    }
+    fn toggle_sidebar(&self, app_id: &str) -> bool {
+        self.request_repaint();
+        sidebar_of(self, app_id).toggle_hidden() != components::SidebarMode::Hidden
+    }
+    fn sidebar_file(&self, path: &std::path::Path) {
+        self.data_mut(|d| d.insert_temp(sidebar_file_id(), path.to_path_buf()));
+    }
+}
+
+fn sidebar_file_id() -> egui::Id {
+    egui::Id::new("axui.hosted.sidebar.file")
+}
+
+/// The app's sidebar, kept where [`Page::sidebar_file`] said, if it did.
+fn sidebar_of<'a>(ctx: &egui::Context, app_id: &'a str) -> Sidebar<'a> {
+    let bar = Sidebar::new(app_id);
+    match ctx.data(|d| d.get_temp::<std::path::PathBuf>(sidebar_file_id())) {
+        Some(file) => bar.file(file),
+        None => bar,
     }
 }
 

@@ -288,6 +288,16 @@ impl Context<'_> {
         let clicked = self.0.sidebar(app_id, current, &rows)?;
         places.get(clicked).map(|&(place, _, _)| place)
     }
+    /// Hide the app's sidebar, or bring it back as it was: for the app's own
+    /// command, such as Ctrl+B. Answers whether it now shows.
+    pub fn toggle_sidebar(&self, app_id: &str) -> bool {
+        self.0.toggle_sidebar(app_id)
+    }
+    /// Keep sidebars' width and mode in this file: for tests, so they leave the
+    /// person's own sidebar alone.
+    pub fn sidebar_file(&self, path: &std::path::Path) {
+        self.0.sidebar_file(path);
+    }
     /// The page's actions, over its content.
     pub fn action_bar(&self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
         self.panel(Panel::Actions { id }, draw);

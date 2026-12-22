@@ -102,6 +102,9 @@ pub struct Context<'a>(&'a dyn Page);
 pub enum Shortcut {
     Command,
     CommandShift,
+    /// The command and Alt keys. Ask for it before [`Shortcut::Command`] with
+    /// the same key, which takes the press whatever Alt does.
+    CommandAlt,
     Shift,
     Alt,
     Plain,

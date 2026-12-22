@@ -131,6 +131,8 @@ pub trait Page {
         current: Option<usize>,
         places: &[(&str, Icon)],
     ) -> Option<usize>;
+    fn toggle_sidebar(&self, app_id: &str) -> bool;
+    fn sidebar_file(&self, path: &std::path::Path);
 }
 
 /// How [`Parts::nest`] lays its content out. Each is the [`super::Ui`] method
