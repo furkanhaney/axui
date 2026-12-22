@@ -135,6 +135,46 @@ impl<'a> Span<'a> {
     }
 }
 
+/// Text in any script, for [`Ui::passage`]: joined and ordered as its own
+/// writing asks, such as a card's words in Arabic or Hindi. Text the app wrote
+/// itself in one of Axui's languages needs only [`Ui::text`].
+#[derive(Clone, Copy, Debug)]
+pub struct Passage<'a> {
+    pub text: &'a str,
+    pub style: Token,
+    pub ink: Ink,
+    /// Times the style's usual size.
+    pub scale: f32,
+    /// It is cut with an ellipsis after this many.
+    pub lines: usize,
+    /// Which side of its room it keeps to.
+    pub side: Side,
+}
+impl<'a> Passage<'a> {
+    pub fn new(text: &'a str, style: Token, ink: Ink) -> Self {
+        Self {
+            text,
+            style,
+            ink,
+            scale: 1.,
+            lines: usize::MAX,
+            side: Side::Start,
+        }
+    }
+    pub fn scaled(self, scale: f32) -> Self {
+        Self { scale, ..self }
+    }
+    pub fn lines(self, lines: usize) -> Self {
+        Self { lines, ..self }
+    }
+    pub fn centred(self) -> Self {
+        Self {
+            side: Side::Middle,
+            ..self
+        }
+    }
+}
+
 /// What [`Context::held`] answers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Held {
@@ -904,6 +944,16 @@ impl Ui<'_> {
             size = canvas.measure_scaled(style, scale, text);
         });
         size
+    }
+    /// A paragraph in any script, as wide as its room.
+    pub fn passage(&mut self, passage: &Passage<'_>) {
+        self.0.passage(passage);
+    }
+    /// [`Ui::passage`] inside `rect`, in the middle of its height and outside
+    /// the page's flow: the words on a painted button or in a cell. It is not
+    /// read aloud, so the button's name must say it. Answers whether it was cut.
+    pub fn passage_at(&mut self, rect: Rect, passage: &Passage<'_>) -> bool {
+        self.0.passage_at(rect, passage)
     }
     /// How high `text` is when it wraps to `width`, for a page that sizes a
     /// card before it draws on it with [`Ui::text_at`].

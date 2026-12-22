@@ -62,7 +62,7 @@ fn the_scan_catches_a_leak() {
 mod desktop {
     #[cfg(feature = "accesskit")]
     use axui::app::hosted::Place;
-    use axui::app::hosted::{Button, Context, Image, Span, Trace, Ui};
+    use axui::app::hosted::{Button, Context, Image, Passage, Span, Trace, Ui};
     use axui::design::typography::Token;
     use axui::surface::{Grab, Grid, Ink, Pictures, Point, Readout, Rect, Role, Side, Style};
     use axui::surface::{Surface, Tile, Tone};
@@ -1342,6 +1342,34 @@ mod desktop {
         );
         assert!(narrow > 3. * wide, "{narrow} for {wide}");
         assert!(line.0 > 20. && line.1 > 20. && line.1 < 32., "{line:?}");
+    }
+
+    #[test]
+    fn a_passage_is_shaped_said_and_cut() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        axui::design::typography::install_fonts(&ctx);
+        let long = "سؤال طويل جدًا ".repeat(9);
+        let (mut cut, mut room, mut under) = ([false; 2], AREA, 0.);
+        let mut out = egui::FullOutput::default();
+        for _ in 0..2 {
+            let draw = |ui: &mut Ui<'_>| {
+                room = ui.room();
+                ui.passage(&Passage::new("مرحبا", Token::Body, Ink::STRONG).centred());
+                under = ui.room().y;
+                let cell = Rect::centered(Point::new(120., 200.), 90., 30.);
+                for (n, text) in ["نعم", long.as_str()].into_iter().enumerate() {
+                    let words = Passage::new(text, Token::Body, Ink::DIM).lines(1);
+                    cut[n] = ui.passage_at(cell, &words);
+                }
+            };
+            out = frame(&ctx, Vec::new(), draw, true);
+        }
+        assert_eq!(cut, [false, true]);
+        assert!(under > room.y + 14., "it takes room in the flow");
+        let tree = out.platform_output.accesskit_update.expect("a tree");
+        let said: Vec<_> = tree.nodes.iter().filter_map(|(_, n)| n.value()).collect();
+        assert_eq!(said, ["مرحبا"], "only the one in the flow is read");
     }
 
     #[test]

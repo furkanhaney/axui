@@ -10,7 +10,8 @@
 //! [`Host`]: super::Host
 use super::{
     Captured, Caret, Charted, Cursor, Document, Edge, Entry, FieldResponse, Frame, Handled, Held,
-    Image, Input, Key, KeyMove, Mesh, Notice, Place, Row, Shortcut, Span, Thing, Trace, Waker,
+    Image, Input, Key, KeyMove, Mesh, Notice, Passage, Place, Row, Shortcut, Span, Thing, Trace,
+    Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
@@ -403,6 +404,8 @@ pub trait Parts: Pictures {
     fn fold(&mut self, title: &str, open: &mut bool) -> bool;
     fn text_height(&mut self, style: Token, text: &str, width: f32) -> f32;
     fn text_size(&mut self, points: f32, text: &str) -> (f32, f32);
+    fn passage(&mut self, passage: &Passage<'_>);
+    fn passage_at(&mut self, rect: Rect, passage: &Passage<'_>) -> bool;
     /// What something is called, then what it is.
     fn mesh(&mut self, within: Rect, mesh: &Mesh, wearing: Option<&Image>);
     fn fact(&mut self, label: &str, value: &str);

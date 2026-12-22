@@ -3,8 +3,8 @@
 use super::backend::{Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
 use super::{
     App, Button, Captured, Caret, Charted, Context, Cursor, Document, Edge, Entry, FieldResponse,
-    Handled, Held, Host, Image, Input, Key, KeyMove, Mesh, Notice, Place, Row, Saved, Shortcut,
-    Span, Taken, Thing, Trace, Ui, Waker,
+    Handled, Held, Host, Image, Input, Key, KeyMove, Mesh, Notice, Passage, Place, Row, Saved,
+    Shortcut, Span, Taken, Thing, Trace, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::HostContext;
@@ -1222,6 +1222,22 @@ impl Parts for egui::Ui {
         let galley = style.layout_wrapped(self.painter(), text, ink, width, usize::MAX);
         galley.size().y
     }
+    fn passage(&mut self, passage: &Passage<'_>) {
+        let width = self.available_width();
+        let (run, ink) = shaped(self.painter(), passage, width);
+        let size = Vec2::new(width, run.size().y);
+        let (rect, r) = self.allocate_exact_size(size, Sense::hover());
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, passage.text));
+        run.paint(self.painter(), aside(rect, run.size(), passage.side), ink);
+    }
+    fn passage_at(&mut self, rect: Rect, passage: &Passage<'_>) -> bool {
+        let rect = native(rect);
+        let (run, ink) = shaped(self.painter(), passage, rect.width());
+        let mut at = aside(rect, run.size(), passage.side);
+        at.y = rect.center().y - run.size().y / 2.;
+        run.paint(self.painter(), at, ink);
+        run.truncated()
+    }
     fn text_size(&mut self, points: f32, text: &str) -> (f32, f32) {
         let (font, ink) = (egui::FontId::proportional(points), egui::Color32::WHITE);
         let galley = self.painter().layout_no_wrap(text.to_owned(), font, ink);
@@ -1931,6 +1947,27 @@ impl Pictures for egui::Ui {
 
 struct Painting(egui::Painter);
 /// One paragraph, and the number of the link clicked in it.
+fn shaped(
+    painter: &egui::Painter,
+    passage: &Passage<'_>,
+    width: f32,
+) -> (crate::text::controls::TextRun, egui::Color32) {
+    let ink = color(passage.ink);
+    let (style, scale) = (passage.style, passage.scale);
+    let run =
+        style.wrapped_text_run_scaled(painter, passage.text, ink, width, passage.lines, scale);
+    (run, ink)
+}
+/// Where a part of `size` starts when it keeps to one side of `room`'s top.
+fn aside(room: egui::Rect, size: Vec2, side: Side) -> egui::Pos2 {
+    let spare = room.width() - size.x;
+    let left = match side {
+        Side::Start => 0.,
+        Side::Middle => spare / 2.,
+        Side::End => spare,
+    };
+    egui::Pos2::new(room.left() + left, room.top())
+}
 fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response, Option<usize>) {
     let font = style.font_id();
     let lay = |spans: &[Span<'_>]| {
