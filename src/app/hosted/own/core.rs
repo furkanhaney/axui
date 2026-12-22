@@ -7,12 +7,14 @@
 //! The pointer is matched against the regions of the frame before, the ones
 //! the person was looking at when they pressed.
 use super::brush::overlap;
+use super::clipboard::Clipboard;
+use super::editor::{Editor, Typing};
 use super::input::{Button, Cursor, Event, Mods, Press, Side};
 use super::list::Item;
 use super::scroll::Scrolled;
 use super::table::Memory;
 use super::text::Text;
-use crate::app::hosted::{Input, Key, KeyMove, Shortcut, Waker};
+use crate::app::hosted::{Input, Key, KeyMove, Shortcut, Trace, Waker};
 use crate::components::pane::PaneDrag;
 use crate::surface::{Point, Rect};
 use std::cell::RefCell;
@@ -45,6 +47,8 @@ pub mod layer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Button,
+    /// A text field: a press gives it the keyboard.
+    Field,
     /// A scroll bar.
     Bar,
     Picture,
@@ -83,6 +87,8 @@ impl Region {
 pub struct Response {
     pub hover: Option<Point>,
     pub held: Option<Point>,
+    /// The press that began here this frame, wherever the pointer went since.
+    pub began: Option<(Button, Point)>,
     pub click: Option<Point>,
     pub other_click: Option<Point>,
     /// The click is the second of two.
@@ -101,7 +107,14 @@ impl Response {
 }
 
 /// The most time between the two clicks of a double one, in seconds.
-const DOUBLE: f64 = 0.3;
+pub const DOUBLE: f64 = 0.3;
+
+/// What was typed, in order. What takes a key takes it out of the list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Heard {
+    Key(Press),
+    Text(char),
+}
 
 struct Held {
     /// None when the press landed on nothing.
@@ -131,6 +144,10 @@ pub struct Output {
     pub command: Option<Command>,
     pub title: Option<String>,
     pub fullscreen: Option<bool>,
+    /// Pages for the person's browser.
+    pub links: Vec<String>,
+    /// The field that takes what is typed.
+    pub typing: Option<Typing>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -170,26 +187,31 @@ pub struct State {
     pub zoom: f32,
     /// How far the pointer went since the last frame.
     pub moved: (f32, f32),
-    /// Every place it was on the way.
-    pub trail: Vec<Point>,
+    /// All it did on the way.
+    pub trail: Vec<Trace>,
     pub key_moves: Vec<KeyMove>,
     pub dropped: Vec<PathBuf>,
     /// The part the keyboard's focus just came to, for what scrolls to show.
     pub reveal: Option<Rect>,
     pub scrolls: HashMap<Id, Scrolled>,
     pub tables: HashMap<Id, Memory>,
+    pub fields: HashMap<Id, Editor>,
+    pub clipboard: Clipboard,
+    /// What an input method has put together so far and may still change.
+    pub preedit: String,
+    pub heard: Vec<Heard>,
     /// Where a dragged edge is, or what else a part keeps as one number.
     pub kept: HashMap<Id, f32>,
     pub pane_drag: Option<PaneDrag>,
-    /// The part whose own menu is open, and where.
+    /// The part whose own menu or list is open, and where.
     pub context: Option<(Id, Point)>,
+    /// What the open list is searched for.
+    pub filter: String,
     /// Another place for the sidebar's file, for tests.
     pub sidebar_file: Option<PathBuf>,
 
     queue: Vec<Event>,
     last: Vec<Region>,
-    keys: Vec<Press>,
-    typed: Vec<Input>,
     pointer: Option<Point>,
     hovered: Option<Id>,
     hovered_since: f64,
@@ -246,14 +268,17 @@ impl State {
             reveal: None,
             scrolls: HashMap::new(),
             tables: HashMap::new(),
+            fields: HashMap::new(),
+            clipboard: Clipboard::default(),
+            preedit: String::new(),
+            heard: Vec::new(),
             kept: HashMap::new(),
             pane_drag: None,
             context: None,
+            filter: String::new(),
             sidebar_file: None,
             queue: Vec::new(),
             last: Vec::new(),
-            keys: Vec::new(),
-            typed: Vec::new(),
             pointer: None,
             hovered: None,
             hovered_since: 0.0,
@@ -311,8 +336,7 @@ impl State {
     /// the same one, and neither are two clicks, so none is lost however
     /// late the frame is.
     fn take_events(&mut self) {
-        self.keys.clear();
-        self.typed.clear();
+        self.heard.clear();
         self.pressed = None;
         self.clicked = None;
         self.double = false;
@@ -333,10 +357,21 @@ impl State {
             if matches!(event, Event::Button(_, false)) && dragged {
                 break;
             }
+            // What was typed is for what had the keyboard then, not for what
+            // this one gives it to.
+            if self.moves_focus(event) && self.heard.iter().any(|heard| !is_tab(heard)) {
+                break;
+            }
+            // Nor is what follows a key that ends the typing for this field.
+            let ends = |p: Press| matches!(p.key, Key::Enter | Key::Escape);
+            let ended = self.typing() && matches!(event, Event::Key(press) if ends(press));
             taken += 1;
             // An app may act on it late in its frame, past what it changes.
             self.again(Duration::ZERO);
             self.take(event);
+            if ended {
+                break;
+            }
         }
         self.queue.drain(..taken);
         self.moved = match (from, self.pointer) {
@@ -351,27 +386,34 @@ impl State {
             Event::Moved(at) => {
                 self.pointer = Some(at);
                 self.moved_at = self.now;
-                self.trail.push(at);
+                self.trail.push(Trace::Moved(at));
             }
-            Event::Left => self.pointer = None,
+            Event::Left => {
+                self.pointer = None;
+                self.trail.push(Trace::Gone);
+            }
             Event::Front(front) => {
                 self.front = front;
                 if !front {
                     self.held = None;
+                    self.trail.push(Trace::Gone);
                 }
             }
             Event::Button(button, true) => {
                 let Some(at) = self.pointer else { return };
-                self.focus = None;
-                self.trail.push(at);
+                let on = self.hit(at);
+                self.focus = on.filter(|&id| self.is_field(id));
+                self.trail.push(Trace::Pressed(at, button));
                 self.pressed = Some((button, at));
                 // A second button does not take over the first one's press.
                 if self.held.is_none() {
-                    let on = self.hit(at);
                     self.held = Some(Held { on, button });
                 }
             }
             Event::Button(button, false) => {
+                if let Some(at) = self.pointer {
+                    self.trail.push(Trace::Released(at, button));
+                }
                 if self.held.as_ref().is_none_or(|held| held.button != button) {
                     return;
                 }
@@ -390,24 +432,27 @@ impl State {
                 }
             }
             Event::Key(press) => {
-                let key = press.key;
-                if key == Key::Tab && !press.mods.command && !press.mods.alt {
+                if self.moves_focus(event) {
                     self.step_focus(press.mods.shift);
                 }
-                self.keys.push(press);
-                let heard = matches!(key, Key::Enter | Key::Backspace | Key::Escape | Key::Delete);
-                // Enter belongs to the control that has the focus.
-                if heard && !(key == Key::Enter && self.focus.is_some()) {
-                    self.typed.push(Input::Press(key));
-                }
+                self.heard.push(Heard::Key(press));
             }
-            Event::Text(c) => self.typed.push(Input::Character(c)),
+            Event::Text(c) => self.heard.push(Heard::Text(c)),
             Event::Move(key) => self.key_moves.push(key),
             Event::Wheel(across, down) => {
                 self.wheel.0 += across;
                 self.wheel.1 += down;
             }
             Event::Zoom(by) => self.zoom *= by,
+        }
+    }
+
+    /// Whether an event takes the keyboard from what has it.
+    fn moves_focus(&self, event: Event) -> bool {
+        match event {
+            Event::Button(_, down) => down,
+            Event::Key(press) => press.key == Key::Tab && !press.mods.command && !press.mods.alt,
+            _ => false,
         }
     }
 
@@ -472,10 +517,32 @@ impl State {
         }
     }
 
-    /// Gives the keyboard's focus to a part.
+    /// Gives the keyboard's focus to a part. One on a sheet that only opens now
+    /// has it from the start, and what had it before gets it back later.
     pub fn focus_on(&mut self, id: Id) {
+        let kept = self.under.last().map_or(layer::PAGE, |&(layer, _)| layer);
+        if (layer::SHEET..=layer::MENU).contains(&self.layer) && self.layer > kept {
+            self.under.push((self.layer, self.focus));
+        }
         self.focus = Some(id);
         self.again(Duration::ZERO);
+    }
+    pub fn drop_focus(&mut self) {
+        self.focus = None;
+        self.again(Duration::ZERO);
+    }
+    pub fn has_focus(&self, id: Id) -> bool {
+        self.focus == Some(id)
+    }
+    fn is_field(&self, id: Id) -> bool {
+        let field = |region: &Region| region.kind == Kind::Field && region.focusable;
+        self.last
+            .iter()
+            .any(|region| region.id == id && field(region))
+    }
+    /// Whether a text field takes what is typed.
+    pub fn typing(&self) -> bool {
+        self.focus.is_some_and(|id| self.is_field(id))
     }
     pub fn focused(&self) -> bool {
         self.focus.is_some()
@@ -509,16 +576,21 @@ impl State {
 
     /// Whether `key` was pressed. Nothing else hears of it after this.
     pub fn take_key(&mut self, wanted: &Shortcut, key: Key) -> bool {
-        let before = self.keys.len();
-        self.keys
-            .retain(|press| press.key != key || !press.mods.fit(wanted));
-        self.keys.len() < before
+        self.take_keys(wanted, key) > 0
+    }
+    /// How often it was, as a late frame may hear of several.
+    pub fn take_keys(&mut self, wanted: &Shortcut, key: Key) -> usize {
+        let before = self.heard.len();
+        self.heard.retain(|heard| {
+            !matches!(heard, Heard::Key(press) if press.key == key && press.mods.fit(wanted))
+        });
+        before - self.heard.len()
     }
 
     /// Puts a region on the page, as much of it as `clip` shows, and says what
     /// is done to it.
     pub fn region(&mut self, region: Region, clip: Rect) -> Response {
-        let (id, enabled) = (region.id, region.enabled);
+        let (id, enabled, region_kind) = (region.id, region.enabled, region.kind);
         let whole = region.rect;
         let focusable = region.focusable && enabled;
         self.regions.push(Region {
@@ -540,11 +612,12 @@ impl State {
             Some((on, button, at)) if on == id && button == wanted => Some(at),
             _ => None,
         };
-        let (primary, other) = (click(Button::Primary), click(Button::Other));
-        let key = focused && self.activating();
+        let (primary, other) = (click(Button::Primary), click(Button::Secondary));
+        let key = focused && region_kind != Kind::Field && self.activating();
         Response {
             hover: over,
             held: over.filter(|_| held),
+            began: self.pressed.filter(|_| held),
             click: primary,
             other_click: other,
             double: primary.is_some() && self.double,
@@ -561,16 +634,18 @@ impl State {
             let key = matches!(press.key, Key::Enter | Key::Space);
             key && press.mods.fit(&Shortcut::Plain)
         };
-        let pressed = self.keys.iter().any(|p| presses(p) && !p.repeat);
-        self.keys.retain(|press| !presses(press));
+        let key = |heard: &Heard| match heard {
+            Heard::Key(press) if presses(press) => Some(*press),
+            _ => None,
+        };
+        let pressed = self.heard.iter().filter_map(key).any(|p| !p.repeat);
+        self.heard.retain(|heard| key(heard).is_none());
         pressed
     }
 
-    /// The press that began this frame, and where the pointer is while a
-    /// button is down, wherever that is.
-    pub fn stroke(&self) -> (Option<(Button, Point)>, Option<Point>) {
-        let down = self.pointer.filter(|_| self.held.is_some());
-        (self.pressed, down)
+    /// Where the pointer is while a button is down, wherever that is.
+    pub fn stroke(&self) -> Option<Point> {
+        self.pointer.filter(|_| self.held.is_some())
     }
     pub fn pressed_now(&self) -> bool {
         self.pressed.is_some()
@@ -580,8 +655,21 @@ impl State {
     pub fn let_go(&mut self) {
         self.held = None;
     }
-    pub fn typed(&mut self) -> Vec<Input> {
-        std::mem::take(&mut self.typed)
+    /// What was typed and nothing has taken yet.
+    pub fn typed(&self) -> Vec<Input> {
+        // Enter belongs to the control that has the focus.
+        let enter = self.focus.is_none();
+        let input = |heard: &Heard| match heard {
+            Heard::Text(c) => Some(Input::Character(*c)),
+            Heard::Key(press) => match press.key {
+                Key::Enter if !enter => None,
+                key @ (Key::Enter | Key::Backspace | Key::Escape | Key::Delete) => {
+                    Some(Input::Press(key))
+                }
+                _ => None,
+            },
+        };
+        self.heard.iter().filter_map(input).collect()
     }
     /// Moves the focus as Tab does, for the arrows of a menu.
     pub fn arrow(&mut self, back: bool) {
@@ -604,6 +692,13 @@ impl State {
 
     /// How far a control has warmed to the pointer, from 0 to 1.
     pub fn warmth(&mut self, id: Id, over: bool) -> f32 {
+        if over {
+            self.out.cursor = Cursor::Hand;
+        }
+        self.glide(id, over)
+    }
+    /// How far something is on its way between two states, from 0 to 1.
+    pub fn glide(&mut self, id: Id, over: bool) -> f32 {
         const SECONDS: f64 = 0.14;
         let goal = f32::from(u8::from(over));
         let (was, then) = *self.warmth.get(&id).unwrap_or(&(goal, self.now));
@@ -616,9 +711,6 @@ impl State {
         self.warmth.insert(id, (warmth, self.now));
         if warmth != goal {
             self.again(Duration::ZERO);
-        }
-        if over {
-            self.out.cursor = Cursor::Hand;
         }
         warmth
     }
@@ -653,8 +745,16 @@ impl State {
         if Self::front_layer(&self.regions) != Self::front_layer(&self.last) {
             self.again(Duration::ZERO);
         }
+        // What was typed in a field that is gone is not kept.
+        let regions = &self.regions;
+        self.fields
+            .retain(|id, _| regions.iter().any(|region| region.id == *id));
         std::mem::take(&mut self.out)
     }
+}
+
+fn is_tab(heard: &Heard) -> bool {
+    matches!(heard, Heard::Key(press) if press.key == Key::Tab)
 }
 
 /// [`State`] behind a shared reference, which is how the page is handed to an

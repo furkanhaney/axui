@@ -1,6 +1,6 @@
 //! A second desktop backend for hosted apps: Axui's own drawing, with no egui
 //! context. Unfinished, behind the `own-backend` feature, and chosen at run
-//! time by `AXUI_BACKEND=own`. It runs Snake and SOS; a part it does not have
+//! time by `AXUI_BACKEND=own`. It runs Snake, SOS, Contacts and Characters; a part it does not have
 //! shows as a box saying so (`unbuilt`).
 //!
 //! From the ground up:
@@ -9,9 +9,12 @@
 //! - `input` and `core` hold what a window hears and remembers;
 //! - `brush`, `icons` and `flow` draw and lay out, and `scroll` shows what is
 //!   larger than its room;
-//! - `pane` is a part of the page, `nests` puts parts inside each other, and
-//!   `controls`, `cards`, `figures`, `lists` and `table` are what is in them;
-//! - `page`, `panels`, `sidebar`, `sheet` and `menu` are what a window is
+//! - `editor` is what typing does, over `text::unicode`, and `clipboard` what
+//!   was copied;
+//! - `pane` is a part of the page, `nests` and `grid` put parts inside each
+//!   other, and `controls`, `fields`, `choices`, `settings`, `cards`,
+//!   `figures`, `lists` and `table` are what is in them;
+//! - `page`, `panels`, `sidebar`, `sheet`, `menu` and `notices` are what a window is
 //!   divided into and what comes over it;
 //! - `parts`, `surface` and `page` are the interface apps are written to;
 //! - `shell` is the title bar and what else surrounds every page;
@@ -23,11 +26,18 @@ use std::ffi::OsString;
 
 mod brush;
 mod cards;
+mod choices;
+mod clipboard;
 mod colors;
 mod controls;
 mod core;
+mod editor;
+mod fields;
 mod figures;
 mod flow;
+#[cfg(test)]
+mod form_tests;
+mod grid;
 mod icons;
 mod input;
 mod keys;
@@ -35,6 +45,7 @@ mod list;
 mod lists;
 mod menu;
 mod nests;
+mod notices;
 mod page;
 #[cfg(test)]
 mod page_tests;
@@ -44,6 +55,7 @@ mod parts;
 mod raster;
 mod saved;
 mod scroll;
+mod settings;
 mod sheet;
 mod shell;
 mod sidebar;

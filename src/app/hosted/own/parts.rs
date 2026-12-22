@@ -2,9 +2,11 @@
 //! part is drawn by the module named for it; one that is missing says so.
 use super::brush::overlap;
 use super::cards::{self, BLEED};
+use super::choices;
 use super::colors;
 use super::controls::{self, Tool};
 use super::core::Kind;
+use super::fields;
 use super::figures;
 use super::flow::{Way, ROW};
 use super::icons;
@@ -12,10 +14,13 @@ use super::input;
 use super::lists::{self, Line};
 use super::pane::Pane;
 use super::raster::Picture;
+use super::settings;
 use super::table;
 use super::unbuilt::unbuilt;
 use crate::app::hosted::backend::{Amount, Control, Draw, Field, Nest, Parts, Spot, Words};
-use crate::app::hosted::{Captured, Charted, Cursor, FieldResponse, Handled, Image, Row, Span};
+use crate::app::hosted::{
+    Captured, Charted, Cursor, FieldResponse, Handled, Image, Row, Span, Trace,
+};
 use crate::components::chart::ChartSpec;
 use crate::components::level::Level;
 use crate::components::menu::Item;
@@ -23,7 +28,7 @@ use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
 use crate::components::{DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
-use crate::design::{palette, typography::Token};
+use crate::design::{palette, theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Point, Rect};
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,10 +38,6 @@ impl Pane<'_> {
     fn lacks(&mut self, part: &str) -> bool {
         self.missing(part);
         false
-    }
-    /// A missing part with no place of its own.
-    fn without(&self, part: &'static str) {
-        self.core.with(|s| s.missing.push(part));
     }
 }
 
@@ -63,17 +64,17 @@ impl Parts for Pane<'_> {
     fn repaint_after(&self, delay: Duration) {
         self.core.with(|s| s.again(delay));
     }
-    fn copy_text(&self, _value: String) {
-        self.without("copy_text");
+    fn copy_text(&self, value: String) {
+        self.core.with(|s| s.clipboard.copy(value));
     }
-    fn open_url(&self, _url: &str) {
-        self.without("open_url");
+    fn open_url(&self, url: &str) {
+        self.core.with(|s| s.out.links.push(url.to_owned()));
     }
     fn capture_input(&mut self, rect: Rect, _name: &str) -> Captured {
         unbuilt(&self.brush(), rect, "capture_input");
         Captured::default()
     }
-    fn trail(&self) -> Vec<Point> {
+    fn trail(&self) -> Vec<Trace> {
         self.core.with(|s| s.trail.clone())
     }
     fn show_cursor(&mut self, rect: Rect, cursor: Cursor) {
@@ -101,7 +102,7 @@ impl Parts for Pane<'_> {
         self.each_row(height, gap, count, draw);
     }
     fn next_row(&mut self) {
-        self.missing("next_row");
+        self.flow.next_row();
     }
     fn space(&mut self, points: f32) {
         self.flow.space(points);
@@ -212,7 +213,7 @@ impl Parts for Pane<'_> {
                 ToolbarActionKind::Neutral
             }
         };
-        let part = match control {
+        match control {
             Control::Tool {
                 icon,
                 label,
@@ -228,7 +229,7 @@ impl Parts for Pane<'_> {
                     tooltip,
                     kind,
                 };
-                return controls::tool(self, &tool);
+                controls::tool(self, &tool)
             }
             Control::ToolToggle {
                 icon,
@@ -246,7 +247,7 @@ impl Parts for Pane<'_> {
                     tooltip,
                     kind,
                 };
-                return controls::tool(self, &tool);
+                controls::tool(self, &tool)
             }
             Control::Icon {
                 icon,
@@ -261,21 +262,21 @@ impl Parts for Pane<'_> {
                     tooltip,
                     kind: kept(on == Some(true)),
                 };
-                return controls::tool(self, &tool);
+                controls::tool(self, &tool)
             }
             Control::Over {
                 at,
                 icon,
                 label,
                 tooltip,
-            } => return controls::over(self, at, icon, label, tooltip),
+            } => controls::over(self, at, icon, label, tooltip),
             Control::Button {
                 width,
                 label,
                 primary,
-            } => return controls::button(self, width, label, primary),
+            } => controls::button(self, width, label, primary),
             Control::Chip { label, selected } | Control::Tab { label, selected } => {
-                return controls::chip(self, label, selected);
+                controls::chip(self, label, selected)
             }
             Control::ListRow {
                 icon,
@@ -289,15 +290,36 @@ impl Parts for Pane<'_> {
                     note,
                     selected,
                     folded: false,
+                    fills: false,
                 };
-                return controls::answer(&lists::row(self, &line).1);
+                controls::answer(&lists::row(self, &line).1)
             }
-            Control::Link { .. } => "link",
-            Control::Switch { .. } => "switch",
-            Control::Setting { .. } => "setting",
-        };
-        self.missing(part);
-        Row::default()
+            Control::Place {
+                icon,
+                label,
+                selected,
+            } => {
+                let line = Line {
+                    icon: Some(icon),
+                    label,
+                    note: "",
+                    selected,
+                    folded: false,
+                    fills: true,
+                };
+                controls::answer(&lists::row(self, &line).1)
+            }
+            Control::Link { label, url } => controls::link(self, label, url),
+            Control::Act { label, kind } => controls::act(self, label, kind),
+            Control::Switch { label, tooltip, on } => settings::switch(self, label, tooltip, on),
+            Control::SwitchLine { label, hint, on } => settings::switch_line(self, label, hint, on),
+            Control::Setting {
+                label,
+                about,
+                note,
+                on,
+            } => settings::setting(self, (label, about), note, on),
+        }
     }
     fn handle(&mut self, height: f32, name: &str, menu: &[Item<'_>], draw: Draw<'_>) -> Handled {
         cards::handle(self, height, name, menu, draw)
@@ -310,19 +332,39 @@ impl Parts for Pane<'_> {
     }
     fn choice(
         &mut self,
-        _label: &str,
-        _options: &[&str],
-        _chosen: Option<usize>,
-        _missing: &str,
+        label: &str,
+        options: &[&str],
+        chosen: Option<usize>,
+        missing: &str,
     ) -> Option<usize> {
-        self.missing("choice");
-        None
+        choices::choice(self, label, options, chosen, missing, choices::WIDEST)
+    }
+    fn choice_line(
+        &mut self,
+        id: &str,
+        label: &str,
+        hint: Option<&str>,
+        options: &[(&str, bool)],
+    ) -> Option<usize> {
+        settings::choice_line(self, id, label, hint, options)
+    }
+    fn theme_thumbnail(&mut self, rect: Rect, _theme: Theme) {
+        unbuilt(&self.brush(), rect, "theme_thumbnail");
     }
     fn slider(&mut self, _label: &str, _at: &mut usize, _last: usize) -> bool {
         self.lacks("slider")
     }
     fn amount(&mut self, _amount: Amount<'_>, _value: &mut i32) -> bool {
         self.lacks("amount")
+    }
+    fn position(
+        &mut self,
+        _label: &str,
+        _value: &mut f64,
+        _most: f64,
+        _shown: &dyn Fn(f64) -> String,
+    ) -> bool {
+        self.lacks("position")
     }
     fn number(&mut self, _: &str, _value: &mut i32, _ends: (i32, i32), _unit: &str) -> bool {
         self.lacks("number")
@@ -334,11 +376,8 @@ impl Parts for Pane<'_> {
         self.missing("stops");
         None
     }
-    fn field(&mut self, _field: Field<'_>, _text: &mut String) -> FieldResponse {
-        FieldResponse {
-            changed: self.lacks("field"),
-            submitted: false,
-        }
+    fn field(&mut self, field: Field<'_>, text: &mut String) -> FieldResponse {
+        fields::field(self, field, text)
     }
     fn level(&mut self, rect: Rect, _level: &Level<'_>) -> (Rect, Option<i32>) {
         unbuilt(&self.brush(), rect, "level");

@@ -8,10 +8,12 @@ use crate::components::level::Level;
 use crate::components::menu::Item;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
+use crate::components::ChipKind;
 use crate::design::geometry::Radius;
 use crate::design::icons::Icon;
+use crate::design::theme::Theme;
 use crate::design::typography::Token;
-use crate::surface::{Canvas, Ink, Pictures, Point, Rect, Style};
+use crate::surface::{Canvas, Ink, Pictures, Point, Rect, Side, Style};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Duration;
@@ -138,6 +140,17 @@ pub enum Button {
     Secondary,
 }
 
+/// One thing the pointer did, for [`Ui::trail`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Trace {
+    Moved(Point),
+    Pressed(Point, Button),
+    Released(Point, Button),
+    /// It left the window, or the window lost the keyboard: a stroke in
+    /// progress ends here, as its release may never be heard of.
+    Gone,
+}
+
 /// Something done while a [`Ui::capture_input`] part held the input.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Taken {
@@ -157,6 +170,8 @@ pub enum Taken {
 pub struct Captured {
     /// Whether it holds the input. The rest is empty when it does not.
     pub held: bool,
+    /// It was clicked, or a screen reader or the keyboard pressed it.
+    pub activated: bool,
     pub events: Vec<Taken>,
     /// Shift, Ctrl, Alt and Command as they are now, in that order.
     pub modifiers: [bool; 4],
@@ -217,8 +232,19 @@ impl Waker {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     pub clicked: bool,
+    /// Clicked twice in a row. The first click is also a click of its own.
+    pub double_clicked: bool,
     /// The pointer or the keyboard's focus is on it.
     pub pointed: bool,
+}
+
+/// The ground of a [`Ui::framed`] part.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub ground: Ink,
+    pub edge: Option<Ink>,
+    pub radius: f32,
+    pub padding: f32,
 }
 
 impl Context<'_> {
@@ -296,6 +322,11 @@ impl Context<'_> {
     ) {
         self.panel(Panel::Detail { id, width, between }, draw);
     }
+    /// The page's own places down its left side, for one that needs more there
+    /// than [`Context::sidebar`] draws: a button, counts, a note at the foot.
+    pub fn nav_panel(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.panel(Panel::Nav { id, width }, draw);
+    }
     /// A narrow strip of tools down the left side, `width` wide.
     pub fn rail(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
         self.panel(Panel::Rail { id, width }, draw);
@@ -359,7 +390,34 @@ impl Ui<'_> {
         gap: (f32, f32),
         draw: impl FnOnce(&mut Ui<'_>),
     ) {
-        self.nest(Nest::Grid { id, columns, gap }, draw);
+        self.ruled_grid(id, columns, gap, false, draw);
+    }
+    /// [`Ui::grid`] with every other row on a ground of its own, for a table
+    /// of figures read along the row.
+    pub fn striped_grid(
+        &mut self,
+        id: &str,
+        columns: usize,
+        gap: (f32, f32),
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) {
+        self.ruled_grid(id, columns, gap, true, draw);
+    }
+    fn ruled_grid(
+        &mut self,
+        id: &str,
+        columns: usize,
+        gap: (f32, f32),
+        striped: bool,
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) {
+        let grid = Nest::Grid {
+            id,
+            columns,
+            gap,
+            striped,
+        };
+        self.nest(grid, draw);
     }
     pub fn next_row(&mut self) {
         self.0.next_row();
@@ -554,6 +612,55 @@ impl Ui<'_> {
         };
         self.0.press(setting).clicked
     }
+    /// One line of a settings card: a switch at the end, and an explanation
+    /// under the label. Answers a click, so the page can refuse the change.
+    pub fn switch_line(&mut self, label: &str, hint: Option<&str>, on: bool) -> bool {
+        let line = Control::SwitchLine { label, hint, on };
+        self.0.press(line).clicked
+    }
+    /// One line of a settings card with its options side by side, or in a menu
+    /// where they do not fit. Each option says whether it is chosen. Answers
+    /// the index of the one clicked.
+    pub fn choice_line(
+        &mut self,
+        id: &str,
+        label: &str,
+        hint: Option<&str>,
+        options: &[(&str, bool)],
+    ) -> Option<usize> {
+        self.0.choice_line(id, label, hint, options)
+    }
+    /// A small button that says how grave its action is.
+    pub fn action_chip(&mut self, label: &str, kind: ChipKind) -> bool {
+        self.0.press(Control::Act { label, kind }).clicked
+    }
+    /// A raised card as wide as its room, under a title. It must not hold
+    /// another card.
+    pub fn section_card(
+        &mut self,
+        icon: Option<Icon>,
+        title: &str,
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) {
+        self.nest(Nest::Section { icon, title }, draw);
+    }
+    /// A part on a ground of its own, as wide as its room.
+    pub fn framed(&mut self, frame: Frame, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.nest(Nest::Framed(frame), draw);
+    }
+    /// A part drawn in another theme than the page's, to show what it looks
+    /// like. `theme` is a [`Theme::id`], or one of the draft ids an editor
+    /// shows its unsaved work under. The ground is still the page's: draw on a
+    /// [`Ui::framed`] one.
+    pub fn themed(&mut self, theme: u8, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.nest(Nest::Themed(theme), draw);
+    }
+    /// `theme` as a tiny window, for a picker of themes. It is as high as
+    /// [`theme_thumbnail::ASPECT`](crate::components::theme_thumbnail::ASPECT)
+    /// times its width.
+    pub fn theme_thumbnail(&mut self, rect: Rect, theme: Theme) {
+        self.0.theme_thumbnail(rect, theme);
+    }
     /// A place on a line of `last` + 1 steps. Answers whether it moved.
     pub fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool {
         self.0.slider(label, at, last)
@@ -581,9 +688,10 @@ impl Ui<'_> {
     pub fn capture_input(&mut self, rect: Rect, name: &str) -> Captured {
         self.0.capture_input(rect, name)
     }
-    /// Every place the pointer was this frame, in order, for a drawing that
-    /// follows a fast stroke more finely than frames do.
-    pub fn trail(&self) -> Vec<Point> {
+    /// All the pointer did this frame, in order, for a drawing that follows a
+    /// fast stroke more finely than frames do. It is not tied to a place: ask
+    /// [`Pictures::stroke_target`] whether a press was on the drawing.
+    pub fn trail(&self) -> Vec<Trace> {
         self.0.trail()
     }
     /// Shows `cursor` while the pointer is over `rect` and nothing covers it.
@@ -656,6 +764,18 @@ impl Ui<'_> {
             shown: &shown,
         };
         self.0.amount(amount, value)
+    }
+    /// A place between 0 and `most` on a continuous line, such as the time in
+    /// a film, shown beside the track as `shown` puts it. An arrow key moves
+    /// it a hundredth of the way. Answers whether it moved.
+    pub fn position(
+        &mut self,
+        label: &str,
+        value: &mut f64,
+        most: f64,
+        shown: impl Fn(f64) -> String,
+    ) -> bool {
+        self.0.position(label, value, most, &shown)
     }
     /// A slider that rests only at `stops`, each a value and the word under
     /// it. It takes the width there is. Answers the index of a newly chosen
@@ -762,6 +882,15 @@ impl Ui<'_> {
         };
         self.0.press(row)
     }
+    /// One of the page's main places, in a [`Context::nav_panel`].
+    pub fn nav_item(&mut self, icon: Icon, label: &str, selected: bool) -> bool {
+        let place = Control::Place {
+            icon,
+            label,
+            selected,
+        };
+        self.0.press(place).clicked
+    }
     /// [`Ui::list_item`] with a picture of what kind of thing it is.
     pub fn list_item_with(&mut self, icon: Icon, label: &str, selected: bool) -> bool {
         self.list_item_noted(icon, label, "", selected)
@@ -823,6 +952,25 @@ impl Ui<'_> {
         paint: impl FnOnce(&mut dyn Canvas, Rect),
     ) {
         self.draw((width, height), Some(name), paint);
+    }
+    /// A bar filled to `share`, from 0 to 1, with `reading` in it.
+    pub fn progress(&mut self, width: f32, share: f32, reading: &str) {
+        self.figure(width, 18., reading, |canvas, room| {
+            let radius = room.height / 2.;
+            canvas.fill(room, radius, Ink::PANEL);
+            let share = share.clamp(0., 1.);
+            if share > 0. {
+                let filled = Rect {
+                    // Never narrower than its own round ends.
+                    width: (room.width * share).max(room.height),
+                    ..room
+                };
+                canvas.fill(filled, radius, Ink::ACCENT_SOFT);
+            }
+            let at = Point::new(room.x + 8., room.center().y);
+            let anchor = (Side::Start, Side::Middle);
+            canvas.write(at, anchor, Style::Body, 1., reading, Ink::STRONG);
+        });
     }
     /// A decorative drawing of a set size. It has no accessible name, so the
     /// words beside it must say what it shows.
@@ -891,8 +1039,8 @@ impl Ui<'_> {
         name: &str,
         chosen: bool,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
-    ) -> bool {
-        self.paint_button(Some(chosen), Spot::Next(width, height), name, paint)
+    ) -> Row {
+        self.paint_row(Some(chosen), Spot::Next(width, height), name, paint)
     }
     fn paint_button(
         &mut self,
@@ -901,13 +1049,22 @@ impl Ui<'_> {
         name: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> bool {
+        self.paint_row(chosen, spot, name, paint).clicked
+    }
+    fn paint_row(
+        &mut self,
+        chosen: Option<bool>,
+        spot: Spot<'_>,
+        name: &str,
+        paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
+    ) -> Row {
         let mut paint = Some(paint);
         let mut once = |canvas: &mut dyn Canvas, room: Rect, row: Row| {
             if let Some(paint) = paint.take() {
                 paint(canvas, room, row);
             }
         };
-        self.0.painted(spot, name, chosen, &mut once).clicked
+        self.0.painted(spot, name, chosen, &mut once)
     }
     /// A selectable card with a picture over its title and explanation.
     /// `paint` gets the picture's room and the ink that shows selection.

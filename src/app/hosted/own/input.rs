@@ -1,12 +1,7 @@
 //! What a window tells the page, in words no windowing library owns.
+pub use super::super::Button;
 use super::super::{Key, KeyMove, Shortcut};
 use crate::surface::Point;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Button {
-    Primary,
-    Other,
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mods {
@@ -62,6 +57,8 @@ pub enum Cursor {
     #[default]
     Arrow,
     Hand,
+    /// Words can be chosen or typed here.
+    Text,
     /// What a page asked for by name.
     Named(super::super::Cursor),
     Resize(Side),

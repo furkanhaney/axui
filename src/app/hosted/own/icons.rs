@@ -1,12 +1,12 @@
 //! The design system's icons and mark, with this backend's brush as the pen.
 use super::brush::Brush;
 use crate::design::icons::{trace, trace_mark, Icon, Pen};
+use crate::design::palette::Color;
 use crate::surface::{Point, Rect};
-use egui::Color32;
 
-struct Inked<'b, 'a>(&'b Brush<'a>, Color32);
+struct Inked<'b, 'a>(&'b Brush<'a>, Color);
 impl Inked<'_, '_> {
-    fn at(&self, strength: f32) -> Color32 {
+    fn at(&self, strength: f32) -> Color {
         if strength < 1.0 {
             self.1.gamma_multiply(strength)
         } else {
@@ -41,10 +41,10 @@ impl Pen for Inked<'_, '_> {
 }
 
 /// Draws `icon` in the largest square in the middle of `rect`.
-pub fn draw(brush: &Brush<'_>, rect: Rect, icon: Icon, color: Color32) {
+pub fn draw(brush: &Brush<'_>, rect: Rect, icon: Icon, color: Color) {
     trace(&Inked(brush, color), rect, icon);
 }
 /// Rasat's eye, for an app with no icon of its own.
-pub fn mark(brush: &Brush<'_>, rect: Rect, color: Color32, ground: Color32) {
+pub fn mark(brush: &Brush<'_>, rect: Rect, color: Color, ground: Color) {
     trace_mark(&Inked(brush, color), &Inked(brush, ground), rect);
 }

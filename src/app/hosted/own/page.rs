@@ -1,9 +1,9 @@
 //! One window's page: [`Page`] over [`Core`], and what an app asks while it
 //! starts.
-use super::core::{Core, Shot};
-use super::{sheet, sidebar};
+use super::core::{id, Core, Shot};
+use super::{notices, sheet, sidebar};
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
-use crate::app::hosted::backend::{Draw, Page, Panel, Start};
+use crate::app::hosted::backend::{Draw, Field, Page, Panel, Start};
 use crate::app::hosted::{Input, Key, KeyMove, Notice, Shortcut, Waker};
 use crate::app::runtime::Harness;
 use crate::components::search;
@@ -21,15 +21,14 @@ impl Page for Core {
     fn focused(&self) -> bool {
         self.with(|s| s.front)
     }
-    /// There are no text fields yet.
     fn typing(&self) -> bool {
-        false
+        self.with(|s| s.typing())
     }
     fn menu_open(&self) -> bool {
         self.with(|s| s.menu_open())
     }
     fn control_focused(&self) -> bool {
-        self.with(|s| s.focused())
+        self.with(|s| s.focused() && !s.typing())
     }
     fn key_moves(&self) -> Vec<KeyMove> {
         self.with(|s| s.key_moves.clone())
@@ -53,9 +52,8 @@ impl Page for Core {
     fn close(&self) {
         self.with(|s| s.out.close = true);
     }
-    fn notice(&self, _notice: &Notice<'_>) -> bool {
-        self.with(|s| s.missing.push("notice"));
-        false
+    fn notice(&self, notice: &Notice<'_>) -> bool {
+        notices::notice(self, notice)
     }
     fn filter_band(
         &self,
@@ -76,10 +74,8 @@ impl Page for Core {
     fn dropped_files(&self) -> Vec<PathBuf> {
         self.with(|s| std::mem::take(&mut s.dropped))
     }
-    /// No answer: the page stays open, and asks again.
-    fn close_question(&self, _prompt: &ClosePrompt<'_>) -> Option<CloseChoice> {
-        self.with(|s| s.missing.push("close_question"));
-        None
+    fn close_question(&self, prompt: &ClosePrompt<'_>) -> Option<CloseChoice> {
+        notices::close_question(self, prompt)
     }
     /// Leaves the picture to the window, which has the pixels.
     fn capture(&self, harness: &mut Harness, ready: bool) -> bool {
@@ -106,8 +102,11 @@ impl Page for Core {
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>) {
         sheet::show(self, id, title, open, draw);
     }
-    fn search_bar(&self, _id: &str, _query: &mut String, _label: &str) {
-        self.missing("search_bar");
+    fn search_bar(&self, name: &str, query: &mut String, label: &str) {
+        self.actions(id(0, ("actions", name)), &mut |parts| {
+            let focus = false;
+            parts.field(Field::Search { label, focus }, query);
+        });
     }
     fn dialog(&self, id: &str, width: f32, draw: Draw<'_>) -> bool {
         sheet::dialog(self, id, width, draw)

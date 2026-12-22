@@ -351,6 +351,7 @@ pub struct Stroke {
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Press {
+    /// Where the button went down, though the pointer may have moved on since.
     pub at: Point,
     /// Whether it was a button other than the primary one.
     pub other: bool,

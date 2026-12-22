@@ -3,7 +3,7 @@
 use super::backend::{Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
 use super::{
     App, Button, Captured, Charted, Context, Cursor, Edge, Entry, FieldResponse, Handled, Host,
-    Image, Input, Key, KeyMove, Notice, Place, Row, Saved, Shortcut, Span, Taken, Ui, Waker,
+    Image, Input, Key, KeyMove, Notice, Place, Row, Saved, Shortcut, Span, Taken, Trace, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::HostContext;
@@ -285,7 +285,27 @@ fn key_move(event: &egui::Event) -> Option<KeyMove> {
     })
 }
 
-fn taken(event: &egui::Event) -> Option<Taken> {
+/// The toolkit turns the keys for copy and cut into events of their own, which
+/// a far side must get as the keys they were.
+fn taken(event: &egui::Event, modifiers: egui::Modifiers) -> Vec<Taken> {
+    let key = match event {
+        egui::Event::Copy => egui::Key::C,
+        egui::Event::Cut => egui::Key::X,
+        event => return taken_as_is(event).into_iter().collect(),
+    };
+    let press = |pressed| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    [true, false]
+        .into_iter()
+        .filter_map(|down| taken_as_is(&press(down)))
+        .collect()
+}
+fn taken_as_is(event: &egui::Event) -> Option<Taken> {
     match event {
         egui::Event::Text(text) | egui::Event::Paste(text) => Some(Taken::Text(text.clone())),
         egui::Event::PointerButton {
@@ -513,6 +533,13 @@ impl Page for egui::Context {
                     .frame(panel_frame())
                     .show(self, |ui| draw(ui));
             }
+            Panel::Nav { id, width } => {
+                egui::SidePanel::left(id.to_owned())
+                    .resizable(false)
+                    .default_width(width)
+                    .frame(components::panel::nav_panel(false))
+                    .show(self, |ui| draw(ui));
+            }
             Panel::Rail { id, width } => {
                 egui::SidePanel::left(id.to_owned())
                     .resizable(false)
@@ -612,6 +639,7 @@ fn bleeding(p: &egui::Painter, rect: egui::Rect, paint: impl FnOnce(&mut dyn Can
 fn answer(r: &egui::Response) -> Row {
     Row {
         clicked: r.clicked(),
+        double_clicked: r.double_clicked(),
         pointed: r.hovered() || r.has_focus(),
     }
 }
@@ -694,11 +722,13 @@ impl Parts for egui::Ui {
             escape: true,
         };
         self.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
+        let activated = resp.clicked();
         self.input(|i| {
             let (m, p) = (i.modifiers, &i.pointer);
             Captured {
                 held: true,
-                events: i.events.iter().filter_map(taken).collect(),
+                activated,
+                events: i.events.iter().flat_map(|e| taken(e, m)).collect(),
                 modifiers: [m.shift, m.ctrl, m.alt, m.mac_cmd],
                 buttons: [p.primary_down(), p.middle_down(), p.secondary_down()],
                 pointer: p.hover_pos().map(|p| Point::new(p.x, p.y)),
@@ -706,14 +736,19 @@ impl Parts for egui::Ui {
             }
         })
     }
-    fn trail(&self) -> Vec<Point> {
-        let place = |e: &egui::Event| match e {
-            egui::Event::PointerMoved(p) | egui::Event::PointerButton { pos: p, .. } => {
-                Some(Point::new(p.x, p.y))
-            }
-            _ => None,
+    fn trail(&self) -> Vec<Trace> {
+        let trace = |e: &egui::Event| match e {
+            egui::Event::PointerMoved(p) => Some(Trace::Moved(Point::new(p.x, p.y))),
+            egui::Event::PointerGone | egui::Event::WindowFocused(false) => Some(Trace::Gone),
+            event => match taken_as_is(event) {
+                Some(Taken::Button { at, button, down }) if down => {
+                    Some(Trace::Pressed(at, button))
+                }
+                Some(Taken::Button { at, button, .. }) => Some(Trace::Released(at, button)),
+                _ => None,
+            },
         };
-        self.input(|i| i.events.iter().filter_map(place).collect())
+        self.input(|i| i.events.iter().filter_map(trace).collect())
     }
     fn show_cursor(&mut self, rect: Rect, cursor: Cursor) {
         use egui::CursorIcon as C;
@@ -803,6 +838,33 @@ impl Parts for egui::Ui {
             Nest::Card => {
                 components::panel::raised_surface(self, |ui| draw(ui));
             }
+            Nest::Section { icon, title } => {
+                let mut budget = components::PanelBudget::new();
+                components::settings::section_card(self, &mut budget, icon, title, |ui| draw(ui));
+            }
+            Nest::Themed(theme) => {
+                let outer = palette::current_theme();
+                palette::set_current_theme(theme);
+                self.scope(|ui| {
+                    *ui.visuals_mut() = palette::visuals(theme);
+                    draw(ui);
+                });
+                palette::set_current_theme(outer);
+            }
+            Nest::Framed(frame) => {
+                let edge = frame.edge.map_or(egui::Stroke::NONE, |edge| {
+                    egui::Stroke::new(1., color(edge))
+                });
+                egui::Frame::NONE
+                    .fill(color(frame.ground))
+                    .stroke(edge)
+                    .corner_radius(frame.radius)
+                    .inner_margin(margin(frame.padding, frame.padding))
+                    .show(self, |ui| {
+                        ui.set_width(ui.available_width());
+                        draw(ui);
+                    });
+            }
             Nest::Popup(padding) => {
                 let pal = palette::current();
                 egui::Frame::new()
@@ -813,7 +875,10 @@ impl Parts for egui::Ui {
                     .show(self, |ui| draw(ui));
             }
             Nest::Tip(tip) => {
-                self.scope(|ui| draw(ui)).response.on_hover_text(tip);
+                let shown = self.scope(|ui| draw(ui)).response;
+                // Over the content, or a button in it would keep the pointer to itself.
+                self.interact(shown.rect, shown.id.with("tip"), Sense::hover())
+                    .on_hover_text(tip);
             }
             Nest::Sliding(id) => {
                 egui::ScrollArea::horizontal()
@@ -860,11 +925,20 @@ impl Parts for egui::Ui {
                     .auto_shrink([false, false])
                     .show(self, |ui| draw(ui));
             }
-            Nest::Grid { id, columns, gap } => {
-                egui::Grid::new(id)
-                    .num_columns(columns)
-                    .spacing(gap)
-                    .show(self, |ui| draw(ui));
+            Nest::Grid {
+                id,
+                columns,
+                gap,
+                striped,
+            } => {
+                self.scope(|ui| {
+                    ui.visuals_mut().faint_bg_color = palette::current().panel;
+                    egui::Grid::new(id)
+                        .num_columns(columns)
+                        .spacing(gap)
+                        .striped(striped)
+                        .show(ui, |ui| draw(ui));
+                });
             }
         }
     }
@@ -1088,7 +1162,7 @@ impl Parts for egui::Ui {
             Control::Tab { label, selected } => {
                 return Row {
                     clicked: components::segmented_tab(self, label, selected),
-                    pointed: false,
+                    ..Row::default()
                 }
             }
             Control::Icon {
@@ -1107,6 +1181,24 @@ impl Parts for egui::Ui {
                 label,
                 primary: false,
             } => components::button_secondary(self, width, label),
+            Control::SwitchLine { label, hint, on } => {
+                return Row {
+                    clicked: components::settings::switch_line(self, label, hint, on),
+                    ..Row::default()
+                };
+            }
+            Control::Act { label, kind } => components::chip(self, label, kind),
+            Control::Place {
+                icon,
+                label,
+                selected,
+            } => {
+                let clicked = components::nav_item_icon(self, label, Some(icon), selected, 0.);
+                return Row {
+                    clicked,
+                    ..Row::default()
+                };
+            }
             Control::ListRow {
                 icon,
                 label,
@@ -1131,13 +1223,13 @@ impl Parts for egui::Ui {
             } => {
                 return Row {
                     clicked: components::switch_row(self, on, label, Desc(about), note),
-                    pointed: false,
+                    ..Row::default()
                 }
             }
             Control::Chip { label, selected } => {
                 return Row {
                     clicked: components::band_chip(self, label, selected),
-                    pointed: false,
+                    ..Row::default()
                 }
             }
             Control::Switch {
@@ -1171,6 +1263,19 @@ impl Parts for egui::Ui {
         components::inputs::choice_field(self, id, &mut now, name, missing, named);
         now.filter(|_| now != chosen)
     }
+    fn choice_line(
+        &mut self,
+        id: &str,
+        label: &str,
+        hint: Option<&str>,
+        options: &[(&str, bool)],
+    ) -> Option<usize> {
+        components::settings::choice_line(self, id, label, hint, options)
+    }
+    fn theme_thumbnail(&mut self, rect: Rect, theme: Theme) {
+        let painter = self.painter_at(native(rect));
+        components::theme_thumbnail::paint(&painter, native(rect), palette::palette(theme.id()));
+    }
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool {
         let slider = egui::Slider::new(at, 0..=last)
             .show_value(false)
@@ -1183,6 +1288,17 @@ impl Parts for egui::Ui {
         let ends = amount.least..=amount.most;
         let step = f64::from(amount.step);
         components::controls::slider_reading(self, A11y(amount.label), value, ends, step, &shown)
+            .changed()
+    }
+    fn position(
+        &mut self,
+        label: &str,
+        value: &mut f64,
+        most: f64,
+        shown: &dyn Fn(f64) -> String,
+    ) -> bool {
+        let step = most / 100.;
+        components::controls::slider_reading(self, A11y(label), value, 0.0..=most, step, shown)
             .changed()
     }
     fn number(
@@ -1199,10 +1315,7 @@ impl Parts for egui::Ui {
             .changed()
     }
     fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool {
-        let on = self.is_enabled();
-        let r = self.color_edit_button_srgb(rgb);
-        r.widget_info(|| WidgetInfo::labeled(WidgetType::ColorButton, on, label));
-        r.on_hover_text(label).changed()
+        components::color::opaque_color_field(self, rgb, A11y(label)).changed()
     }
     fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
         components::stepped_slider(self, label, stops, chosen)
@@ -1245,6 +1358,7 @@ impl Parts for egui::Ui {
         FieldResponse {
             changed: r.changed(),
             submitted: r.lost_focus() && self.input(|i| i.key_pressed(egui::Key::Enter)),
+            left: r.lost_focus(),
         }
     }
     fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>) {
@@ -1473,21 +1587,31 @@ impl Pictures for egui::Ui {
         let on = self.is_enabled();
         let resp = self.allocate_rect(native(r), egui::Sense::click_and_drag());
         resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
-        let (pressed, down, primary, pos) = self.input(|i| {
-            let p = &i.pointer;
-            let primary = p.button_down(egui::PointerButton::Primary);
-            (p.any_pressed(), p.any_down(), primary, p.interact_pos())
+        let (down, pos, presses) = self.input(|i| {
+            let press = |e: &egui::Event| match *e {
+                egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: true,
+                    ..
+                } => Some((pos, button)),
+                _ => None,
+            };
+            let presses: Vec<_> = i.events.iter().filter_map(press).collect();
+            (i.pointer.any_down(), i.pointer.interact_pos(), presses)
         });
         let point = |p: egui::Pos2| Point::new(p.x, p.y);
         let here = pos.map(point).filter(|_| on);
+        let layer = Some(self.layer_id());
+        let pressed = presses.into_iter().find(|&(at, _)| {
+            on && resp.interact_rect.contains(at) && self.ctx().layer_id_at(at) == layer
+        });
         Stroke {
             hover: resp.hover_pos().map(point),
-            pressed: here
-                .filter(|_| pressed && resp.contains_pointer())
-                .map(|at| Press {
-                    at,
-                    other: !primary,
-                }),
+            pressed: pressed.map(|(at, button)| Press {
+                at: point(at),
+                other: button != egui::PointerButton::Primary,
+            }),
             held: here.filter(|_| down),
             wheel: if resp.hovered() {
                 self.input(|i| i.smooth_scroll_delta.y)

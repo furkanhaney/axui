@@ -61,7 +61,7 @@ fn the_scan_catches_a_leak() {
 mod desktop {
     #[cfg(feature = "accesskit")]
     use axui::app::hosted::Place;
-    use axui::app::hosted::{Context, Image, Span, Ui};
+    use axui::app::hosted::{Button, Context, Image, Span, Trace, Ui};
     use axui::design::typography::Token;
     use axui::surface::{Grab, Grid, Ink, Pictures, Point, Readout, Rect, Role, Side, Style};
     use axui::surface::{Surface, Tile, Tone};
@@ -510,6 +510,36 @@ mod desktop {
     }
 
     #[test]
+    fn a_position_moves_by_a_hundredth_from_the_keyboard() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut at = 10.;
+        let mut all = Vec::new();
+        for events in [
+            Vec::new(),
+            key(Key::Tab, true),
+            key(Key::ArrowRight, true),
+            key(Key::Home, true),
+            key(Key::End, true),
+        ] {
+            let mut moved = false;
+            let draw = |ui: &mut Ui<'_>| {
+                moved |= ui.position("Timeline", &mut at, 50., |v| format!("{v:.1}"));
+            };
+            let _ = frame(&ctx, events, draw, true);
+            all.push((at, moved));
+        }
+        let expected = [
+            (10., false),
+            (10., false),
+            (10.5, true),
+            (0., true),
+            (50., true),
+        ];
+        assert_eq!(all, expected);
+    }
+
+    #[test]
     fn a_ruled_line_lights_up_even_under_its_own_button() {
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);
@@ -709,7 +739,192 @@ mod desktop {
         let events = moves.map(|(x, y)| Event::PointerMoved(Pos2::new(x, y)));
         let mut trail = Vec::new();
         let _ = frame(&ctx, events.to_vec(), |ui| trail = ui.trail(), true);
-        assert_eq!(trail, moves.map(|(x, y)| Point::new(x, y)));
+        assert_eq!(trail, moves.map(|(x, y)| Trace::Moved(Point::new(x, y))));
+        let on = Pos2::new(60., 50.);
+        let mut events = button(on, true);
+        events.push(Event::PointerMoved(Pos2::new(90., 60.)));
+        events.extend(button(Pos2::new(90., 60.), false));
+        events.push(Event::PointerGone);
+        let _ = frame(&ctx, events, |ui| trail = ui.trail(), true);
+        trail.retain(|t| !matches!(t, Trace::Moved(_)));
+        let (down, up) = (Point::new(60., 50.), Point::new(90., 60.));
+        let (down, up) = (
+            Trace::Pressed(down, Button::Primary),
+            Trace::Released(up, Button::Primary),
+        );
+        assert_eq!(trail, [down, up, Trace::Gone]);
+    }
+
+    /// Both ends of a quick click can fall between two frames, with the
+    /// pointer already elsewhere by the second.
+    #[test]
+    fn a_press_says_where_it_was_and_with_which_button() {
+        let ctx = egui::Context::default();
+        let _ = frame(
+            &ctx,
+            Vec::new(),
+            |ui| _ = ui.stroke_target(AREA, "Grid"),
+            true,
+        );
+        for (which, other) in [
+            (PointerButton::Primary, false),
+            (PointerButton::Secondary, true),
+        ] {
+            let at = |pos, pressed| Event::PointerButton {
+                pos,
+                button: which,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            let (on, off) = (Pos2::new(60., 50.), Pos2::new(300., 200.));
+            let events = vec![
+                Event::PointerMoved(on),
+                at(on, true),
+                at(on, false),
+                Event::PointerMoved(off),
+            ];
+            let mut stroke = axui::surface::Stroke::default();
+            let draw = |ui: &mut Ui<'_>| stroke = ui.stroke_target(AREA, "Grid");
+            let _ = frame(&ctx, events, draw, true);
+            let press = stroke.pressed.expect("it was on the grid");
+            assert_eq!((press.at, press.other), (Point::new(60., 50.), other));
+            assert_eq!(stroke.held, None);
+        }
+    }
+
+    #[test]
+    fn a_field_says_when_the_keyboard_leaves_it() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let (mut first, mut second) = (String::new(), String::new());
+        let mut left = Vec::new();
+        for events in [
+            Vec::new(),
+            key(Key::Tab, true),
+            vec![Event::Text("7".to_owned())],
+            key(Key::Tab, true),
+            Vec::new(),
+            key(Key::Enter, true),
+            Vec::new(),
+        ] {
+            let draw = |ui: &mut Ui<'_>| {
+                let a = ui.entry(90., &mut first, "First", "");
+                let b = ui.entry(90., &mut second, "Second", "");
+                left.push((a.left, a.submitted, b.left, b.submitted));
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        let count = |f: fn(&(bool, bool, bool, bool)) -> bool| left.iter().filter(|l| f(l)).count();
+        assert_eq!(first, "7");
+        assert_eq!([count(|l| l.0), count(|l| l.1)], [1, 0], "{left:?}");
+        assert_eq!([count(|l| l.2), count(|l| l.3)], [1, 1], "{left:?}");
+    }
+
+    #[test]
+    fn a_part_in_another_theme_leaves_the_page_in_its_own() {
+        use axui::app::hosted::Frame;
+        use axui::design::{palette, theme::Theme};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        palette::set_current_theme(Theme::DARK.id());
+        let mut inks = Vec::new();
+        let draw = |ui: &mut Ui<'_>| {
+            let frame = Frame {
+                ground: Ink::PAGE,
+                edge: None,
+                radius: 4.,
+                padding: 8.,
+            };
+            ui.themed(Theme::LIGHT.id(), |ui| {
+                inks.push(palette::current_theme());
+                ui.framed(frame, |ui| ui.label("Light"));
+            });
+            inks.push(palette::current_theme());
+        };
+        let shapes = frame(&ctx, Vec::new(), draw, true).shapes;
+        assert_eq!(inks, [Theme::LIGHT.id(), Theme::DARK.id()]);
+        let light = palette::palette(Theme::LIGHT.id()).bg;
+        assert!(shapes
+            .iter()
+            .any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == light)));
+    }
+
+    #[test]
+    fn a_painted_choice_tells_one_click_from_two() {
+        let ctx = egui::Context::default();
+        let on = Pos2::new(20., 20.);
+        let (mut one, mut two) = (0, 0);
+        let mut events = vec![Vec::new()];
+        for _ in 0..2 {
+            events.push(button(on, true));
+            events.push(button(on, false));
+        }
+        for events in events {
+            let draw = |ui: &mut Ui<'_>| {
+                let row = ui.painted_choice(60., 40., "Forest", false, |_, _, _| {});
+                one += usize::from(row.clicked);
+                two += usize::from(row.double_clicked);
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        assert_eq!((one, two), (2, 1));
+    }
+
+    #[test]
+    fn a_settings_card_answers_its_lines() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let (mut switched, mut picked) = (0, Vec::new());
+        for events in [
+            Vec::new(),
+            key(Key::Tab, true),
+            key(Key::Space, true),
+            key(Key::Tab, true),
+            key(Key::Tab, true),
+            key(Key::Space, true),
+        ] {
+            let draw = |ui: &mut Ui<'_>| {
+                ui.section_card(None, "Look", |ui| {
+                    switched += usize::from(ui.switch_line("Compact", None, false));
+                    let modes = [("Light", true), ("Dark", false)];
+                    picked.extend(ui.choice_line("mode", "Mode", None, &modes));
+                });
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        assert_eq!((switched, picked), (1, vec![1]));
+    }
+
+    #[test]
+    fn a_tip_shows_over_a_button_and_leaves_it_working() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        ctx.style_mut(|s| {
+            s.interaction.tooltip_delay = 0.;
+            s.interaction.show_tooltips_only_when_still = false;
+        });
+        let on = Pos2::new(24., 20.);
+        let (mut shown, mut clicks) = (false, 0);
+        for events in [
+            Vec::new(),
+            vec![Event::PointerMoved(on)],
+            Vec::new(),
+            Vec::new(),
+            button(on, true),
+            button(on, false),
+        ] {
+            let draw = |ui: &mut Ui<'_>| {
+                ui.tip("What it does", |ui| {
+                    clicks += usize::from(ui.chip("Do it", false))
+                });
+            };
+            let output = frame(&ctx, events, draw, true);
+            shown |= output.shapes.iter().any(
+                |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "What it does"),
+            );
+        }
+        assert!(shown, "the tip");
+        assert_eq!(clicks, 1);
     }
 
     #[test]
@@ -856,7 +1071,7 @@ mod desktop {
     /// Arrows and Escape go to it like any key; Tab still lets go.
     #[test]
     fn a_part_that_captures_input_holds_it_until_let_go() {
-        use axui::app::hosted::{Button, Key as K, Taken};
+        use axui::app::hosted::{Key as K, Taken};
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);
         let on = Pos2::new(60., 50.);
@@ -868,6 +1083,7 @@ mod desktop {
             (key(Key::Escape, true), true),
             (vec![Event::Text("ğü".to_owned())], true),
             (key(Key::F7, false), true),
+            (vec![Event::Copy], true),
             (key(Key::Tab, true), false),
             (Vec::new(), false),
             (button(on, true), true),
@@ -894,7 +1110,13 @@ mod desktop {
         assert_eq!(down(4), (K::Escape, true));
         assert_eq!(down(6), (K::F7, false));
         assert_eq!(seen[5].events, [Taken::Text("ğü".to_owned())]);
+        let copied = seen[7].events.iter().map(|e| match e {
+            Taken::Key(k) => (k.key, k.down),
+            other => panic!("{other:?}"),
+        });
+        assert_eq!(copied.collect::<Vec<_>>(), [(K::C, true), (K::C, false)]);
         assert_eq!(seen[1].buttons, [true, false, false]);
+        assert!(!seen[1].activated && seen[2].activated);
         let at = Point::new(60., 50.);
         let release = Taken::Button {
             at,
@@ -915,6 +1137,40 @@ mod desktop {
             let _ = frame(&ctx, events, draw, true);
         }
         assert_eq!(answers, [None, None, Some(2)]);
+    }
+
+    /// One line fills its room to the last letter that fits; more lines break
+    /// between words.
+    #[test]
+    fn a_line_too_long_is_cut_at_its_end_and_not_at_a_word() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let text = "short extraordinarilylongword";
+        let place = Rect {
+            x: 0.,
+            y: 0.,
+            width: 120.,
+            height: 60.,
+        };
+        let mut shown = |lines| {
+            let draw = |ui: &mut Ui<'_>| {
+                ui.text_at(place, Token::Body, text, Ink::STRONG, lines, false);
+            };
+            let shapes = frame(&ctx, Vec::new(), draw, true).shapes;
+            let rows = shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text().starts_with("short") => {
+                    Some(t.galley.rows.iter().map(|r| r.text()).collect::<Vec<_>>())
+                }
+                _ => None,
+            });
+            rows.expect("it is drawn")
+        };
+        let one = shown(1);
+        assert!(
+            one.len() == 1 && one[0].starts_with("short extra"),
+            "{one:?}"
+        );
+        assert_eq!(shown(2)[0].trim(), "short");
     }
 
     #[test]

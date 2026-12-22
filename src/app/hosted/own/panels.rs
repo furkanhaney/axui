@@ -11,9 +11,8 @@ use crate::app::hosted::{Cursor, Edge, Place};
 use crate::components::page::MARGIN;
 use crate::components::BAND_CONTROL_H;
 use crate::design::geometry::Pad;
-use crate::design::palette;
+use crate::design::palette::{self, Color};
 use crate::surface::{Point, Rect};
-use egui::Color32;
 
 const PANEL: (f32, f32) = (Pad::Panel.pt() as f32, Pad::Panel.pt() as f32);
 const BAND: (f32, f32) = (Pad::Panel.pt() as f32, Pad::Snug.pt() as f32);
@@ -57,7 +56,7 @@ impl Core {
     }
 
     /// A strip as tall as its content was the last time, on `ground`.
-    fn band(&self, own: Id, wall: Wall, ground: Color32, pad: (f32, f32), draw: Draw<'_>) {
+    fn band(&self, own: Id, wall: Wall, ground: Color, pad: (f32, f32), draw: Draw<'_>) {
         let known = self.with(|s| s.measured(own).map(|sizes| sizes[0]));
         let rect = self.take(wall, known.unwrap_or(0.0));
         self.ground(rect, wall, ground);
@@ -69,7 +68,7 @@ impl Core {
     }
 
     /// The page's actions: one row, whose parts say how far apart they are.
-    fn actions(&self, own: Id, draw: Draw<'_>) {
+    pub fn actions(&self, own: Id, draw: Draw<'_>) {
         let known = self.with(|s| s.measured(own).map(|sizes| sizes[0]));
         let rect = self.take(Wall::Top, known.unwrap_or(0.0));
         self.ground(rect, Wall::Top, palette::current().bg);
@@ -82,7 +81,7 @@ impl Core {
     }
 
     /// Fills a strip and draws the line between it and the page.
-    fn ground(&self, rect: Rect, wall: Wall, ground: Color32) {
+    fn ground(&self, rect: Rect, wall: Wall, ground: Color) {
         let brush = Brush::new(self, rect);
         brush.fill(rect, 0.0, ground);
         let (left, right) = (rect.x, rect.right());
@@ -103,6 +102,21 @@ impl Core {
         self.ground(rect, wall, palette::current().panel);
         let flow = Flow::down(within(rect, pad));
         draw(&mut Pane::new(self, own, flow, true).clipped(rect));
+    }
+
+    /// Places to go, on a well at the left.
+    fn nav(&self, own: Id, width: f32, draw: Draw<'_>) {
+        let rect = self.take(Wall::Left, width);
+        self.ground(rect, Wall::Left, palette::current().well);
+        let pad = |pad: Pad| f32::from(pad.pt());
+        let (left, top) = (pad(Pad::Dialog), pad(Pad::Snug));
+        let room = Rect {
+            x: rect.x + left,
+            y: rect.y + top,
+            width: (rect.width - left - pad(Pad::Card)).max(0.0),
+            height: (rect.height - top - pad(Pad::Dialog)).max(0.0),
+        };
+        draw(&mut Pane::new(self, own, Flow::down(room), true).clipped(rect));
     }
 
     /// A panel down a side that scrolls and whose edge can be dragged.
@@ -168,7 +182,8 @@ impl Core {
         });
     }
 
-    fn floating(&self, own: Id, place: Place, draw: Draw<'_>) {
+    /// A part over the page, as large as its content.
+    pub fn floating(&self, own: Id, layer: u8, place: Place, draw: &mut dyn FnMut(&mut Pane<'_>)) {
         let window = self.with(|s| s.window());
         let known = self.with(|s| s.measured(own).map(|m| (m[0], m[1])));
         let (width, height) = known.unwrap_or((0.0, 0.0));
@@ -183,15 +198,16 @@ impl Core {
             width,
             height,
         };
-        self.on_layer(layer::FLOATING, || {
+        self.on_layer(layer, || {
             let room = Rect {
                 width: window.width,
                 height: window.height,
                 ..rect
             };
             let mut pane = Pane::new(self, own, Flow::down(room), true).clipped(window);
-            // What is under it does not hear the pointer.
-            pane.sense(overlap(rect, window), Kind::Ground, "", false);
+            // What is under it does not hear the pointer. It is no ground, as
+            // the page does not wait on it and Tab may leave it.
+            pane.sense(overlap(rect, window), Kind::Label, "", false);
             draw(&mut pane);
             let (width, height) = pane.flow.used();
             self.with(|s| s.measure(own, vec![width, height]));
@@ -227,6 +243,9 @@ impl Core {
                 let pad = (f32::from(Pad::Tight.pt()), f32::from(Pad::Snug.pt()));
                 self.side(id(0, ("rail", name)), Wall::Left, width, pad, draw);
             }
+            Panel::Nav { id: name, width } => {
+                self.nav(id(0, ("nav", name)), width, draw);
+            }
             Panel::List {
                 id: name,
                 width,
@@ -253,7 +272,8 @@ impl Core {
                 self.column(id(0, ("scroll", name)), rect, width, !disabled, draw);
             }
             Panel::Floating { id: name, place } => {
-                self.floating(id(0, ("floating", name)), place, draw);
+                let own = id(0, ("floating", name));
+                self.floating(own, layer::FLOATING, place, &mut |pane| draw(pane));
             }
         }
     }

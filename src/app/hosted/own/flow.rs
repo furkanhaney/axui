@@ -40,6 +40,33 @@ pub struct Flow {
     rows: Vec<f32>,
     /// How far the parts reach, from the room's corner.
     used: (f32, f32),
+    /// The columns of a grid, which is a row that starts anew when told to.
+    cells: Option<Cells>,
+}
+
+#[derive(Clone, Debug)]
+struct Cells {
+    /// The widths of the columns the last time, and as they are now.
+    expected: Vec<f32>,
+    widths: Vec<f32>,
+    /// The column the next cell goes in.
+    next: usize,
+}
+impl Cells {
+    /// The least a column takes.
+    const LEAST: f32 = 40.0;
+
+    /// Counts a cell and answers how wide its column is.
+    fn fill(&mut self, width: f32) -> f32 {
+        if self.next == self.widths.len() {
+            self.widths.push(Self::LEAST);
+        }
+        let column = &mut self.widths[self.next];
+        *column = column.max(width);
+        let expected = self.expected.get(self.next).copied().unwrap_or(0.0);
+        self.next += 1;
+        column.max(expected)
+    }
 }
 
 impl Flow {
@@ -66,7 +93,36 @@ impl Flow {
             expected: expected.to_vec(),
             rows: vec![ROW],
             used: (0.0, 0.0),
+            cells: None,
         }
+    }
+    /// A grid of cells, whose columns had these widths the last time.
+    pub fn in_columns(self, count: usize, expected: &[f32]) -> Self {
+        let cells = Cells {
+            expected: expected.to_vec(),
+            widths: vec![Cells::LEAST; count],
+            next: 0,
+        };
+        Self {
+            cells: Some(cells),
+            ..self
+        }
+    }
+    /// The widths of a grid's columns.
+    pub fn columns(&self) -> &[f32] {
+        self.cells.as_ref().map_or(&[], |cells| &cells.widths)
+    }
+    /// Ends a row of a grid; anywhere else there are none.
+    pub fn next_row(&mut self) {
+        if let Some(cells) = &mut self.cells {
+            cells.next = 0;
+            self.new_line();
+        }
+    }
+    fn new_line(&mut self) {
+        self.at = Point::new(self.room.x, self.at.y + self.row() + self.gap.1);
+        self.rows.push(ROW);
+        self.fresh = true;
     }
 
     /// A row whose parts hang from its top, or a page whose parts start at
@@ -141,9 +197,7 @@ impl Flow {
     /// Goes to a new line when a part this wide has no room on this one.
     pub fn make_room(&mut self, width: f32) {
         if self.wraps && !self.fresh && width > self.left().width + 0.01 {
-            self.at = Point::new(self.room.x, self.at.y + self.row() + self.gap.1);
-            self.rows.push(ROW);
-            self.fresh = true;
+            self.new_line();
         }
     }
 
@@ -176,10 +230,11 @@ impl Flow {
                     width,
                     height,
                 };
+                let taken = self.cells.as_mut().map_or(width, |cells| cells.fill(width));
                 self.at.x = if back {
                     rect.x - self.gap.0
                 } else {
-                    rect.right() + self.gap.0
+                    rect.x + taken + self.gap.0
                 };
                 rect
             }
@@ -232,12 +287,15 @@ impl Flow {
         if self.way == Way::Down {
             return self.used;
         }
-        let gaps = (self.rows.len() - 1) as f32 * self.gap.1;
-        (self.used.0, self.rows.iter().sum::<f32>() + gaps)
+        let rows = self.rows();
+        let gaps = rows.len().saturating_sub(1) as f32 * self.gap.1;
+        (self.used.0, rows.iter().sum::<f32>() + gaps)
     }
     /// The heights to give [`Flow::new`] the next time.
     pub fn rows(&self) -> &[f32] {
-        &self.rows
+        // A grid's last row may only have been ended.
+        let empty = usize::from(self.cells.is_some() && self.fresh);
+        &self.rows[..self.rows.len() - empty]
     }
 }
 

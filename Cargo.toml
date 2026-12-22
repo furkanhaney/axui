@@ -27,7 +27,7 @@ wgpu = ["app", "eframe?/wgpu", "dep:wgpu"]
 
 # A second desktop backend for hosted apps, drawn by Axui itself with no egui
 # context. Unfinished; `AXUI_BACKEND=own` chooses it at run time.
-own-backend = ["app", "dep:softbuffer", "winit/x11", "winit/wayland", "winit/wayland-dlopen"]
+own-backend = ["app", "dep:softbuffer", "dep:arboard", "dep:webbrowser", "winit/x11", "winit/wayland", "winit/wayland-dlopen"]
 
 # Documentation pages for every component, drawn by the Components app.
 gallery = []
@@ -66,6 +66,9 @@ unsafe_code = "deny"
 # For `own-backend`. `app` turns it on too, which adds nothing: eframe already
 # brings the same crate with the same features.
 winit = { version = "0.30", default-features = false, features = ["rwh_06"], optional = true }
+# The versions eframe already brings.
+arboard = { version = "3.6", default-features = false, optional = true }
+webbrowser = { version = "1", optional = true }
 softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]

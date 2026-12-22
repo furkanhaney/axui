@@ -23,10 +23,16 @@ pub struct Line<'a> {
     pub selected: bool,
     /// Only the icon shows, and the label is its tooltip.
     pub folded: bool,
+    /// Its ground goes on to the panel's edges.
+    pub fills: bool,
 }
 
 pub fn row(pane: &mut Pane<'_>, line: &Line<'_>) -> (Id, Response) {
-    let rect = pane.flow.place(pane.flow.left().width, Height::Row.pt());
+    let inner = pane.flow.place(pane.flow.left().width, Height::Row.pt());
+    let mut rect = inner;
+    if line.fills {
+        (rect.x, rect.width) = (pane.clip.x, pane.clip.width);
+    }
     // The next row touches this one.
     pane.flow.space(-pane.flow.gap.1);
     let (id, response) = pane.sense(rect, Kind::Button, line.label, false);
@@ -57,9 +63,9 @@ pub fn row(pane: &mut Pane<'_>, line: &Line<'_>) -> (Id, Response) {
     } else {
         lerp_color(pal.fg_faint, pal.fg_dim, t)
     };
-    let mut at = Point::new(rect.x + INSET, rect.center().y);
+    let mut at = Point::new(inner.x + INSET, rect.center().y);
     if line.folded {
-        at.x = rect.center().x - ICON / 2.0;
+        at.x = inner.center().x - ICON / 2.0;
     }
     if let Some(icon) = line.icon {
         let middle = at.offset(ICON / 2.0, 0.0);
@@ -68,12 +74,12 @@ pub fn row(pane: &mut Pane<'_>, line: &Line<'_>) -> (Id, Response) {
     }
     let mut cut = line.folded;
     if !line.folded {
-        let room = (rect.right() - INSET - at.x).max(0.0);
+        let room = (inner.right() - INSET - at.x).max(0.0);
         let face = Face::scaled(Token::Control, NAV_LABEL_SCALE);
         let (run, short) = brush.shortened(face, line.label, room, 1);
         brush.put(&run, at.offset(0.0, -run.height / 2.0), ink);
         cut = short;
-        let end = Point::new(rect.right() - 12.0, rect.center().y);
+        let end = Point::new(inner.right() - 12.0, rect.center().y);
         brush.text(end, END, Token::Caption, line.note, pal.fg_dim);
     }
     if cut && response.hover.is_some() {

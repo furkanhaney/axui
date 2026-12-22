@@ -1,16 +1,14 @@
 //! Colours, from the design system's palettes to the rasteriser's paint. The
-//! palettes hold egui's `Color32`; past this file and the controls that mix
-//! those colours, nothing knows the type.
+//! palettes' own type is `palette::Color`; only here is one taken apart.
 use super::raster::Paint;
-use crate::design::palette::{self, Palette};
+use crate::design::palette::{self, Color, Palette};
 use crate::surface::{Ink, Role};
-use egui::Color32;
 
-pub fn paint(color: Color32) -> Paint {
+pub fn paint(color: Color) -> Paint {
     color.to_srgba_unmultiplied()
 }
 
-pub fn of(ink: Ink) -> Color32 {
+pub fn of(ink: Ink) -> Color {
     let full = role(ink.role, palette::current());
     if ink.alpha == u8::MAX {
         full
@@ -19,7 +17,7 @@ pub fn of(ink: Ink) -> Color32 {
     }
 }
 
-fn role(role: Role, pal: &Palette) -> Color32 {
+fn role(role: Role, pal: &Palette) -> Color {
     match role {
         Role::Page => pal.bg,
         Role::Well => pal.well,
@@ -38,6 +36,6 @@ fn role(role: Role, pal: &Palette) -> Color32 {
         Role::HoverGround => pal.hover_ground(),
         Role::ChosenGround => pal.selected_ground(),
         Role::Series(place) => crate::components::chart::categorical(usize::from(place)),
-        Role::Own(r, g, b) => Color32::from_rgb(r, g, b),
+        Role::Own(r, g, b) => palette::color([r, g, b]),
     }
 }

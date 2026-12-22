@@ -247,7 +247,7 @@ fn rails(
     if let Some(pointer) = response.drag {
         let along = if down { pointer.y } else { pointer.x };
         let hold = pane.core.with(|s| {
-            let began = s.stroke().0.is_some();
+            let began = s.pressed_now();
             let on = (along - top).clamp(0.0, thumb);
             // A press beside the thumb brings its middle there.
             let hold = if on == along - top { on } else { thumb / 2.0 };

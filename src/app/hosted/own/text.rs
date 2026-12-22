@@ -5,11 +5,12 @@ use super::raster::{Mask, Paint};
 use crate::design::typography::{FamilyRole, RealWeight, Token};
 use crate::text::unicode::{Layout, LayoutOptions, Presentation, TextSystem};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 
 /// The most the layout engine takes, in physical pixels.
-const WIDEST: f32 = 4096.0;
-const TALLEST: f32 = 2048.0;
+pub const WIDEST: f32 = 4096.0;
+pub const TALLEST: f32 = 2048.0;
 /// Runs kept before those the last frame did not use are dropped.
 const KEPT: usize = 512;
 
@@ -194,6 +195,39 @@ impl Text {
         };
         self.runs.insert(key, kept);
         run
+    }
+
+    /// Which fonts there are; it changes when more are found.
+    pub fn fonts(&self) -> u64 {
+        self.system.generation()
+    }
+    /// What moves about in a layout of [`Text::editable`].
+    pub fn system(&mut self) -> &mut TextSystem {
+        &mut self.system
+    }
+    /// Words laid out for a caret to move in, at a physical size.
+    pub fn editable(&mut self, words: &str, options: LayoutOptions) -> Layout {
+        let layout = Layout::new(&mut self.system, words, options);
+        if layout.missing_glyphs() > 0 && self.search() {
+            return Layout::new(&mut self.system, words, options);
+        }
+        layout
+    }
+    /// What a layout shows of itself: the ground of the bytes `chosen`, if
+    /// any are, and the letters.
+    pub fn masks(
+        &mut self,
+        layout: &Layout,
+        chosen: &Range<usize>,
+    ) -> (Option<Rc<Mask>>, Rc<Mask>) {
+        const NONE: [u8; 4] = [0; 4];
+        let mut draw = |chosen: Range<usize>, ink, ground| {
+            let image = layout.raster(&mut self.system, chosen, None, ink, ground);
+            // As the desktop draws a field: the letters as they are.
+            Rc::new(mask((image.width, image.height), &image.pixels, true))
+        };
+        let ground = (!chosen.is_empty()).then(|| draw(chosen.clone(), NONE, [255; 4]));
+        (ground, draw(0..0, [255; 4], NONE))
     }
 
     /// Adds the system's Chinese face, once and only when something needs it:

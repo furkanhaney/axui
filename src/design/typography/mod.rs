@@ -849,7 +849,8 @@ impl Token {
         // Ellipsize rather than hard-clip the final row: a cut glyph amputates mid-letter and
         // says nothing, "…" says the sentence continues (the `text clipped, not ellipsized`
         // ratchet exists for exactly this).
-        job.wrap.break_anywhere = false;
+        // One line has no word to keep whole for the next, so it uses all its room.
+        job.wrap.break_anywhere = max_rows == 1;
         painter.layout_job(job)
     }
 

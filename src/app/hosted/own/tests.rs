@@ -245,7 +245,7 @@ fn a_picture_is_painted_once_named_and_kept_inside() {
 fn a_target_tells_the_buttons_apart_and_a_part_leaves_it_the_click() {
     for (button, disabled) in [
         (Button::Primary, false),
-        (Button::Other, false),
+        (Button::Secondary, false),
         (Button::Primary, true),
     ] {
         let mut bench = Bench::new();
@@ -261,13 +261,13 @@ fn a_target_tells_the_buttons_apart_and_a_part_leaves_it_the_click() {
         }
         let here = |hit: bool| Vec::from_iter((hit && !disabled).then_some(Point::new(60.0, 50.0)));
         assert_eq!(clicks, here(button == Button::Primary));
-        assert_eq!(others, here(button == Button::Other));
+        assert_eq!(others, here(button == Button::Secondary));
     }
 }
 
 #[test]
 fn a_stroke_is_followed_off_its_target_and_ends_on_release() {
-    for button in [Button::Primary, Button::Other] {
+    for button in [Button::Primary, Button::Secondary] {
         let batches = [
             vec![],
             vec![at(60.0, 50.0), Event::Button(button, true)],
@@ -292,7 +292,7 @@ fn a_stroke_is_followed_off_its_target_and_ends_on_release() {
             }
             let off = stroke.then_some(outside);
             assert_eq!(held, [None, Some(inside), off, None, None]);
-            let other = button == Button::Other;
+            let other = button == Button::Secondary;
             let want = Press { at: inside, other };
             assert_eq!(pressed, Vec::from_iter(stroke.then_some(want)));
         }
@@ -626,13 +626,12 @@ fn a_shot_waits_for_the_page_to_settle_and_then_closes_it() {
 fn a_part_that_is_missing_says_so() {
     let mut bench = Bench::new();
     bench.frame(&[], |ctx| {
-        ctx.search_bar("find", &mut String::new(), "Find");
         ctx.body(false, |ui| {
-            ui.link("Rasat", "https://example.com");
             ui.slider("Speed", &mut 1, 3);
+            ui.color("Ink", &mut [0; 3]);
         });
     });
-    for part in ["search_bar", "link", "slider"] {
+    for part in ["slider", "color"] {
         assert!(bench.wrote(&format!("not built yet: {part}")), "{part}");
     }
 }

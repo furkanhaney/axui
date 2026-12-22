@@ -9,8 +9,8 @@
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
 use super::{
-    Captured, Charted, Cursor, Edge, Entry, FieldResponse, Handled, Image, Input, Key, KeyMove,
-    Notice, Place, Row, Shortcut, Span, Waker,
+    Captured, Charted, Cursor, Edge, Entry, FieldResponse, Frame, Handled, Image, Input, Key,
+    KeyMove, Notice, Place, Row, Shortcut, Span, Trace, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
@@ -21,7 +21,7 @@ use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
-use crate::components::{DialogFooter, ToolbarActionKind};
+use crate::components::{ChipKind, DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Pictures, Point, Rect};
@@ -60,6 +60,11 @@ pub enum Panel<'a> {
         width: f32,
     },
     /// A narrow strip of tools on the left.
+    /// Places to go, beside everything else.
+    Nav {
+        id: &'a str,
+        width: f32,
+    },
     Rail {
         id: &'a str,
         width: f32,
@@ -152,6 +157,14 @@ pub enum Nest<'a> {
     /// the pointer is on it, and a hairline closes it.
     Ruled(f32, f32),
     Card,
+    /// A raised card under a title.
+    Section {
+        icon: Option<Icon>,
+        title: &'a str,
+    },
+    /// Drawn in the theme with this palette id, not the page's.
+    Themed(u8),
+    Framed(Frame),
     Popup(f32),
     Tip(&'a str),
     Sliding(&'a str),
@@ -174,6 +187,8 @@ pub enum Nest<'a> {
         id: &'a str,
         columns: usize,
         gap: (f32, f32),
+        /// Every other row lies on a ground of its own.
+        striped: bool,
     },
 }
 
@@ -245,6 +260,23 @@ pub enum Control<'a> {
         tooltip: &'a str,
         on: bool,
     },
+    /// A settings line with a switch at its end.
+    SwitchLine {
+        label: &'a str,
+        hint: Option<&'a str>,
+        on: bool,
+    },
+    /// A small button that says how grave it is.
+    Act {
+        label: &'a str,
+        kind: ChipKind,
+    },
+    /// A place in a [`Panel::Nav`].
+    Place {
+        icon: Icon,
+        label: &'a str,
+        selected: bool,
+    },
     ListRow {
         icon: Option<Icon>,
         label: &'a str,
@@ -305,7 +337,7 @@ pub trait Parts: Pictures {
     fn copy_text(&self, value: String);
     fn open_url(&self, url: &str);
     fn capture_input(&mut self, rect: Rect, name: &str) -> Captured;
-    fn trail(&self) -> Vec<Point>;
+    fn trail(&self) -> Vec<Trace>;
     fn show_cursor(&mut self, rect: Rect, cursor: Cursor);
 
     fn nest(&mut self, how: Nest<'_>, draw: Draw<'_>);
@@ -357,8 +389,25 @@ pub trait Parts: Pictures {
         chosen: Option<usize>,
         missing: &str,
     ) -> Option<usize>;
+    fn choice_line(
+        &mut self,
+        id: &str,
+        label: &str,
+        hint: Option<&str>,
+        options: &[(&str, bool)],
+    ) -> Option<usize>;
+    fn theme_thumbnail(&mut self, rect: Rect, theme: Theme);
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool;
     fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool;
+    /// A slider over the fractions from 0 to `most`, as wide as its room. An
+    /// arrow key moves it a hundredth of the way.
+    fn position(
+        &mut self,
+        label: &str,
+        value: &mut f64,
+        most: f64,
+        shown: &dyn Fn(f64) -> String,
+    ) -> bool;
     fn number(&mut self, label: &str, value: &mut i32, ends: (i32, i32), unit: &str) -> bool;
     fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool;
     fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize>;

@@ -7,7 +7,7 @@ use super::icons;
 use super::pane::Pane;
 use super::text::Face;
 use crate::app::hosted::Row;
-use crate::components::{lerp_color, DialogFooter, ToolbarActionKind, BAND_CONTROL_H};
+use crate::components::{lerp_color, ChipKind, DialogFooter, ToolbarActionKind, BAND_CONTROL_H};
 use crate::design::geometry::Height;
 use crate::design::icons::Icon;
 use crate::design::{palette, typography::Token};
@@ -36,6 +36,7 @@ pub fn warmth(pane: &Pane<'_>, id: Id, response: &Response) -> f32 {
 pub fn answer(response: &Response) -> Row {
     Row {
         clicked: response.activated(),
+        double_clicked: response.double,
         pointed: response.hover.is_some() || response.focused,
     }
 }
@@ -164,6 +165,64 @@ pub fn chip(pane: &mut Pane<'_>, label: &str, selected: bool) -> Row {
     brush.outline(rect.inset(-width / 2.0), radius, width, ring);
     focus_ring(&brush, rect, radius, &response);
     brush.text(rect.center(), MIDDLE, Token::Control, label, ink);
+    answer(&response)
+}
+
+/// A small button that says how grave it is.
+pub fn act(pane: &mut Pane<'_>, label: &str, kind: ChipKind) -> Row {
+    let height = Height::Chip.pt();
+    let radius = height / 2.0;
+    let words = pane.brush().lay_out(Token::Control.into(), label, None);
+    let rect = pane.flow.place(words.width + 22.0, height);
+    let (id, response) = pane.sense(rect, Kind::Button, label, false);
+    let t = warmth(pane, id, &response);
+    let pal = palette::current();
+    let (fill, ring, ink) = match kind {
+        ChipKind::Neutral => (
+            lerp_color(pal.panel, pal.edge, t),
+            lerp_color(pal.edge, pal.accent.gamma_multiply(0.5), t),
+            lerp_color(pal.fg_dim, pal.fg, t),
+        ),
+        ChipKind::Success => (
+            pal.ok.gamma_multiply(0.22 + 0.1 * t),
+            lerp_color(pal.ok.gamma_multiply(0.72), pal.ok, t),
+            lerp_color(pal.ok, pal.fg, t),
+        ),
+        ChipKind::Danger => (
+            lerp_color(pal.panel, pal.danger.gamma_multiply(0.22), t),
+            lerp_color(pal.edge, pal.danger.gamma_multiply(0.7), t),
+            lerp_color(pal.fg_dim, pal.danger, t),
+        ),
+    };
+    let brush = pane.brush();
+    brush.fill(rect, radius, fill);
+    brush.outline(rect, radius, 1.0, ring);
+    focus_ring(&brush, rect, radius, &response);
+    brush.text(rect.center(), MIDDLE, Token::Control, label, ink);
+    answer(&response)
+}
+
+/// Words that open a page in the person's browser.
+pub fn link(pane: &mut Pane<'_>, label: &str, url: &str) -> Row {
+    let brush = pane.brush();
+    let wrap = pane
+        .flow
+        .wrap(|| brush.lay_out(Token::Body.into(), label, None).width);
+    let run = brush.lay_out(Token::Body.into(), label, wrap);
+    let rect = pane.flow.place(run.width, run.height);
+    let (id, response) = pane.sense(rect, Kind::Button, label, false);
+    warmth(pane, id, &response);
+    say(pane, rect, &response, url);
+    let accent = palette::current().accent;
+    brush.put(&run, Point::new(rect.x, rect.y), accent);
+    if response.hover.is_some() || response.focused {
+        let y = rect.bottom() - 1.5;
+        let (from, to) = (Point::new(rect.x, y), Point::new(rect.right(), y));
+        brush.line(from, to, 1.0, accent);
+    }
+    if response.activated() {
+        pane.core.with(|s| s.out.links.push(url.to_owned()));
+    }
     answer(&response)
 }
 

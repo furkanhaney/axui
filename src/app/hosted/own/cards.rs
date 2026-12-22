@@ -9,7 +9,6 @@ use crate::components::menu::Item;
 use crate::design::geometry::Radius;
 use crate::design::{palette, typography::Token};
 use crate::surface::{Canvas, Point, Rect};
-use egui::Color32;
 
 /// How far a drawing may pass its room, for a border around it.
 pub const BLEED: f32 = 2.0;
@@ -21,7 +20,7 @@ fn lifted(brush: &Brush<'_>, rect: Rect, response: &Response, t: f32) {
     let lift = rect.inset(-2.0 * t);
     // Two soft shadows, one inside the other.
     for (out, dark) in [(5.0, 26.0), (2.0, 36.0)] {
-        let shade = Color32::from_black_alpha((dark * t) as u8);
+        let shade = palette::at_alpha(palette::color([0; 3]), (dark * t) as u8);
         brush.fill(lift.inset(-out), radius + out, shade);
     }
     let (ground, edge) = if response.hover.is_some() {

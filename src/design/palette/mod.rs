@@ -1040,6 +1040,22 @@ impl NonTextContrastState {
     }
 }
 
+/// A colour as a palette holds it. An app that keeps or computes colours works in
+/// `[u8; 3]` and converts with [`color`] and [`rgb`], so what this stands for can change.
+pub type Color = Color32;
+
+/// A palette's colour from red, green and blue.
+#[must_use]
+pub const fn color([r, g, b]: [u8; 3]) -> Color {
+    Color32::from_rgb(r, g, b)
+}
+
+/// The red, green and blue of an opaque palette colour.
+#[must_use]
+pub const fn rgb(color: Color) -> [u8; 3] {
+    [color.r(), color.g(), color.b()]
+}
+
 /// WCAG relative luminance for an opaque sRGB colour.
 #[must_use]
 pub fn relative_luminance(color: Color32) -> f32 {

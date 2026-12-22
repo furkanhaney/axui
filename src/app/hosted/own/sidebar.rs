@@ -53,6 +53,7 @@ pub fn show(
                         note: "",
                         selected: current == Some(i),
                         folded,
+                        fills: false,
                     };
                     rows.push(row(pane, &line));
                 }

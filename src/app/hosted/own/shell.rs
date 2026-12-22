@@ -124,7 +124,7 @@ impl Shell {
         const NEAR: f32 = 6.0;
         let (_, response) = pane.sense(bar, Kind::Label, "", false);
         pane.core.with(|s| {
-            let (Some(_), Some(at)) = (s.stroke().0, response.held) else {
+            let Some(at) = response.held.filter(|_| s.pressed_now()) else {
                 return;
             };
             self.menu = None;
@@ -410,7 +410,7 @@ fn edges(core: &Core) {
                 if response.hover.is_some() {
                     s.out.cursor = Cursor::Resize(side);
                 }
-                if response.held.is_some() && s.stroke().0.is_some() {
+                if response.held.is_some() && s.pressed_now() {
                     s.out.command = Some(Command::Resize(side));
                     s.let_go();
                 }

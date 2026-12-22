@@ -6,11 +6,11 @@ use super::core::{id, Id};
 use super::flow::{Flow, Way};
 use super::pane::Pane;
 use super::scroll::{self, Bar, Ways};
-use crate::app::hosted::backend::{Draw, Nest, Parts};
+use crate::app::hosted::backend::{Draw, Nest, Parts, Words};
 use crate::components::scroll::BAR_WIDTH;
 use crate::design::geometry::{Pad, Radius};
-use crate::design::palette;
-use crate::surface::{Point, Rect};
+use crate::design::{palette, typography::Token};
+use crate::surface::{Ink, Point, Rect};
 
 /// How a part's flow is made from the room it gets and its rows' heights.
 type Shape<'f> = &'f dyn Fn(Rect, &[f32]) -> Flow;
@@ -102,7 +102,7 @@ impl Pane<'_> {
     }
 
     /// A part on a ground of its own, which `paint` draws under it.
-    fn ground(
+    pub fn ground(
         &mut self,
         pad: (f32, f32),
         fills: bool,
@@ -288,7 +288,47 @@ impl Pane<'_> {
                 scroll::show(self, own, room, ways, &mut |pane| draw(pane));
                 self.flow.place(room.width, room.height);
             }
-            Nest::Grid { .. } => self.missing("grid"),
+            Nest::Grid {
+                id,
+                columns,
+                gap,
+                striped,
+            } => super::grid::show(self, id, columns, gap, striped, draw),
+            Nest::Section { icon, title } => {
+                let pad = f32::from(Pad::Card.pt()) + 1.0;
+                let mut draw = |parts: &mut dyn Parts| {
+                    parts.nest(Nest::Row, &mut |parts| {
+                        if let Some(icon) = icon {
+                            let place = parts.claim(15.0, 15.0);
+                            parts.icon_at(place, icon, Ink::FAINT);
+                            parts.space(7.0);
+                        }
+                        let faint = Words::Styled(Token::Overline, Some(Ink::FAINT));
+                        parts.words(faint, title);
+                    });
+                    parts.space(10.0);
+                    draw(parts);
+                };
+                let ground = raised(Radius::Surface.pt());
+                self.ground((pad, pad), true, &ground, &mut draw);
+            }
+            Nest::Themed(theme) => {
+                let outer = palette::current_theme();
+                palette::set_current_theme(theme);
+                draw(self);
+                palette::set_current_theme(outer);
+            }
+            Nest::Framed(frame) => {
+                // As in a card.
+                let pad = frame.padding + if frame.edge.is_some() { 1.0 } else { 0.0 };
+                let paint = |brush: &Brush<'_>, rect| {
+                    brush.fill(rect, frame.radius, super::colors::of(frame.ground));
+                    if let Some(edge) = frame.edge {
+                        brush.outline(rect, frame.radius, 1.0, super::colors::of(edge));
+                    }
+                };
+                self.ground((pad, pad), true, &paint, draw);
+            }
         }
     }
 

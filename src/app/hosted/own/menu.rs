@@ -136,10 +136,10 @@ fn draw(
 /// The keys that walk a menu. Answers whether it was put away.
 pub fn walk(core: &Core) -> bool {
     core.with(|s| {
-        if s.take_key(&Shortcut::Plain, Key::ArrowDown) {
+        for _ in 0..s.take_keys(&Shortcut::Plain, Key::ArrowDown) {
             s.arrow(false);
         }
-        if s.take_key(&Shortcut::Plain, Key::ArrowUp) {
+        for _ in 0..s.take_keys(&Shortcut::Plain, Key::ArrowUp) {
             s.arrow(true);
         }
         s.take_key(&Shortcut::Plain, Key::Escape)

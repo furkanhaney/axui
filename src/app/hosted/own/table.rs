@@ -198,7 +198,7 @@ fn title(
     rect: Rect,
     column: &Column<'_>,
     sorted: Option<bool>,
-    ink: egui::Color32,
+    ink: palette::Color,
 ) {
     let inside = brush.within(rect);
     let run = brush.lay_out(Token::Caption.into(), column.title, None);

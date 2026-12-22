@@ -1,6 +1,7 @@
 //! Runs an app in a window of its own: events in, frames out, and sleep in
 //! between.
 use super::core::{Command, Core, Output, Shot};
+use super::editor::Typing;
 use super::input::{Button, Cursor, Event, Press};
 use super::keys;
 use super::page::Starting;
@@ -17,11 +18,11 @@ use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize, Size};
-use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Size};
+use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::ModifiersState;
-use winit::window::{CursorIcon, Fullscreen, Icon, Window, WindowAttributes, WindowId};
+use winit::window::{CursorIcon, Fullscreen, Icon, ImePurpose, Window, WindowAttributes, WindowId};
 
 /// The least time between two frames nothing but the page asked for. There is
 /// no display to wait for here, so this is what paces an animation.
@@ -55,6 +56,8 @@ struct Running<A, B> {
     view: Option<View>,
     mods: ModifiersState,
     next: Option<Instant>,
+    /// The field an input method is on for.
+    typing: Option<Typing>,
     times: bool,
     failed: Option<String>,
 }
@@ -94,9 +97,11 @@ pub fn run<A: App + 'static>(
         view: None,
         mods: ModifiersState::empty(),
         next: None,
+        typing: None,
         times: std::env::var_os(TIMES).is_some(),
         failed: None,
     };
+    running.core.with(|s| s.clipboard.connect());
     events.run_app(&mut running).map_err(|e| e.to_string())?;
     running.failed.map_or(Ok(()), Err)
 }
@@ -197,6 +202,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
                 command: output.command.or(asked.command),
                 title: output.title.or(asked.title),
                 fullscreen: output.fullscreen.or(asked.fullscreen),
+                links: [asked.links, output.links].concat(),
                 again: sooner(output.again, asked.again.filter(|_| asked.unsettled)),
                 ..output
             };
@@ -237,6 +243,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         }
         self.take_shot(events);
         self.obey(&output);
+        self.follow(output.typing);
         let waiting = self.core.with(|s| s.waiting());
         if waiting || output.unsettled {
             self.redraw();
@@ -269,6 +276,50 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         }
     }
 
+    /// Lets an input method work beside the caret of the field typed in.
+    fn follow(&mut self, typing: Option<Typing>) {
+        let before = std::mem::replace(&mut self.typing, typing);
+        let Some(view) = &self.view else { return };
+        let window = &view.window;
+        let field = |typing: Option<Typing>| typing.map(|typing| typing.id);
+        if field(before) != field(typing) {
+            // What it began in one field is not for the next.
+            if before.is_some() {
+                window.set_ime_allowed(false);
+                self.core.with(|s| s.preedit.clear());
+            }
+            if let Some(typing) = typing {
+                window.set_ime_purpose(if typing.secret {
+                    ImePurpose::Password
+                } else {
+                    ImePurpose::Normal
+                });
+                window.set_ime_allowed(true);
+            }
+        }
+        if let Some(Typing { at, .. }) = typing.filter(|_| typing != before) {
+            let scale = self.scale();
+            window.set_ime_cursor_area(
+                PhysicalPosition::new(at.x * scale, at.y * scale),
+                PhysicalSize::new(at.width * scale, at.height * scale),
+            );
+        }
+    }
+
+    fn compose(&self, event: Ime) {
+        match event {
+            Ime::Preedit(words, _) => self.core.with(|s| s.preedit = words),
+            Ime::Commit(words) => {
+                self.core.with(|s| s.preedit.clear());
+                for c in words.chars() {
+                    self.tell(Event::Text(c));
+                }
+            }
+            Ime::Enabled | Ime::Disabled => self.core.with(|s| s.preedit.clear()),
+        }
+        self.redraw();
+    }
+
     /// Does what the frame asked of the window.
     fn obey(&self, output: &Output) {
         let Some(view) = &self.view else { return };
@@ -276,6 +327,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         window.set_cursor(match output.cursor {
             Cursor::Arrow => CursorIcon::Default,
             Cursor::Hand => CursorIcon::Pointer,
+            Cursor::Text => CursorIcon::Text,
             Cursor::Named(cursor) => keys::pointer(cursor).unwrap_or_default(),
             Cursor::Resize(side) => keys::arrows(side),
         });
@@ -286,6 +338,11 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         }
         if let Some(on) = output.fullscreen {
             window.set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+        }
+        for link in &output.links {
+            if let Err(error) = webbrowser::open(link) {
+                eprintln!("{}: could not open {link}: {error}", self.spec.name);
+            }
         }
         // A system that refuses to move a window leaves it where it is.
         let _ = match output.command {
@@ -400,6 +457,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
                 self.core.with(|s| s.mods = keys::mods(self.mods));
             }
             WindowEvent::KeyboardInput { event, .. } => self.key(&event),
+            WindowEvent::Ime(event) => self.compose(event),
             WindowEvent::CursorMoved { position, .. } => {
                 let scale = self.scale();
                 let at = Point::new(position.x as f32 / scale, position.y as f32 / scale);
@@ -417,7 +475,10 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
             WindowEvent::MouseInput { state, button, .. } => {
                 let button = match button {
                     MouseButton::Left => Button::Primary,
-                    _ => Button::Other,
+                    MouseButton::Middle => Button::Middle,
+                    MouseButton::Right => Button::Secondary,
+                    // Back and Forward do nothing here.
+                    _ => return,
                 };
                 self.tell(Event::Button(button, state == ElementState::Pressed));
             }

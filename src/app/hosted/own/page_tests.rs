@@ -468,8 +468,8 @@ fn a_sidebar_is_dragged_wider_folded_and_hidden() {
     // And the menu of its empty part folds it to its icons.
     let other = [
         at(20.0, 250.0),
-        Event::Button(Button::Other, true),
-        Event::Button(Button::Other, false),
+        Event::Button(Button::Secondary, true),
+        Event::Button(Button::Secondary, false),
     ];
     places.go(&other);
     let press = click(&places.bench, "Icons Only");
@@ -621,8 +621,8 @@ fn a_row_with_a_menu_opens_it_where_it_is_pressed() {
     let on = at(60.0, 15.0);
     let other = [
         on,
-        Event::Button(Button::Other, true),
-        Event::Button(Button::Other, false),
+        Event::Button(Button::Secondary, true),
+        Event::Button(Button::Secondary, false),
     ];
     draw(&mut bench, &other);
     assert!(bench.regions().iter().any(|r| r.layer == layer::MENU));

@@ -91,13 +91,12 @@ impl Pictures for Pane<'_> {
         if !self.enabled {
             return Stroke::default();
         }
-        let (pressed, held) = self.core.with(|s| s.stroke());
-        let pressed = pressed.filter(|_| response.held.is_some());
+        let held = self.core.with(|s| s.stroke());
         Stroke {
             hover: response.hover,
-            pressed: pressed.map(|(button, at)| Press {
+            pressed: response.began.map(|(button, at)| Press {
                 at,
-                other: button == Button::Other,
+                other: button != Button::Primary,
             }),
             held,
             wheel: self.wheel(&response),

@@ -117,7 +117,7 @@ pub fn text_at(
     rect: Rect,
     style: Token,
     words: &str,
-    ink: egui::Color32,
+    ink: palette::Color,
     (lines, middle): (usize, bool),
 ) {
     let brush = pane.brush();

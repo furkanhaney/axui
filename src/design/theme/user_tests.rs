@@ -147,8 +147,7 @@ fn a_file_saved_after_the_store_opened_is_still_chosen() {
 
 #[test]
 fn a_file_cannot_take_a_built_in_name() {
-    install("test-shadow", "Shadow");
-    let before = Family::all().len();
+    let shadow = install("test-shadow", "Shadow");
     ThemeFile {
         slug: "graphite".to_owned(),
         name: "Fake Graphite".to_owned(),
@@ -162,7 +161,9 @@ fn a_file_cannot_take_a_built_in_name() {
         .iter()
         .all(|family| family.label() != "Fake Graphite"));
     let _ = std::fs::remove_file(themes_dir().join("graphite.toml"));
-    assert!(Family::all().len() >= before);
+    assert!(Family::all()
+        .iter()
+        .any(|family| family.label() == shadow.name));
 }
 
 #[test]

@@ -3,11 +3,10 @@
 use super::colors;
 use super::core::Core;
 use super::list::{Item, Shape};
-use super::raster::{Area, Picture, Round};
+use super::raster::{Area, Mask, Picture, Round};
 use super::text::{Face, Run};
-use crate::design::palette;
+use crate::design::palette::{self, Color};
 use crate::surface::{Point, Rect};
-use egui::Color32;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -61,7 +60,7 @@ impl<'a> Brush<'a> {
         }
     }
 
-    fn add(&self, color: Color32, shape: impl FnOnce(f32) -> Shape) {
+    fn add(&self, color: Color, shape: impl FnOnce(f32) -> Shape) {
         let mut paint = colors::paint(color);
         paint[3] = (f32::from(paint[3]) * self.strength).round() as u8;
         if paint[3] == 0 {
@@ -82,25 +81,25 @@ impl<'a> Brush<'a> {
         });
     }
 
-    pub fn fill(&self, rect: Rect, radius: f32, color: Color32) {
+    pub fn fill(&self, rect: Rect, radius: f32, color: Color) {
         self.add(color, |scale| Shape::Fill(snapped(rect, radius, scale)));
     }
     /// A border inside `rect`.
-    pub fn outline(&self, rect: Rect, radius: f32, width: f32, color: Color32) {
+    pub fn outline(&self, rect: Rect, radius: f32, width: f32, color: Color) {
         self.add(color, |scale| {
             Shape::Edge(snapped(rect, radius, scale), width * scale)
         });
     }
-    pub fn disc(&self, center: Point, radius: f32, color: Color32) {
+    pub fn disc(&self, center: Point, radius: f32, color: Color) {
         self.add(color, |scale| Shape::Fill(disc(center, radius, scale)));
     }
     /// A circle's edge, half of it on each side of `radius`.
-    pub fn ring(&self, center: Point, radius: f32, width: f32, color: Color32) {
+    pub fn ring(&self, center: Point, radius: f32, width: f32, color: Color) {
         self.add(color, |scale| {
             Shape::Edge(disc(center, radius + width / 2.0, scale), width * scale)
         });
     }
-    pub fn line(&self, from: Point, to: Point, width: f32, color: Color32) {
+    pub fn line(&self, from: Point, to: Point, width: f32, color: Color) {
         self.add(color, |scale| {
             let (mut a, mut b) = (pixel(from, scale), pixel(to, scale));
             let width = width * scale;
@@ -117,17 +116,17 @@ impl<'a> Brush<'a> {
             Shape::Line(a, b, width)
         });
     }
-    pub fn path(&self, points: &[Point], closed: bool, width: f32, color: Color32) {
+    pub fn path(&self, points: &[Point], closed: bool, width: f32, color: Color) {
         self.add(color, |scale| {
             Shape::Path(pixels(points, scale), closed, width * scale)
         });
     }
-    pub fn shape(&self, corners: &[Point], color: Color32) {
+    pub fn shape(&self, corners: &[Point], color: Color) {
         self.add(color, |scale| Shape::Convex(pixels(corners, scale)));
     }
 
     /// Triangles that cover what they share as if they were one shape.
-    pub fn triangles(&self, corners: &[[Point; 3]], color: Color32) {
+    pub fn triangles(&self, corners: &[[Point; 3]], color: Color) {
         self.add(color, |scale| {
             let corners = corners.iter().map(|c| c.map(|p| pixel(p, scale)));
             Shape::Triangles(corners.collect())
@@ -135,7 +134,7 @@ impl<'a> Brush<'a> {
     }
     /// `part` of a picture, as fractions of its size, stretched over `rect`.
     pub fn picture(&self, rect: Rect, picture: Arc<Picture>, part: Rect) {
-        self.add(Color32::WHITE, |scale| {
+        self.add(palette::color([255; 3]), |scale| {
             let place = snapped(rect, 0.0, scale);
             let part = [part.x, part.y, part.right(), part.bottom()];
             Shape::Picture(picture, place, part)
@@ -189,10 +188,17 @@ impl<'a> Brush<'a> {
         let wrap = (lines > 1).then_some(width);
         (self.lay_out(face, &cut(least), wrap), true)
     }
-    pub fn put(&self, run: &Run, corner: Point, color: Color32) {
+    pub fn put(&self, run: &Run, corner: Point, color: Color) {
         self.add(color, |scale| {
             let at = run.place(corner.x * scale, corner.y * scale);
             Shape::Text(run.mask.clone(), at, run.words.clone())
+        });
+    }
+    /// A mask with its corner at a point, on whole pixels.
+    pub fn stamp(&self, mask: &Rc<Mask>, corner: Point, words: Rc<str>, color: Color) {
+        self.add(color, |scale| {
+            let (x, y) = pixel(corner, scale);
+            Shape::Text(mask.clone(), (x.round() as i32, y.round() as i32), words)
         });
     }
     /// Writes one line and answers its place.
@@ -202,7 +208,7 @@ impl<'a> Brush<'a> {
         anchor: Anchor,
         face: impl Into<Face>,
         words: &str,
-        color: Color32,
+        color: Color,
     ) -> Rect {
         let run = self.lay_out(face.into(), words, None);
         let place = Rect {

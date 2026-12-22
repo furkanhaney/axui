@@ -7,8 +7,8 @@ use super::flow::Flow;
 use super::text::Face;
 use super::unbuilt::{unbuilt, HEIGHT};
 use crate::app::hosted::backend::Draw;
+use crate::design::palette::Color;
 use crate::surface::{Point, Rect};
-use egui::Color32;
 
 /// How opaque a part that is switched off is.
 const OFF: f32 = 0.5;
@@ -71,7 +71,7 @@ impl<'a> Pane<'a> {
             kind,
             name: name.to_owned(),
             enabled: self.enabled,
-            focusable: matches!(kind, Kind::Button | Kind::Bar),
+            focusable: matches!(kind, Kind::Button | Kind::Field | Kind::Bar),
             clear,
         };
         self.core.with(|s| s.region(region, self.clip))
@@ -100,7 +100,7 @@ impl<'a> Pane<'a> {
     }
 
     /// Words in the flow: wrapped down a page, on one line in a row.
-    pub fn write(&mut self, face: Face, words: &str, color: Color32) {
+    pub fn write(&mut self, face: Face, words: &str, color: Color) {
         let brush = self.brush();
         let wrap = self
             .flow

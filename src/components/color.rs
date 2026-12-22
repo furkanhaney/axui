@@ -63,15 +63,46 @@ pub fn color_field(
     rgba: &mut [u8; 4],
     name: crate::components::labels::A11y<'_>,
 ) -> egui::Response {
+    field(ui, rgba, name, false)
+}
+
+/// [`color_field`] for a colour that cannot be seen through, with a picture to
+/// pick from as well as the channels.
+pub(crate) fn opaque_color_field(
+    ui: &mut egui::Ui,
+    rgb: &mut [u8; 3],
+    name: crate::components::labels::A11y<'_>,
+) -> egui::Response {
+    let mut rgba = [rgb[0], rgb[1], rgb[2], 255];
+    let response = field(ui, &mut rgba, name, true);
+    rgb.copy_from_slice(&rgba[..3]);
+    response
+}
+
+fn field(
+    ui: &mut egui::Ui,
+    rgba: &mut [u8; 4],
+    name: crate::components::labels::A11y<'_>,
+    opaque: bool,
+) -> egui::Response {
     let previous = *rgba;
     let mut response = swatch(ui, *rgba, SWATCH, false, name.0);
     egui::Popup::menu(&response)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.label(to_hex(*rgba));
+            if opaque {
+                use egui::widgets::color_picker::{color_picker_color32, Alpha};
+                let mut picked = to_color32(*rgba);
+                if color_picker_color32(ui, &mut picked, Alpha::Opaque) {
+                    *rgba = [picked.r(), picked.g(), picked.b(), 255];
+                }
+            }
+            let shown = if opaque { 3 } else { 4 };
             for (label, channel) in ["Red", "Green", "Blue", "Alpha"]
                 .into_iter()
                 .zip(rgba.iter_mut())
+                .take(shown)
             {
                 crate::components::inputs::number_field(
                     channel,

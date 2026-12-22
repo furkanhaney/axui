@@ -431,6 +431,7 @@ name = "axui"
 version = "0.8.1"
 dependencies = [
  "android_logger",
+ "arboard",
  "bitflags 2.13.2",
  "eframe",
  "egui",
@@ -457,6 +458,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "web-time",
+ "webbrowser",
  "wgpu",
  "winit",
 ]
