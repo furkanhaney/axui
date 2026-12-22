@@ -898,6 +898,7 @@ mod desktop {
             (key(Key::Escape, true), true),
             (vec![Event::Text("ğü".to_owned())], true),
             (key(Key::F7, false), true),
+            (vec![Event::Copy], true),
             (key(Key::Tab, true), false),
             (Vec::new(), false),
             (button(on, true), true),
@@ -924,7 +925,13 @@ mod desktop {
         assert_eq!(down(4), (K::Escape, true));
         assert_eq!(down(6), (K::F7, false));
         assert_eq!(seen[5].events, [Taken::Text("ğü".to_owned())]);
+        let copied = seen[7].events.iter().map(|e| match e {
+            Taken::Key(k) => (k.key, k.down),
+            other => panic!("{other:?}"),
+        });
+        assert_eq!(copied.collect::<Vec<_>>(), [(K::C, true), (K::C, false)]);
         assert_eq!(seen[1].buttons, [true, false, false]);
+        assert!(!seen[1].activated && seen[2].activated);
         let at = Point::new(60., 50.);
         let release = Taken::Button {
             at,
@@ -945,6 +952,40 @@ mod desktop {
             let _ = frame(&ctx, events, draw, true);
         }
         assert_eq!(answers, [None, None, Some(2)]);
+    }
+
+    /// One line fills its room to the last letter that fits; more lines break
+    /// between words.
+    #[test]
+    fn a_line_too_long_is_cut_at_its_end_and_not_at_a_word() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let text = "short extraordinarilylongword";
+        let place = Rect {
+            x: 0.,
+            y: 0.,
+            width: 120.,
+            height: 60.,
+        };
+        let mut shown = |lines| {
+            let draw = |ui: &mut Ui<'_>| {
+                ui.text_at(place, Token::Body, text, Ink::STRONG, lines, false);
+            };
+            let shapes = frame(&ctx, Vec::new(), draw, true).shapes;
+            let rows = shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text().starts_with("short") => {
+                    Some(t.galley.rows.iter().map(|r| r.text()).collect::<Vec<_>>())
+                }
+                _ => None,
+            });
+            rows.expect("it is drawn")
+        };
+        let one = shown(1);
+        assert!(
+            one.len() == 1 && one[0].starts_with("short extra"),
+            "{one:?}"
+        );
+        assert_eq!(shown(2)[0].trim(), "short");
     }
 
     #[test]

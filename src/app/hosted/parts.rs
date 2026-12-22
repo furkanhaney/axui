@@ -157,6 +157,8 @@ pub enum Taken {
 pub struct Captured {
     /// Whether it holds the input. The rest is empty when it does not.
     pub held: bool,
+    /// It was clicked, or a screen reader or the keyboard pressed it.
+    pub activated: bool,
     pub events: Vec<Taken>,
     /// Shift, Ctrl, Alt and Command as they are now, in that order.
     pub modifiers: [bool; 4],

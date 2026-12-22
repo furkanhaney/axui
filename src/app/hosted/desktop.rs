@@ -278,7 +278,27 @@ fn key_move(event: &egui::Event) -> Option<KeyMove> {
     })
 }
 
-fn taken(event: &egui::Event) -> Option<Taken> {
+/// The toolkit turns the keys for copy and cut into events of their own, which
+/// a far side must get as the keys they were.
+fn taken(event: &egui::Event, modifiers: egui::Modifiers) -> Vec<Taken> {
+    let key = match event {
+        egui::Event::Copy => egui::Key::C,
+        egui::Event::Cut => egui::Key::X,
+        event => return taken_as_is(event).into_iter().collect(),
+    };
+    let press = |pressed| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    [true, false]
+        .into_iter()
+        .filter_map(|down| taken_as_is(&press(down)))
+        .collect()
+}
+fn taken_as_is(event: &egui::Event) -> Option<Taken> {
     match event {
         egui::Event::Text(text) | egui::Event::Paste(text) => Some(Taken::Text(text.clone())),
         egui::Event::PointerButton {
@@ -687,11 +707,13 @@ impl Parts for egui::Ui {
             escape: true,
         };
         self.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
+        let activated = resp.clicked();
         self.input(|i| {
             let (m, p) = (i.modifiers, &i.pointer);
             Captured {
                 held: true,
-                events: i.events.iter().filter_map(taken).collect(),
+                activated,
+                events: i.events.iter().flat_map(|e| taken(e, m)).collect(),
                 modifiers: [m.shift, m.ctrl, m.alt, m.mac_cmd],
                 buttons: [p.primary_down(), p.middle_down(), p.secondary_down()],
                 pointer: p.hover_pos().map(|p| Point::new(p.x, p.y)),
