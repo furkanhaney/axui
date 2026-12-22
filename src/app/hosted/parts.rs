@@ -4,11 +4,14 @@ use super::backend::{Amount, Spot};
 use super::KeyMove;
 use super::{once, Context, Control, Field, FieldResponse, Image, Mesh, Nest, Panel, Ui, Words};
 use crate::components::chart::ChartSpec;
+use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::level::Level;
 use crate::components::menu::Item;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
+use crate::components::tabs::{TabMenu, TabRailResponse};
 use crate::components::{ChipKind, ToolbarActionKind};
+use crate::design::file_icons::FileIcon;
 use crate::design::geometry::Radius;
 use crate::design::icons::Icon;
 use crate::design::theme::Theme;
@@ -124,6 +127,10 @@ pub struct Span<'a> {
     pub underline: bool,
     pub strong: bool,
     pub italic: bool,
+    /// In letters of one width, as code is.
+    pub mono: bool,
+    /// Struck through.
+    pub struck: bool,
 }
 impl<'a> Span<'a> {
     pub fn new(text: &'a str, ink: Ink) -> Self {
@@ -135,6 +142,17 @@ impl<'a> Span<'a> {
             underline: false,
             strong: false,
             italic: false,
+            mono: false,
+            struck: false,
+        }
+    }
+    pub fn mono(self) -> Self {
+        Self { mono: true, ..self }
+    }
+    pub fn struck(self) -> Self {
+        Self {
+            struck: true,
+            ..self
         }
     }
     pub fn strong(self) -> Self {
@@ -300,7 +318,30 @@ pub struct Document<'a> {
     pub points: f32,
     /// Break long lines at the edge, or let them run on and scroll across.
     pub wrap: bool,
+    /// It can be read, selected and copied, and nothing can change it.
+    pub read_only: bool,
 }
+impl<'a> Document<'a> {
+    pub fn new(id: &'a str, label: &'a str, points: f32) -> Self {
+        Self {
+            id,
+            label,
+            points,
+            wrap: true,
+            read_only: false,
+        }
+    }
+    pub fn wrap(self, wrap: bool) -> Self {
+        Self { wrap, ..self }
+    }
+    pub fn read_only(self, read_only: bool) -> Self {
+        Self { read_only, ..self }
+    }
+}
+
+/// The colours of a text, for [`Ui::code`]: how many bytes each run takes, in
+/// order, and its ink. Text past the last run is plain.
+pub type Colours<'a> = &'a dyn Fn(&str) -> Vec<(usize, Ink)>;
 
 /// The caret of a [`Ui::document`], counted in characters. The document keeps
 /// it current; [`Self::select`] moves it.
@@ -310,7 +351,11 @@ pub struct Caret {
     pub at: usize,
     /// The other end of the selection: the same as `at` when there is none.
     pub from: usize,
+    /// The document has the keyboard.
+    pub focused: bool,
     pub(super) moved: bool,
+    /// The text before the app changed it, and the selection there.
+    pub(super) before: Option<(String, usize, usize)>,
 }
 impl Caret {
     /// The selection in order. Empty where there is none.
@@ -324,7 +369,14 @@ impl Caret {
             at,
             from,
             moved: true,
+            focused: self.focused,
+            before: self.before.take(),
         };
+    }
+    /// Says the app itself changed the text, which was `before`, so that undo
+    /// brings that back. Call it ahead of [`Self::select`].
+    pub fn replaced(&mut self, before: String) {
+        self.before = Some((before, self.from, self.at));
     }
 }
 
@@ -335,6 +387,16 @@ pub struct Thing<'a> {
     pub icon: Icon,
     /// How many others it sits under.
     pub depth: u8,
+}
+
+/// One of [`Context::document_tabs`]. It can be closed and dragged.
+#[derive(Clone, Copy, Debug)]
+pub struct OpenTab<'a> {
+    pub label: &'a str,
+    pub selected: bool,
+    /// Has changes that are not saved.
+    pub dirty: bool,
+    pub mark: Option<FileIcon>,
 }
 
 /// What was done to a [`Ui::handle`] this frame.
@@ -445,6 +507,20 @@ impl Context<'_> {
     /// person's own sidebar alone.
     pub fn sidebar_file(&self, path: &std::path::Path) {
         self.0.sidebar_file(path);
+    }
+    /// A folder's tree down the left side: see [`Explorer`]. Drawn before the
+    /// action bar, so it runs the full height.
+    pub fn explorer(&self, explorer: &mut Explorer) -> ExplorerResponse {
+        self.0.explorer(explorer)
+    }
+    /// Something else for now where `explorer` stands, such as what a search
+    /// found: the same width, and hidden when the person hid the tree.
+    pub fn in_place_of_explorer(&self, explorer: &Explorer, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.panel(Panel::Explorer(explorer), draw);
+    }
+    /// The documents open in the page, on a rail over its content.
+    pub fn document_tabs(&self, id: &str, tabs: &[OpenTab<'_>], menu: TabMenu) -> TabRailResponse {
+        self.0.document_tabs(id, tabs, menu)
     }
     /// The page's actions, over its content.
     pub fn action_bar(&self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
@@ -701,6 +777,10 @@ impl Ui<'_> {
     pub fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize> {
         self.0.prose(style, spans, reveal)
     }
+    /// How wide [`Ui::prose`] is on one line.
+    pub fn prose_width(&mut self, style: Token, spans: &[Span<'_>]) -> f32 {
+        self.0.prose_width(style, spans)
+    }
     /// Reading text from outside the app, such as a file's name, which may be in
     /// any script.
     pub fn written(&mut self, s: &str) {
@@ -743,6 +823,10 @@ impl Ui<'_> {
     /// Scrolls the page so that `rect`, a place on it, is in the middle.
     pub fn reveal(&mut self, rect: Rect) {
         self.0.reveal(rect);
+    }
+    /// Scrolls the page until `rect` is at the top of it, as for a heading.
+    pub fn reveal_first(&mut self, rect: Rect) {
+        self.0.reveal_first(rect);
     }
     /// A box to tick. Answers whether it changed.
     pub fn checkbox(&mut self, label: &str, on: &mut bool) -> bool {
@@ -1037,7 +1121,22 @@ impl Ui<'_> {
     /// A plain text filling the room, in letters of one width, where Tab types
     /// a tab. Answers whether it was changed.
     pub fn document(&mut self, shown: Document<'_>, text: &mut String, caret: &mut Caret) -> bool {
-        self.0.document(shown, text, caret)
+        self.0.document(shown, text, caret, None)
+    }
+    /// [`Ui::document`] in colours, for source code.
+    pub fn code(
+        &mut self,
+        shown: Document<'_>,
+        text: &mut String,
+        caret: &mut Caret,
+        colours: Colours<'_>,
+    ) -> bool {
+        self.0.document(shown, text, caret, Some(colours))
+    }
+    /// Lets the wheel with Ctrl (Command on a Mac) set the size of the letters
+    /// drawn in this room. Call it ahead of the text.
+    pub fn wheel_sizes(&mut self, points: &mut f32) {
+        self.0.wheel_sizes(points);
     }
     /// [`Ui::entry`] with everything a text field can be.
     pub fn enter(&mut self, entry: Entry<'_>, text: &mut String) -> FieldResponse {

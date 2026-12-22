@@ -2,14 +2,15 @@
 //! [`super`] to a toolkit is in this file.
 use super::backend::{Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
 use super::{
-    App, Button, Captured, Caret, Charted, Context, Cursor, Document, Edge, Entry, FieldResponse,
-    Handled, Held, Host, Image, Input, Key, KeyMove, Mesh, Notice, Passage, Place, Row, Saved,
-    Shortcut, Span, Taken, Thing, Trace, Typed, Ui, Waker,
+    App, Button, Captured, Caret, Charted, Colours, Context, Cursor, Document, Edge, Entry,
+    FieldResponse, Handled, Held, Host, Image, Input, Key, KeyMove, Mesh, Notice, OpenTab, Passage,
+    Place, Row, Saved, Shortcut, Span, Taken, Thing, Trace, Typed, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::HostContext;
 use crate::app::runtime::{self, Harness, KitApp};
 use crate::components::chart::ChartSpec;
+use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::labels::{
     A11y, ClearLabel, Desc, Id, Placeholder, Primary, Secondary, Tooltip,
 };
@@ -18,12 +19,17 @@ use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::stat::{self, Stat};
 use crate::components::table::{SortValue, Table, TableResponse};
+use crate::components::tabs::{
+    horizontal_tabs_with_menu, HorizontalTab, TabMark, TabMenu, TabRailResponse,
+    HORIZONTAL_TAB_RAIL_HEIGHT,
+};
 use crate::components::{
     self,
     menu::{Item, Menu},
     titlebar::Mark,
 };
 use crate::components::{ActionBar, DialogFooter, Sidebar, ToolbarActionKind};
+use crate::design::file_icons::FileMark;
 use crate::design::geometry::Pad;
 use crate::design::icons::{self, Icon};
 use crate::design::{palette, theme::Theme, typography, typography::Token};
@@ -648,6 +654,9 @@ impl Page for egui::Context {
                 };
                 area.show(self, |ui| draw(ui));
             }
+            Panel::Explorer(explorer) => {
+                explorer.pane().show(self, |ui, _| draw(ui));
+            }
         }
     }
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>) {
@@ -703,6 +712,32 @@ impl Page for egui::Context {
     }
     fn sidebar_file(&self, path: &std::path::Path) {
         self.data_mut(|d| d.insert_temp(sidebar_file_id(), path.to_path_buf()));
+    }
+    fn document_tabs(&self, id: &str, tabs: &[OpenTab<'_>], menu: TabMenu) -> TabRailResponse {
+        let pal = palette::current();
+        let rail: Vec<HorizontalTab<'_>> = tabs
+            .iter()
+            .map(|tab| {
+                let shown = HorizontalTab::new(tab.label, tab.selected).dirty(tab.dirty);
+                tab.mark.map_or(shown, |icon| {
+                    let mark = match icon.mark {
+                        FileMark::Icon(icon) => TabMark::Icon(icon),
+                        FileMark::Badge(text) => TabMark::Badge(text),
+                    };
+                    shown.mark(mark, icon.color(pal))
+                })
+            })
+            .collect();
+        let band = components::page::Band::top(id)
+            .height(HORIZONTAL_TAB_RAIL_HEIGHT)
+            .frame(egui::Frame::NONE.fill(pal.panel));
+        let rail = band.show(self, |ui| {
+            horizontal_tabs_with_menu(ui, id, &rail, None, menu)
+        });
+        rail.inner
+    }
+    fn explorer(&self, explorer: &mut Explorer) -> ExplorerResponse {
+        explorer.show(self)
     }
 }
 
@@ -1215,6 +1250,10 @@ impl Parts for egui::Ui {
         }
         clicked
     }
+    fn prose_width(&mut self, style: Token, spans: &[Span<'_>]) -> f32 {
+        let galley = self.painter().layout_job(prose_job(style, spans));
+        galley.size().x
+    }
     fn output(&mut self, scale: f32, spans: &[Span<'_>]) {
         let mut font = Token::Mono.font_id();
         font.size *= scale;
@@ -1242,6 +1281,9 @@ impl Parts for egui::Ui {
     }
     fn reveal(&mut self, rect: Rect) {
         self.scroll_to_rect(native(rect), Some(egui::Align::Center));
+    }
+    fn reveal_first(&mut self, rect: Rect) {
+        self.scroll_to_rect(native(rect), Some(egui::Align::TOP));
     }
     fn checkbox(&mut self, label: &str, on: &mut bool) -> bool {
         egui::Ui::checkbox(self, on, label).changed()
@@ -1587,9 +1629,31 @@ impl Parts for egui::Ui {
             left: r.lost_focus(),
         }
     }
-    fn document(&mut self, shown: Document<'_>, text: &mut String, caret: &mut Caret) -> bool {
+    fn wheel_sizes(&mut self, points: &mut f32) {
+        crate::text::controls::wheel_font_size(self, self.max_rect(), points);
+    }
+    fn document(
+        &mut self,
+        shown: Document<'_>,
+        text: &mut String,
+        caret: &mut Caret,
+        colours: Option<Colours<'_>>,
+    ) -> bool {
         use egui::text::{CCursor, CCursorRange};
         let id = egui::Id::new(("axui.document", shown.id));
+        if let Some((before, from, at)) = caret.before.take() {
+            // The change is a step of its own: undo goes back to what was there.
+            let two = |from, at| CCursorRange::two(CCursor::new(from), CCursor::new(at));
+            let mut state =
+                egui::text_edit::TextEditState::load(self.ctx(), id).unwrap_or_default();
+            let mut undoer = state.undoer();
+            undoer.add_undo(&(two(from, at), before));
+            let after = (two(caret.from, caret.at), text.clone());
+            undoer.feed_state(self.input(|i| i.time), &after);
+            undoer.add_undo(&after);
+            state.set_undoer(undoer);
+            state.store(self.ctx(), id);
+        }
         let moved = std::mem::take(&mut caret.moved);
         if moved {
             let range = CCursorRange::two(CCursor::new(caret.from), CCursor::new(caret.at));
@@ -1618,14 +1682,25 @@ impl Parts for egui::Ui {
             };
             let mut job = egui::text::LayoutJob::default();
             job.wrap.max_width = wrap;
-            for (part, format) in [
-                (&text[..start], &plain),
-                (&text[start..end], &found),
-                (&text[end..], &plain),
-            ] {
-                if !part.is_empty() {
-                    job.append(part, 0., format.clone());
+            let runs = colours.map_or_else(Vec::new, |colours| colours(text));
+            let rest = (text.len(), Ink::STRONG);
+            let mut done = 0;
+            for (length, ink) in runs.into_iter().chain([rest]) {
+                let last = text.len().min(done + length);
+                for (from, to, format) in [
+                    (done, last.min(start), &plain),
+                    (done.max(start), last.min(end), &found),
+                    (done.max(end), last, &plain),
+                ] {
+                    if from < to {
+                        let format = egui::TextFormat {
+                            color: color(ink),
+                            ..format.clone()
+                        };
+                        job.append(&text[from..to], 0., format);
+                    }
                 }
+                done = last;
             }
             if job.is_empty() {
                 job.append("", 0., plain);
@@ -1649,7 +1724,13 @@ impl Parts for egui::Ui {
                 } else {
                     f32::INFINITY
                 };
-                let mut edited = egui::TextEdit::multiline(text)
+                let mut kept = text.as_str();
+                let edit = if shown.read_only {
+                    egui::TextEdit::multiline(&mut kept)
+                } else {
+                    egui::TextEdit::multiline(text)
+                };
+                let mut edited = edit
                     .id(id)
                     .font(egui::FontId::monospace(shown.points))
                     .layouter(&mut lay_out)
@@ -1668,6 +1749,12 @@ impl Parts for egui::Ui {
                     // Only now: the key that moved it (Enter in a search) is
                     // still among this frame's, and must not be typed here.
                     edited.response.request_focus();
+                }
+                caret.focused = edited.response.has_focus();
+                if shown.read_only {
+                    let mut copy = text.clone();
+                    components::a11y_text_field(ui, &mut edited.response, shown.label, &mut copy);
+                    return false;
                 }
                 components::a11y_text_field(ui, &mut edited.response, shown.label, text);
                 edited.response.changed()
@@ -2013,27 +2100,36 @@ fn aside(room: egui::Rect, size: Vec2, side: Side) -> egui::Pos2 {
     };
     egui::Pos2::new(room.left() + left, room.top())
 }
-fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response, Option<usize>) {
+
+fn prose_job(style: Token, spans: &[Span<'_>]) -> egui::text::LayoutJob {
     let font = style.font_id();
-    let lay = |spans: &[Span<'_>]| {
-        let mut job = egui::text::LayoutJob::default();
-        for span in spans {
-            let ink = color(span.ink);
-            let mut format = egui::TextFormat::simple(font.clone(), ink);
-            format.line_height = Some(font.size * 1.45);
-            format.background = span.ground.map_or(egui::Color32::TRANSPARENT, color);
-            if span.link.is_some() || span.underline {
-                format.underline = egui::Stroke::new(1., ink);
-            }
-            format.italics = span.italic;
-            if span.strong {
-                let face = typography::ATLAS_PRIMARY_SEMIBOLD.into();
-                format.font_id.family = egui::FontFamily::Name(face);
-            }
-            job.append(&typography::veil(span.text.to_owned()), 0., format);
+    let mut job = egui::text::LayoutJob::default();
+    for span in spans {
+        let ink = color(span.ink);
+        let mut format = egui::TextFormat::simple(font.clone(), ink);
+        format.line_height = Some(font.size * 1.45);
+        format.background = span.ground.map_or(egui::Color32::TRANSPARENT, color);
+        if span.link.is_some() || span.underline {
+            format.underline = egui::Stroke::new(1., ink);
         }
-        job
-    };
+        format.italics = span.italic;
+        if span.struck {
+            format.strikethrough = egui::Stroke::new(1., ink);
+        }
+        if span.mono {
+            let mono = Token::Mono.font_id();
+            format.font_id.size *= mono.size / Token::Body.font_id().size;
+            format.font_id.family = mono.family;
+        } else if span.strong {
+            let face = typography::ATLAS_PRIMARY_SEMIBOLD.into();
+            format.font_id.family = egui::FontFamily::Name(face);
+        }
+        job.append(&typography::veil(span.text.to_owned()), 0., format);
+    }
+    job
+}
+fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response, Option<usize>) {
+    let lay = |spans: &[Span<'_>]| prose_job(style, spans);
     if spans.iter().all(|s| s.link.is_none()) {
         return (ui.label(lay(spans)), None);
     }
@@ -2071,6 +2167,7 @@ pub(crate) fn color(ink: Ink) -> egui::Color32 {
         Role::Good => pal.ok,
         Role::Danger => pal.danger,
         Role::DangerSoft => pal.danger_wash,
+        Role::Gold => pal.star,
         Role::HoverGround => pal.hover_ground(),
         Role::ChosenGround => pal.selected_ground(),
         Role::Own(r, g, b) => egui::Color32::from_rgb(r, g, b),

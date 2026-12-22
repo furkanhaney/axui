@@ -1100,6 +1100,56 @@ mod desktop {
     }
 
     #[test]
+    fn the_explorer_opens_a_file_and_gives_its_place_away() {
+        use axui::components::explorer::Explorer;
+        let dir = std::env::temp_dir().join(format!("axui-explorer-{}", std::process::id()));
+        let root = dir.join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("note.md"), "x").unwrap();
+        let mut tree = Explorer::new("contract", &root)
+            .pane_file(dir.join("pane.toml"))
+            .memory(dir.join("open.txt"));
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let at = Pos2::new(120., 14.);
+        let mut opened = Vec::new();
+        let mut room = Vec::new();
+        let mut drawn = 0;
+        for step in 0..9 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(900., 500.),
+                )),
+                time: Some(f64::from(step) * 0.1),
+                events: match step {
+                    2 => vec![egui::Event::PointerMoved(at)],
+                    3 => button(at, true),
+                    4 => button(at, false),
+                    _ => Vec::new(),
+                },
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                if step < 6 {
+                    opened.extend(page.explorer(&mut tree).opened);
+                } else {
+                    page.in_place_of_explorer(&tree, |ui| {
+                        drawn += 1;
+                        ui.text(Token::Body, "Two results");
+                    });
+                }
+                room.push(ctx.available_rect().width());
+            });
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(opened, [root.join("note.md")]);
+        assert!(drawn > 0);
+        assert!((room[5] - room[8]).abs() < 0.5, "one width: {room:?}");
+    }
+
+    #[test]
     fn a_document_takes_typing_where_its_caret_was_put() {
         use axui::app::hosted::{Caret, Document};
         let ctx = egui::Context::default();
@@ -1129,12 +1179,7 @@ mod desktop {
             let _ = ctx.run(input, |ctx| {
                 let page = Context::from(ctx);
                 page.body(false, |ui| {
-                    let shown = Document {
-                        id: "page",
-                        label: "Notes",
-                        points: 15.,
-                        wrap: step % 2 == 0,
-                    };
+                    let shown = Document::new("page", "Notes", 15.).wrap(step % 2 == 0);
                     let changed = ui.document(shown, &mut text, &mut caret);
                     seen.push((changed, caret.selection()));
                 });
@@ -1146,6 +1191,114 @@ mod desktop {
         assert_eq!(seen[2], (true, (5, 5)));
         assert_eq!(seen[4], (true, (6, 6)));
         assert_eq!((caret.at, caret.from), (6, 6));
+    }
+
+    #[test]
+    fn code_has_colours_and_the_apps_own_change_is_one_step_of_undo() {
+        use axui::app::hosted::{Caret, Document};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut text = "let a".to_owned();
+        let mut caret = Caret::default();
+        let mut size = 15.;
+        let ink = axui::design::palette::current().accent;
+        let colours = |text: &str| vec![(text.len().min(3), Ink::ACCENT)];
+        let command = |key| {
+            vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            }]
+        };
+        let mut seen = Vec::new();
+        for step in 0..8 {
+            match step {
+                1 => caret.select(4, 5),
+                3 => {
+                    caret.replaced(std::mem::replace(&mut text, "let a\nlet a".into()));
+                    caret.select(10, 11);
+                }
+                _ => {}
+            }
+            let events = match step {
+                5 => command(Key::Z),
+                6 => vec![Event::PointerMoved(Pos2::new(50., 50.))],
+                7 => vec![Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: egui::vec2(0., 1.),
+                    modifiers: Modifiers::COMMAND,
+                }],
+                _ => Vec::new(),
+            };
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                time: Some(f64::from(step)),
+                events,
+                ..Default::default()
+            };
+            let drawn = ctx.run(input, |ctx| {
+                Context::from(ctx).body(false, |ui| {
+                    ui.wheel_sizes(&mut size);
+                    let shown = Document::new("code", "main.rs", size).read_only(step == 7);
+                    ui.code(shown, &mut text, &mut caret, &colours);
+                });
+            });
+            let coloured = drawn.shapes.iter().any(|s| match &s.shape {
+                egui::Shape::Text(t) => {
+                    let first = &t.galley.job.sections[0];
+                    first.format.color == ink && first.byte_range == (0..3)
+                }
+                _ => false,
+            });
+            assert!(coloured, "step {step}");
+            seen.push((text.clone(), caret.selection(), caret.focused));
+        }
+        assert_eq!(seen[2], ("let a".to_owned(), (4, 5), true));
+        assert_eq!(seen[4], ("let a\nlet a".to_owned(), (10, 11), true));
+        assert_eq!(seen[5], ("let a".to_owned(), (4, 5), true));
+        assert!(size > 15.);
+    }
+
+    #[test]
+    fn open_documents_are_chosen_and_closed_on_their_rail() {
+        use axui::app::hosted::OpenTab;
+        use axui::components::tabs::{HorizontalTabAction, TabMenu};
+        use axui::design::file_icons::FileIcon;
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let tab = |label, selected| OpenTab {
+            label,
+            selected,
+            dirty: selected,
+            mark: Some(FileIcon::for_path(std::path::Path::new(label), false)),
+        };
+        let tabs = [tab("a.rs", true), tab("b.toml", false)];
+        let at = Pos2::new(150., 20.);
+        let mut done = Vec::new();
+        for step in 0..5 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(600., 300.),
+                )),
+                events: match step {
+                    2 => button(at, true),
+                    3 => button(at, false),
+                    _ => Vec::new(),
+                },
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                let menu = TabMenu::default();
+                done.extend(Context::from(ctx).document_tabs("open", &tabs, menu).action);
+            });
+        }
+        assert_eq!(done, [HorizontalTabAction::Select(1)]);
     }
 
     /// Finding from a search field: the match shows although the keyboard is
@@ -1178,12 +1331,7 @@ mod desktop {
                     ui.search(&mut query, "Find", step == 3);
                 });
                 page.body(false, |ui| {
-                    let shown = Document {
-                        id: "page",
-                        label: "Notes",
-                        points: 15.,
-                        wrap: true,
-                    };
+                    let shown = Document::new("page", "Notes", 15.);
                     ui.document(shown, &mut text, &mut caret);
                 });
             });

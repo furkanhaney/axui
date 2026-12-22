@@ -9,19 +9,21 @@
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
 use super::{
-    Captured, Caret, Charted, Cursor, Document, Edge, Entry, FieldResponse, Frame, Handled, Held,
-    Image, Input, Key, KeyMove, Mesh, Notice, Passage, Place, Row, Shortcut, Span, Thing, Trace,
-    Typed, Waker,
+    Captured, Caret, Charted, Colours, Cursor, Document, Edge, Entry, FieldResponse, Frame,
+    Handled, Held, Image, Input, Key, KeyMove, Mesh, Notice, OpenTab, Passage, Place, Row,
+    Shortcut, Span, Thing, Trace, Typed, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
 use crate::components::chart::ChartSpec;
+use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::level::Level;
 use crate::components::menu::Item;
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
+use crate::components::tabs::{TabMenu, TabRailResponse};
 use crate::components::{ChipKind, DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
@@ -90,6 +92,8 @@ pub enum Panel<'a> {
         id: &'a str,
         place: Place,
     },
+    /// Where the Explorer stands, holding something else.
+    Explorer(&'a Explorer),
 }
 
 /// One window's page.
@@ -154,6 +158,8 @@ pub trait Page {
     ) -> Option<usize>;
     fn toggle_sidebar(&self, app_id: &str) -> bool;
     fn sidebar_file(&self, path: &std::path::Path);
+    fn document_tabs(&self, id: &str, tabs: &[OpenTab<'_>], menu: TabMenu) -> TabRailResponse;
+    fn explorer(&self, explorer: &mut Explorer) -> ExplorerResponse;
 }
 
 /// How [`Parts::nest`] lays its content out. Each is the [`super::Ui`] method
@@ -368,7 +374,14 @@ pub trait Parts: Pictures {
     fn copy_text(&self, value: String);
     fn open_url(&self, url: &str);
     fn capture_input(&mut self, rect: Rect, name: &str) -> Captured;
-    fn document(&mut self, shown: Document<'_>, text: &mut String, caret: &mut Caret) -> bool;
+    fn document(
+        &mut self,
+        shown: Document<'_>,
+        text: &mut String,
+        caret: &mut Caret,
+        colours: Option<Colours<'_>>,
+    ) -> bool;
+    fn wheel_sizes(&mut self, points: &mut f32);
     fn trail(&self) -> Vec<Trace>;
     fn show_cursor(&mut self, rect: Rect, cursor: Cursor);
 
@@ -397,12 +410,14 @@ pub trait Parts: Pictures {
     fn shortcuts(&mut self, rows: &[(&str, &str)]);
     /// Wrapping text of several inks. Answers the link clicked.
     fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize>;
+    fn prose_width(&mut self, style: Token, spans: &[Span<'_>]) -> f32;
     /// Wrapping fixed-width text, its lines close together.
     fn output(&mut self, scale: f32, spans: &[Span<'_>]);
     fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink);
     /// `part` of the image, as fractions of its size, stretched over `rect`.
     fn image_at(&mut self, rect: Rect, image: &Image, part: Rect, radius: f32);
     fn reveal(&mut self, rect: Rect);
+    fn reveal_first(&mut self, rect: Rect);
     fn thumbnail(&mut self, rect: Rect, name: &str, image: Option<&Image>, initial: char) -> bool;
     fn checkbox(&mut self, label: &str, on: &mut bool) -> bool;
     fn spinner(&mut self, label: &str);

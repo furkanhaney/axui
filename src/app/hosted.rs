@@ -28,8 +28,8 @@ pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
 pub use image::Image;
 pub use mesh::{Corner, Mesh};
 pub use parts::{
-    Button, Captured, Caret, Charted, Cursor, Document, Entry, Frame, Handled, Held, Notice,
-    Passage, Place, Row, Span, Taken, Thing, Trace, Waker,
+    Button, Captured, Caret, Charted, Colours, Cursor, Document, Entry, Frame, Handled, Held,
+    Notice, OpenTab, Passage, Place, Row, Span, Taken, Thing, Trace, Waker,
 };
 
 pub trait App {

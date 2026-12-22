@@ -474,7 +474,7 @@ impl Explorer {
         self.pane().toggle_hidden();
     }
 
-    fn pane(&self) -> Pane<'_> {
+    pub(crate) fn pane(&self) -> Pane<'_> {
         Pane::new(&EXPLORER, &self.key).file_option(self.pane_file.clone())
     }
 
