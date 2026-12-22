@@ -291,9 +291,11 @@ fn a_harness_run_neither_reads_nor_leaves_geometry() {
     assert!(!persist_window);
     let path = path.expect("a throwaway state file");
     assert!(path.starts_with(std::env::temp_dir()));
+    let run = std::process::id();
     assert_eq!(
         path.file_name().and_then(|name| name.to_str()),
-        Some("io.example.App-harness-state.ron")
+        Some(format!("io.example.App-{run}-harness-state.ron").as_str()),
+        "two runs never share one"
     );
 }
 

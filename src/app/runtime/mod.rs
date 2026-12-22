@@ -836,14 +836,17 @@ pub fn viewport(spec: &AppSpec, harness: &Harness) -> egui::ViewportBuilder {
 
 /// The persistence decision: a harness run neither inherits the desktop's
 /// remembered geometry and zoom nor leaves its own behind, so it gets
-/// `persist_window = false` and a throwaway state file named for the app.
+/// `persist_window = false` and a throwaway state file of its own, or one run's zoom would open the next.
 /// A real run keeps eframe's defaults (`true`, its own path).
 #[cfg(not(target_arch = "wasm32"))]
 #[must_use]
 pub fn persistence(app_id: &str, is_harness: bool) -> (bool, Option<PathBuf>) {
     (
         !is_harness,
-        is_harness.then(|| std::env::temp_dir().join(format!("{app_id}-harness-state.ron"))),
+        is_harness.then(|| {
+            let run = std::process::id();
+            std::env::temp_dir().join(format!("{app_id}-{run}-harness-state.ron"))
+        }),
     )
 }
 
@@ -967,6 +970,7 @@ pub fn run(
     };
     let harness = Harness::from_env();
     let (persist_window, persistence_path) = persistence(spec.app_id, harness.is_harness);
+    let throwaway = persistence_path.clone();
     let options = eframe::NativeOptions {
         viewport: viewport(&spec, &harness),
         persist_window,
@@ -975,7 +979,7 @@ pub fn run(
         vsync: crate::app::preferences::launch_vsync(spec.schema, harness.is_harness),
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         spec.name,
         options,
         Box::new(move |cc| {
@@ -983,7 +987,12 @@ pub fn run(
             let shot = harness.shot.clone();
             Ok(shell(&spec, build(cc, harness, args), shot.as_ref()))
         }),
-    )
+    );
+    if let Some(path) = throwaway {
+        // It is only there if the run got as far as saving.
+        let _ = std::fs::remove_file(path);
+    }
+    result
 }
 
 /// What the runner needs from an app beyond drawing: the rows it puts in the
