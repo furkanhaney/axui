@@ -198,7 +198,11 @@ impl<A: App> eframe::App for Hosted<A> {
         }
         let window = Framed(frame.into());
         self.0.frame(&Context(ctx, Some(&window)));
-        if ctx.input(|i| i.viewport().close_requested()) && !self.0.may_close() {
+        // The title bar's own button only sends the command, which the window
+        // hears of a frame later.
+        let closing = ctx.input(|i| i.viewport().close_requested())
+            || ctx.viewport(|v| v.commands.contains(&egui::ViewportCommand::Close));
+        if closing && !self.0.may_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
     }
