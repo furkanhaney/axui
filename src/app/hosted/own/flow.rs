@@ -27,7 +27,7 @@ pub struct Flow {
     pub gap: (f32, f32),
     /// Where a row puts a part that is lower than it: 0 at its top, 0.5 in
     /// its middle. Down a page, where across the room a part goes.
-    level: f32,
+    pub level: f32,
     /// Whether a row goes on below when it is full.
     wraps: bool,
     /// The corner the next part starts from.
@@ -129,6 +129,14 @@ impl Flow {
     /// its left.
     pub fn hung(self) -> Self {
         Self { level: 0.0, ..self }
+    }
+    /// Puts what comes next at a row's top. Answers the level before.
+    pub fn hang(&mut self) -> f32 {
+        let level = self.level;
+        if self.way != Way::Down {
+            self.level = 0.0;
+        }
+        level
     }
     pub fn is_hung(&self) -> bool {
         self.level == 0.0

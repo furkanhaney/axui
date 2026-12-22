@@ -140,7 +140,7 @@ impl Text {
         let (up, down) = self.metrics[usize::from(face.mono)];
         let size = (face.size * scale).max(1.0);
         let natural = (up + down) * size;
-        let line = face.line.map_or(natural, |line| line * scale);
+        let line = face.line.map_or(natural.round(), |line| line * scale);
         // A hair over, so a run measured before wraps where it did then.
         let wrap = wrap.map(|width| (width * scale + 0.5).clamp(1.0, WIDEST));
         let sizes = [size, line, face.tracking * scale, wrap.unwrap_or(0.0)];
@@ -220,14 +220,24 @@ impl Text {
         layout: &Layout,
         chosen: &Range<usize>,
     ) -> (Option<Rc<Mask>>, Rc<Mask>) {
-        const NONE: [u8; 4] = [0; 4];
-        let mut draw = |chosen: Range<usize>, ink, ground| {
-            let image = layout.raster(&mut self.system, chosen, None, ink, ground);
+        const WHITE: [u8; 4] = [255; 4];
+        let mut draw = |chosen: Range<usize>| {
+            let image = layout.raster(&mut self.system, chosen, None, WHITE, WHITE);
             // As the desktop draws a field: the letters as they are.
-            Rc::new(mask((image.width, image.height), &image.pixels, true))
+            mask((image.width, image.height), &image.pixels, true)
         };
-        let ground = (!chosen.is_empty()).then(|| draw(chosen.clone(), NONE, [255; 4]));
-        (ground, draw(0..0, [255; 4], NONE))
+        let ink = draw(0..0);
+        let ground = (!chosen.is_empty()).then(|| {
+            // The engine draws the letters onto it. What they cover wholly is
+            // left out, as they are drawn there again.
+            let mut both = draw(chosen.clone());
+            for (cover, &letters) in both.cover.iter_mut().zip(&ink.cover) {
+                *cover = if letters < *cover { *cover } else { 0 };
+            }
+            both.own = None;
+            Rc::new(both)
+        });
+        (ground, Rc::new(ink))
     }
 
     /// Adds the system's Chinese face, once and only when something needs it:

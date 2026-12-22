@@ -213,6 +213,29 @@ fn copy_cut_paste_undo_and_redo() {
 }
 
 #[test]
+fn only_chosen_words_have_a_ground_and_it_is_the_themes() {
+    let mut form = Form::new("mmm mmm");
+    form.click("Name");
+    let ground = |form: &Form| {
+        let soft = super::colors::paint(crate::design::palette::current().accent_soft);
+        let items = form.bench.items();
+        let mut masks = items.iter().filter_map(|item| match &item.shape {
+            Shape::Text(mask, ..) if item.paint == soft => Some(mask.clone()),
+            _ => None,
+        });
+        masks.next()
+    };
+    form.give(&[key(Key::Home)]);
+    assert!(ground(&form).is_none());
+    form.give(&[pressed(Key::ArrowRight, false, true); 3]);
+    let mask = ground(&form).expect("a ground");
+    assert!(mask.own.is_none());
+    let row = &mask.cover[..mask.width];
+    let end = row.iter().rposition(|&cover| cover > 0);
+    assert!(row[0] == 255 && end.is_some_and(|end| (25..50).contains(&end)));
+}
+
+#[test]
 fn a_secret_is_neither_shown_nor_copied() {
     let mut form = Form::new("");
     form.secret = true;

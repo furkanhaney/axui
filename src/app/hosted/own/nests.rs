@@ -64,6 +64,14 @@ impl Pane<'_> {
         self.part((0.0, 0.0), &shape, draw)
     }
 
+    /// Places a part at the top of the row it is in, whatever its height: a
+    /// column's first line then stands beside the row's.
+    fn hanging(&mut self, place: impl FnOnce(&mut Self) -> Rect) {
+        let level = self.flow.hang();
+        place(self);
+        self.flow.level = level;
+    }
+
     /// Lays `draw` out from the far end of what is left of the row.
     fn trailing(&mut self, draw: Draw<'_>) {
         let id = self.next_id();
@@ -192,14 +200,16 @@ impl Pane<'_> {
             Nest::Line(width, height) => self.sized((width, height), true, draw),
             Nest::Region(width, height) => self.sized((width, height), false, draw),
             Nest::Stack => {
-                self.part(NONE, down, draw);
+                self.hanging(|pane| pane.part(NONE, down, draw));
             }
             Nest::Column(width) => {
                 let column =
                     &|room: Rect, _: &[f32]| Flow::down(Rect { width, ..room }).spaced(gap);
-                self.part(NONE, column, &mut |parts| {
-                    parts.fill_width();
-                    draw(parts);
+                self.hanging(|pane| {
+                    pane.part(NONE, column, &mut |parts| {
+                        parts.fill_width();
+                        draw(parts);
+                    })
                 });
             }
             Nest::Centered => {

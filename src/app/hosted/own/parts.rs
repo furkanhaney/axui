@@ -16,6 +16,7 @@ use super::pane::Pane;
 use super::raster::Picture;
 use super::settings;
 use super::table;
+use super::text::Face;
 use super::unbuilt::unbuilt;
 use crate::app::hosted::backend::{Amount, Control, Draw, Field, Nest, Parts, Spot, Words};
 use crate::app::hosted::{
@@ -120,7 +121,13 @@ impl Parts for Pane<'_> {
             Words::Styled(token, None) => (token, token.color(pal)),
             Words::Styled(token, Some(ink)) => (token, colors::of(ink)),
             Words::Title => (Token::ScreenTitle, pal.fg),
-            Words::Plain | Words::Written => (Token::Body, pal.fg),
+            // The desktop sets these in its toolkit's own grey, on the font's
+            // own lines, which are closer than a page's text.
+            Words::Plain => {
+                let face = Face::plain(Token::Body.spec().size);
+                return self.write(face, text, pal.fg_dim);
+            }
+            Words::Written => (Token::Body, pal.fg),
             Words::Heading | Words::GuideTitle => (Token::SectionTitle, pal.fg),
             Words::Warning => (Token::Body, pal.warn),
             Words::Section => return figures::section(self, text, false),
