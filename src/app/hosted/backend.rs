@@ -254,7 +254,11 @@ pub enum Nest<'a> {
     Framed(Frame),
     Popup(f32),
     Tip(&'a str),
-    Sliding(&'a str),
+    /// Scrolls across, as high as its content.
+    Sliding {
+        id: &'a str,
+        bar: bool,
+    },
     Scroll {
         id: &'a str,
         height: f32,

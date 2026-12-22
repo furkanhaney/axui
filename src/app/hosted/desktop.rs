@@ -1386,10 +1386,16 @@ impl Parts for egui::Ui {
                 self.interact(shown.rect, shown.id.with("tip"), Sense::hover())
                     .on_hover_text(tip);
             }
-            Nest::Sliding(id) => {
+            Nest::Sliding { id, bar } => {
+                use egui::scroll_area::ScrollBarVisibility as Bar;
+                let bar = if bar {
+                    Bar::VisibleWhenNeeded
+                } else {
+                    Bar::AlwaysHidden
+                };
                 egui::ScrollArea::horizontal()
                     .id_salt(id)
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .scroll_bar_visibility(bar)
                     .show(self, |ui| draw(ui));
             }
             Nest::Keyed(key) => {
@@ -2593,6 +2599,7 @@ impl Pictures for egui::Ui {
                 .filter(|_| resp.clicked())
                 .map(point),
             double_clicked: resp.double_clicked(),
+            dragged: resp.dragged(),
             moved: (moved.x, moved.y),
             wheel: hover.map_or(0., |_| wheel),
             zoom: hover.map_or(1., |_| zoom),

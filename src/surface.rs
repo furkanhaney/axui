@@ -369,8 +369,9 @@ pub struct Grab {
     /// The click was the second of two in quick succession. The first was also
     /// a click of its own.
     pub double_clicked: bool,
-    /// How far a drag that began here moved since the last frame, across and
-    /// then down.
+    /// A drag that began here is going on, though it may be resting.
+    pub dragged: bool,
+    /// How far that drag moved since the last frame, across and then down.
     pub moved: (f32, f32),
     /// How far the wheel turned over the target, in points: down is negative.
     pub wheel: f32,

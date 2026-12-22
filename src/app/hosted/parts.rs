@@ -775,7 +775,12 @@ impl Ui<'_> {
     }
     /// One line that slides sideways when it is wider than its room.
     pub fn sliding(&mut self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.nest(Nest::Sliding(id), draw);
+        self.nest(Nest::Sliding { id, bar: false }, draw);
+    }
+    /// [`Ui::sliding`] with a bar to drag, for content that must be found to go
+    /// on, such as long lines of code.
+    pub fn sliding_with_bar(&mut self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.nest(Nest::Sliding { id, bar: true }, draw);
     }
     /// A framed card for [`Context::floating`], `padding` inside its edge.
     pub fn popup(&mut self, padding: f32, draw: impl FnOnce(&mut Ui<'_>)) {
