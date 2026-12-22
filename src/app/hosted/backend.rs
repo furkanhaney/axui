@@ -11,7 +11,7 @@
 use super::{
     Captured, Caret, Charted, Cursor, Document, Edge, Entry, FieldResponse, Frame, Handled, Held,
     Image, Input, Key, KeyMove, Mesh, Notice, Passage, Place, Row, Shortcut, Span, Thing, Trace,
-    Waker,
+    Typed, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
@@ -106,6 +106,7 @@ pub trait Page {
     fn release_keyboard(&self);
     fn consume(&self, modifier: Shortcut, key: Key) -> bool;
     fn input(&self) -> Vec<Input>;
+    fn typed(&self) -> Vec<Typed>;
     fn key_moves(&self) -> Vec<KeyMove>;
     fn repaint_after(&self, delay: Duration);
     fn waker(&self) -> Waker;
@@ -362,6 +363,7 @@ pub trait Parts: Pictures {
     fn density(&self) -> f32;
     fn now(&self) -> f64;
     fn repaint_after(&self, delay: Duration);
+    fn waker(&self) -> Waker;
     fn copy_text(&self, value: String);
     fn open_url(&self, url: &str);
     fn capture_input(&mut self, rect: Rect, name: &str) -> Captured;

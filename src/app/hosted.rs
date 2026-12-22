@@ -76,6 +76,11 @@ pub trait App {
     fn background(&mut self, _ctx: &Context<'_>) {}
     /// The host is writing what the app wants kept between runs.
     fn save(&self, _saved: &mut Saved<'_>) {}
+    /// How often a window of the app's own calls [`App::save`] while it is
+    /// open. A host with several apps has its own pace.
+    fn save_every(&self) -> Duration {
+        Duration::from_secs(30)
+    }
 }
 
 /// Where [`App::save`] puts values. Each app has its own keys, and reads them
@@ -195,6 +200,14 @@ pub enum Key {
 pub enum Input {
     Character(char),
     Press(Key),
+}
+/// One thing typed, for a page that is itself the text: see [`Context::typed`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Typed {
+    /// Often one letter, but a compose key or an input method may give several.
+    Text(String),
+    /// A key went down. One that writes is here too, beside its text.
+    Press(KeyMove),
 }
 /// A key that went down or came up, for a page that plays the keyboard rather
 /// than types on it.
@@ -335,6 +348,11 @@ impl Context<'_> {
     }
     pub fn input(&self) -> Vec<Input> {
         self.0.input()
+    }
+    /// The text written and the keys pressed this frame, in the order they
+    /// came. A paste is neither.
+    pub fn typed(&self) -> Vec<Typed> {
+        self.0.typed()
     }
     /// The keys that went down or came up this frame, in order. A key let go
     /// while the window is not focused may never be reported up.

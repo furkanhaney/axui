@@ -664,6 +664,10 @@ impl Ui<'_> {
     pub fn repaint_after(&self, seconds: f32) {
         self.0.repaint_after(Duration::from_secs_f32(seconds));
     }
+    /// [`Context::waker`], for a part that starts loading when it is drawn.
+    pub fn waker(&self) -> Waker {
+        self.0.waker()
+    }
     /// Asks for the next frame at once, while something moves.
     pub fn repaint(&self) {
         self.0.repaint_after(Duration::ZERO);
