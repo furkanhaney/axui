@@ -268,7 +268,9 @@ impl Surface for Ui<'_> {
             }
             size = (size - 2.).max(d.min_font_size);
         };
-        p.galley(
+        // Past the smallest size the value loses its beginning, not its end.
+        let room = rect.shrink2(egui::vec2(d.inset, 0.));
+        p.with_clip_rect(room.intersect(p.clip_rect())).galley(
             rect.right_bottom() - egui::vec2(d.inset, 18.) - galley.size(),
             galley,
             pal.fg,
@@ -302,7 +304,7 @@ impl Surface for Ui<'_> {
                 egui::StrokeKind::Outside,
             );
         }
-        p.text(
+        p.with_clip_rect(rect.intersect(p.clip_rect())).text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
             t.label,

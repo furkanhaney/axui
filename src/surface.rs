@@ -1,6 +1,31 @@
-//! Drawing contract for a readout and a grid of controls. Coordinates are
-//! logical points. This module also compiles on its own with core alone.
+//! Drawing contract for a readout and a grid of controls. A page written
+//! against [`Surface`] runs on any host that implements it.
+//!
+//! This file compiles on its own with `core` alone and names no backend;
+//! `tests/surface_contract.rs` holds it to that.
+//!
+//! What every host promises:
+//!
+//! - **Units.** Coordinates are logical points, x to the right and y down, in
+//!   the same space as [`Surface::bounds`], whose origin need not be zero. The
+//!   host applies the display scale; a page never sees pixels.
+//! - **Order.** Later calls draw over earlier ones. Controls should not
+//!   overlap: which one a press reaches is then unspecified.
+//! - **Clipping.** A control's fill and text stay inside its rectangle. Only
+//!   the focus ring may go outside, by at most 4 points, so leave a gap of 8
+//!   between neighbours to keep rings clear of each other.
+//! - **Overflow.** Text is one line and never wraps. [`Readout`] shrinks to
+//!   fit and then loses its beginning; [`Tile`] keeps its size and is cut, so
+//!   a page must choose labels that fit.
+//! - **Activation.** [`Surface::tile`] answers `true` in one frame per press,
+//!   on release of the primary button. A disabled page never activates.
+//! - **Focus.** Where the host has keyboard focus, tiles take it in the order
+//!   they are drawn, show it, and activate on Enter or Space. A readout never
+//!   takes focus.
+//! - **Accessibility.** Where the host has an accessibility tree, a tile is a
+//!   button named by its label, and a readout exposes its name and value.
 
+/// A rectangle in logical points, from its top left corner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     pub x: f32,
@@ -9,11 +34,16 @@ pub struct Rect {
     pub height: f32,
 }
 
+/// What a tile is for. The host's theme picks the colours.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tone {
+    /// The ordinary control.
     Neutral,
+    /// A lesser control, such as an edit key.
     Quiet,
+    /// A control that stands out, such as an operator.
     Accent,
+    /// The one action the page exists for.
     Primary,
 }
 
@@ -25,6 +55,11 @@ pub struct Grid {
     pub gap: f32,
 }
 impl Grid {
+    /// The cell at a zero-based column and row. `gap` lies between cells, not
+    /// around them. A grid too small for its gaps gives cells of size zero.
+    ///
+    /// # Panics
+    /// When the column or row is outside the grid.
     pub fn cell(&self, column: usize, row: usize) -> Rect {
         assert!(column < self.columns && row < self.rows);
         let dx = (self.bounds.width + self.gap) / self.columns as f32;
@@ -38,24 +73,37 @@ impl Grid {
     }
 }
 
+/// A button with a centred label.
 pub struct Tile<'a> {
+    /// The visible text and the accessible name.
     pub label: &'a str,
     pub tone: Tone,
     pub font_size: f32,
+    /// The corner radius.
     pub radius: f32,
+    /// Drawn highlighted, for the choice in effect.
     pub selected: bool,
 }
+/// A right-aligned value in a well.
 pub struct Readout<'a> {
+    /// The accessible name. It is not drawn.
     pub name: &'a str,
     pub value: &'a str,
+    /// The space kept clear left and right of the value.
     pub inset: f32,
+    /// The corner radius.
     pub radius: f32,
+    /// The size for a value that fits.
     pub font_size: f32,
+    /// The smallest size a long value shrinks to before it is cut.
     pub min_font_size: f32,
 }
+/// What a host draws and reports. The module docs hold the rules.
 pub trait Surface {
+    /// The room the page has this frame.
     fn bounds(&self) -> Rect;
+    /// Draws a value that cannot be activated.
     fn readout(&mut self, rect: Rect, display: Readout<'_>);
-    /// Returns true once per activation, including keyboard activation.
+    /// Draws a button. Returns true once per activation, including keyboard activation.
     fn tile(&mut self, rect: Rect, tile: Tile<'_>) -> bool;
 }
