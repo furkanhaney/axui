@@ -1,9 +1,9 @@
 //! Hosted apps over egui and eframe. Everything that ties
 //! [`super`] to a toolkit is in this file.
-use super::backend::{Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
+use super::backend::{Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
 use super::{
-    App, Context, Edge, Entry, FieldResponse, Host, Image, Input, Key, Place, Row, Saved, Shortcut,
-    Span, Ui, Waker,
+    App, Context, Edge, Entry, FieldResponse, Host, Image, Input, Key, KeyMove, Place, Row, Saved,
+    Shortcut, Span, Ui, Waker,
 };
 use crate::app::runtime::hosting::HostContext;
 use crate::app::runtime::{self, Harness, KitApp};
@@ -196,6 +196,13 @@ impl From<egui::Key> for Key {
             K::ArrowRight => Self::ArrowRight,
             K::Home => Self::Home,
             K::End => Self::End,
+            K::Tab => Self::Tab,
+            K::Semicolon => Self::Semicolon,
+            K::Quote => Self::Quote,
+            K::OpenBracket => Self::OpenBracket,
+            K::CloseBracket => Self::CloseBracket,
+            K::Backslash => Self::Backslash,
+            K::Backtick => Self::Backtick,
             K::Num0 => Self::Digit(0),
             K::Num1 => Self::Digit(1),
             K::Num2 => Self::Digit(2),
@@ -215,6 +222,11 @@ fn panel_frame() -> egui::Frame {
     egui::Frame::NONE
         .fill(palette::current().panel)
         .inner_margin(Pad::by(Pad::Panel, Pad::Panel))
+}
+/// Whole points, which is all the toolkit's frames take.
+#[allow(clippy::cast_possible_truncation, reason = "paddings are small")]
+fn margin(x: f32, y: f32) -> Margin {
+    Margin::symmetric(x.round() as i8, y.round() as i8)
 }
 fn unless(disabled: bool, ui: &mut egui::Ui, draw: Draw<'_>) {
     if disabled {
@@ -279,6 +291,26 @@ impl Page for egui::Context {
                 })
                 .collect()
         })
+    }
+    fn key_moves(&self) -> Vec<KeyMove> {
+        let moved = |event: &egui::Event| match event {
+            egui::Event::Key {
+                key,
+                physical_key,
+                pressed,
+                repeat,
+                modifiers,
+            } => Some(KeyMove {
+                place: physical_key.unwrap_or(*key).into(),
+                down: *pressed,
+                repeat: *repeat,
+                shift: modifiers.shift,
+                alt: modifiers.alt,
+                command: modifiers.command,
+            }),
+            _ => None,
+        };
+        self.input(|i| i.events.iter().filter_map(moved).collect())
     }
     fn repaint_after(&self, delay: Duration) {
         self.request_repaint_after(delay);
@@ -518,8 +550,24 @@ impl Parts for egui::Ui {
                 egui::Frame::NONE
                     .fill(ground.map_or(egui::Color32::TRANSPARENT, color))
                     .corner_radius(6.)
-                    .inner_margin(Margin::symmetric(x, y))
+                    .inner_margin(margin(x, y))
                     .show(self, |ui| draw(ui));
+            }
+            Nest::Ruled(x, y) => {
+                let ground = self.painter().add(egui::Shape::Noop);
+                let line = egui::Frame::NONE.inner_margin(margin(x, y));
+                let shown = line.show(self, |ui| {
+                    ui.set_width(ui.available_width());
+                    draw(ui);
+                });
+                let (rect, pal) = (shown.response.rect, palette::current());
+                if self.rect_contains_pointer(rect) {
+                    let radius = crate::design::geometry::Radius::Inset.pt();
+                    let shape = egui::Shape::rect_filled(rect, radius, pal.hover_ground());
+                    self.painter().set(ground, shape);
+                }
+                let edge = egui::Stroke::new(1.0, pal.edge);
+                self.painter().hline(rect.x_range(), rect.bottom(), edge);
             }
             Nest::Card => {
                 components::panel::raised_surface(self, |ui| draw(ui));
@@ -530,7 +578,7 @@ impl Parts for egui::Ui {
                     .fill(pal.panel)
                     .stroke(egui::Stroke::new(1., pal.edge))
                     .corner_radius(10.)
-                    .inner_margin(padding)
+                    .inner_margin(margin(padding, padding))
                     .show(self, |ui| draw(ui));
             }
             Nest::Tip(tip) => {
@@ -732,9 +780,10 @@ impl Parts for egui::Ui {
             Control::Tool {
                 icon,
                 label,
+                name,
                 tooltip,
                 kind,
-            } => components::toolbar_action(self, icon, label, A11y(label), Tooltip(tooltip), kind),
+            } => components::toolbar_action(self, icon, label, A11y(name), Tooltip(tooltip), kind),
             Control::Icon {
                 icon,
                 label,
@@ -744,9 +793,10 @@ impl Parts for egui::Ui {
             Control::ToolToggle {
                 icon,
                 label,
+                name,
                 tooltip,
                 on,
-            } => components::toolbar_toggle(self, icon, label, A11y(label), Tooltip(tooltip), on),
+            } => components::toolbar_toggle(self, icon, label, A11y(name), Tooltip(tooltip), on),
             Control::Over {
                 at: corner,
                 icon,
@@ -854,6 +904,17 @@ impl Parts for egui::Ui {
             .text(label);
         self.add(slider).changed()
     }
+    fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool {
+        #[allow(clippy::cast_possible_truncation, reason = "the slider's own i32")]
+        let shown = |v: f64| (amount.shown)(v as i32);
+        let ends = amount.least..=amount.most;
+        let step = f64::from(amount.step);
+        components::controls::slider_reading(self, A11y(amount.label), value, ends, step, &shown)
+            .changed()
+    }
+    fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
+        components::stepped_slider(self, label, stops, chosen)
+    }
     fn field(&mut self, field: Field<'_>, text: &mut String) -> FieldResponse {
         let r = match field {
             Field::Labelled { label, limit } => {
@@ -874,7 +935,10 @@ impl Parts for egui::Ui {
                 let narrowest = components::action_bar::SEARCH_MIN_WIDTH;
                 let widest = components::action_bar::SEARCH_MAX_WIDTH;
                 let width = self.available_width().clamp(narrowest, widest);
-                let (name, clear) = (A11y(label), ClearLabel("Clear search"));
+                let (name, clear) = (
+                    A11y(label),
+                    ClearLabel(crate::text::strings::Word::ClearSearch.text()),
+                );
                 let r =
                     components::search_field(self, text, width, name, clear, Placeholder(label));
                 // The editor inside can leave the cursor short of the field's edge.
@@ -1106,6 +1170,11 @@ impl Pictures for egui::Ui {
                     other: !primary,
                 }),
             held: here.filter(|_| down),
+            wheel: if resp.hovered() {
+                self.input(|i| i.smooth_scroll_delta.y)
+            } else {
+                0.0
+            },
         }
     }
     fn grab_target(&mut self, r: Rect, name: &str) -> Grab {
@@ -1296,12 +1365,10 @@ impl Canvas for Painting {
         let anchor = egui::Align2([align(across), align(down)]);
         token(style).paint_scaled(&self.0, at(point), anchor, text, color(ink), scale);
     }
-    fn measure(&mut self, style: Style, text: &str) -> (f32, f32) {
+    fn measure_scaled(&mut self, style: Style, scale: f32, text: &str) -> (f32, f32) {
         let ink = egui::Color32::PLACEHOLDER;
-        token(style)
-            .layout_no_wrap(&self.0, text, ink)
-            .size()
-            .into()
+        let line = token(style).scaled_galley(&self.0, text, ink, scale);
+        line.size().into()
     }
     fn path(&mut self, points: &[Point], width: f32, ink: Ink) {
         let points = points.iter().map(|&p| at(p)).collect();

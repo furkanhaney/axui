@@ -204,6 +204,8 @@ pub enum Word {
     /// always announced. A field a person must type into is the least excusable control to
     /// leave anonymous, and this one is the kit's own, so the name is the kit's too.
     Search,
+    /// The accessible name of the cross that empties a search.
+    ClearSearch,
     // The window controls' accessible names — never painted, always announced.
     Minimize,
     Maximize,
@@ -212,7 +214,7 @@ pub enum Word {
 }
 
 impl Word {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::File,
         Self::Quit,
         Self::View,
@@ -231,6 +233,7 @@ impl Word {
         Self::SelectAll,
         Self::More,
         Self::Search,
+        Self::ClearSearch,
         Self::Minimize,
         Self::Maximize,
         Self::Restore,
@@ -274,6 +277,13 @@ impl Word {
             ],
             Self::More => ["More", "Daha fazla", "Más", "Plus", "更多"],
             Self::Search => ["Search", "Ara", "Buscar", "Rechercher", "搜索"],
+            Self::ClearSearch => [
+                "Clear search",
+                "Aramayı temizle",
+                "Borrar la búsqueda",
+                "Effacer la recherche",
+                "清除搜索",
+            ],
             Self::Minimize => ["Minimize", "Küçült", "Minimizar", "Réduire", "最小化"],
             Self::Maximize => ["Maximize", "Büyüt", "Maximizar", "Agrandir", "最大化"],
             Self::Restore => ["Restore", "Geri yükle", "Restaurar", "Restaurer", "还原"],

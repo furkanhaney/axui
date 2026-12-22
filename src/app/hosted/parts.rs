@@ -1,13 +1,14 @@
 //! The parts a page is laid out from: rows, columns, cards, lists, tables and
 //! decorative drawings, each over the Axui component of the same purpose.
-use super::backend::Spot;
+use super::backend::{Amount, Spot};
 use super::{Context, Control, Field, FieldResponse, Image, Nest, Panel, Ui, Words};
 use crate::components::level::Level;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
 use crate::design::icons::Icon;
 use crate::design::typography::Token;
-use crate::surface::{Canvas, Ink, Point, Rect};
+use crate::surface::{Canvas, Ink, Pictures, Point, Rect, Style};
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -248,7 +249,7 @@ impl Ui<'_> {
         self.nest(Nest::Sliding(id), draw);
     }
     /// A framed card for [`Context::floating`], `padding` inside its edge.
-    pub fn popup(&mut self, padding: i8, draw: impl FnOnce(&mut Ui<'_>)) {
+    pub fn popup(&mut self, padding: f32, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::Popup(padding), draw);
     }
     /// Says `tip` while the pointer rests on what `draw` puts here.
@@ -280,8 +281,15 @@ impl Ui<'_> {
     }
     /// A part `x` in from the sides and `y` from above and below, on a tinted
     /// ground when given one.
-    pub fn inset(&mut self, x: i8, y: i8, ground: Option<Ink>, draw: impl FnOnce(&mut Ui<'_>)) {
+    pub fn inset(&mut self, x: f32, y: f32, ground: Option<Ink>, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::Inset { x, y, ground }, draw);
+    }
+    /// A line of a plain list, `x` in from the sides and `y` from above and
+    /// below. It takes the whole width, shows its ground while the pointer is
+    /// on it, and ends in a hairline. For a line with a button of its own; one
+    /// that is pressed whole is a [`Ui::list_item`].
+    pub fn ruled(&mut self, x: f32, y: f32, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.nest(Nest::Ruled(x, y), draw);
     }
     /// Makes the part being drawn take the whole width it was offered.
     pub fn fill_width(&mut self) {
@@ -429,6 +437,47 @@ impl Ui<'_> {
     /// A place on a line of `last` + 1 steps. Answers whether it moved.
     pub fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool {
         self.0.slider(label, at, last)
+    }
+    /// The width and height one line takes in a style, `scale` times its usual
+    /// size, for a page that lays its text out before drawing it.
+    pub fn measure(&mut self, style: Style, scale: f32, text: &str) -> (f32, f32) {
+        let mut size = (0.0, 0.0);
+        let anywhere = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 0.0,
+            height: 0.0,
+        };
+        self.paint(anywhere, &mut |canvas| {
+            size = canvas.measure_scaled(style, scale, text);
+        });
+        size
+    }
+    /// A number between two ends, moved by `step` and shown beside the track
+    /// as `shown` puts it. It takes the width there is. Answers whether it
+    /// changed.
+    pub fn amount(
+        &mut self,
+        label: &str,
+        value: &mut i32,
+        ends: RangeInclusive<i32>,
+        step: i32,
+        shown: impl Fn(i32) -> String,
+    ) -> bool {
+        let amount = Amount {
+            label,
+            least: *ends.start(),
+            most: *ends.end(),
+            step: step.max(1),
+            shown: &shown,
+        };
+        self.0.amount(amount, value)
+    }
+    /// A slider that rests only at `stops`, each a value and the word under
+    /// it. It takes the width there is. Answers the index of a newly chosen
+    /// one.
+    pub fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
+        self.0.stops(label, stops, chosen)
     }
     /// A text field that shows `hint` while empty. `label` is its accessible
     /// name; nothing draws it.

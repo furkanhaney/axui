@@ -8,7 +8,9 @@
 //! [`Ui`]: super::Ui
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
-use super::{Edge, Entry, FieldResponse, Image, Input, Key, Place, Row, Shortcut, Span, Waker};
+use super::{
+    Edge, Entry, FieldResponse, Image, Input, Key, KeyMove, Place, Row, Shortcut, Span, Waker,
+};
 use crate::app::runtime::Harness;
 use crate::components::level::Level;
 use crate::components::stat::Stat;
@@ -82,6 +84,7 @@ pub trait Page {
     fn control_focused(&self) -> bool;
     fn consume(&self, modifier: Shortcut, key: Key) -> bool;
     fn input(&self) -> Vec<Input>;
+    fn key_moves(&self) -> Vec<KeyMove>;
     fn repaint_after(&self, delay: Duration);
     fn waker(&self) -> Waker;
     fn set_theme(&self, theme: Theme);
@@ -117,12 +120,15 @@ pub enum Nest<'a> {
     Centered,
     Enabled(bool),
     Inset {
-        x: i8,
-        y: i8,
+        x: f32,
+        y: f32,
         ground: Option<Ink>,
     },
+    /// A line of a plain list, padded across and down: its ground shows while
+    /// the pointer is on it, and a hairline closes it.
+    Ruled(f32, f32),
     Card,
-    Popup(i8),
+    Popup(f32),
     Tip(&'a str),
     Sliding(&'a str),
     Scroll {
@@ -157,15 +163,18 @@ pub enum Words {
 
 /// Something to press.
 pub enum Control<'a> {
+    /// `name` is what a screen reader says, and has `label` in it.
     Tool {
         icon: Icon,
         label: &'a str,
+        name: &'a str,
         tooltip: &'a str,
         kind: ToolbarActionKind,
     },
     ToolToggle {
         icon: Icon,
         label: &'a str,
+        name: &'a str,
         tooltip: &'a str,
         on: bool,
     },
@@ -220,6 +229,15 @@ pub enum Control<'a> {
         note: Option<(&'a str, bool)>,
         on: bool,
     },
+}
+
+/// A slider that shows its value, as wide as its room.
+pub struct Amount<'a> {
+    pub label: &'a str,
+    pub least: i32,
+    pub most: i32,
+    pub step: i32,
+    pub shown: &'a dyn Fn(i32) -> String,
 }
 
 /// A text field.
@@ -300,6 +318,8 @@ pub trait Parts: Pictures {
         missing: &str,
     ) -> Option<usize>;
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool;
+    fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool;
+    fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize>;
     fn field(&mut self, field: Field<'_>, text: &mut String) -> FieldResponse;
     fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>);
     fn table(

@@ -98,7 +98,7 @@ pub enum Shortcut {
     Alt,
     Plain,
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Enter,
     Backspace,
@@ -121,6 +121,13 @@ pub enum Key {
     ArrowRight,
     Home,
     End,
+    Tab,
+    Semicolon,
+    Quote,
+    OpenBracket,
+    CloseBracket,
+    Backslash,
+    Backtick,
     Other,
     A,
     B,
@@ -152,6 +159,21 @@ pub enum Key {
 pub enum Input {
     Character(char),
     Press(Key),
+}
+/// A key that went down or came up, for a page that plays the keyboard rather
+/// than types on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyMove {
+    /// The key at this place on a US keyboard, whatever the person's own
+    /// layout prints on it.
+    pub place: Key,
+    pub down: bool,
+    /// The system pressed it again because it is being held.
+    pub repeat: bool,
+    pub shift: bool,
+    pub alt: bool,
+    /// Ctrl, or Command on a Mac.
+    pub command: bool,
 }
 
 /// A backend may call what it draws with more than once; the app's own
@@ -197,6 +219,11 @@ impl Context<'_> {
     }
     pub fn input(&self) -> Vec<Input> {
         self.0.input()
+    }
+    /// The keys that went down or came up this frame, in order. A key let go
+    /// while the window is not focused may never be reported up.
+    pub fn key_moves(&self) -> Vec<KeyMove> {
+        self.0.key_moves()
     }
     pub fn body(&self, disabled: bool, draw: impl FnOnce(&mut Ui<'_>)) {
         self.panel(Panel::Body { disabled }, draw);
@@ -292,9 +319,23 @@ impl Ui<'_> {
         tooltip: &str,
         kind: ToolbarActionKind,
     ) -> bool {
+        self.tool_named(icon, label, label, tooltip, kind)
+    }
+    /// [`Ui::tool`] whose accessible `name` says more than its label, such as
+    /// what an "Edit" beside each of many things edits. The label must be part
+    /// of the name, so that it can be spoken to press the button.
+    pub fn tool_named(
+        &mut self,
+        icon: Icon,
+        label: &str,
+        name: &str,
+        tooltip: &str,
+        kind: ToolbarActionKind,
+    ) -> bool {
         let tool = Control::Tool {
             icon,
             label,
+            name,
             tooltip,
             kind,
         };
@@ -302,9 +343,22 @@ impl Ui<'_> {
     }
     /// [`Ui::tool_button`] that stays pressed while `on`.
     pub fn tool_toggle(&mut self, icon: Icon, label: &str, tooltip: &str, on: bool) -> bool {
+        self.tool_toggle_named(icon, label, label, tooltip, on)
+    }
+    /// [`Ui::tool_toggle`] with a longer accessible name, as in
+    /// [`Ui::tool_named`].
+    pub fn tool_toggle_named(
+        &mut self,
+        icon: Icon,
+        label: &str,
+        name: &str,
+        tooltip: &str,
+        on: bool,
+    ) -> bool {
         let toggle = Control::ToolToggle {
             icon,
             label,
+            name,
             tooltip,
             on,
         };

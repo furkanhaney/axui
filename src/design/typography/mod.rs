@@ -962,7 +962,7 @@ impl Token {
 
     /// Legacy scene painting retains egui metrics until its callers migrate
     /// measurement and painting together. Declared labels already use the core.
-    fn scaled_galley(
+    pub(crate) fn scaled_galley(
         self,
         painter: &egui::Painter,
         text: impl Into<String>,

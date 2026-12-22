@@ -929,6 +929,7 @@ pub fn trace(pen: &dyn Pen, rect: Rect, icon: Icon) {
                 pen.disc(pt(c.0, c.1), sw * 0.85, 1.0);
             }
         }
+        Icon::Minus => line((5.0, 12.0), (19.0, 12.0)),
         Icon::Plus => {
             line((12.0, 5.0), (12.0, 19.0));
             line((5.0, 12.0), (19.0, 12.0));

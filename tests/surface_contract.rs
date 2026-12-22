@@ -422,6 +422,154 @@ mod desktop {
     }
 
     #[test]
+    fn a_stroke_target_feels_the_wheel_only_under_the_pointer() {
+        for (y, turned) in [(50., true), (200., false)] {
+            let ctx = egui::Context::default();
+            let wheel = Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0., -40.),
+                modifiers: Modifiers::NONE,
+            };
+            let moved = Event::PointerMoved(Pos2::new(60., y));
+            let mut sum = 0.;
+            for events in [vec![moved.clone()], vec![moved], vec![wheel]] {
+                let draw = |ui: &mut Ui<'_>| sum += ui.stroke_target(AREA, "Grid").wheel;
+                let _ = frame(&ctx, events, draw, true);
+            }
+            assert_eq!(sum < 0., turned, "at {y}: {sum}");
+        }
+    }
+
+    #[test]
+    fn keys_are_told_by_their_place_and_when_they_come_up() {
+        let event = |pressed, repeat| Event::Key {
+            key: Key::O,
+            physical_key: Some(Key::Semicolon),
+            pressed,
+            repeat,
+            modifiers: Modifiers::SHIFT,
+        };
+        let ctx = egui::Context::default();
+        let mut seen = Vec::new();
+        for events in [
+            vec![event(true, false)],
+            vec![event(true, true)],
+            vec![event(false, false)],
+        ] {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                seen.extend(axui::app::hosted::Context::from(ctx).key_moves());
+            });
+        }
+        assert!(seen
+            .iter()
+            .all(|k| k.place == axui::app::hosted::Key::Semicolon && k.shift && !k.command));
+        let downs: Vec<_> = seen.iter().map(|k| (k.down, k.repeat)).collect();
+        assert_eq!(downs, [(true, false), (true, true), (false, false)]);
+    }
+
+    /// Both ends, the keyboard and a press on the track keep to the steps.
+    #[test]
+    fn an_amount_moves_by_its_step_and_reads_in_the_callers_words() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut value = 40;
+        let mut all = Vec::new();
+        let tab = || key(Key::Tab, true);
+        let batches = [
+            Vec::new(),
+            tab(),
+            key(Key::ArrowRight, true),
+            button(Pos2::new(120., 24.), true),
+            button(Pos2::new(120., 24.), false),
+            key(Key::End, true),
+        ];
+        let mut read = Vec::new();
+        for events in batches {
+            let draw = |ui: &mut Ui<'_>| {
+                ui.amount("Volume", &mut value, 0..=100, 5, |v| format!("%{v}"));
+            };
+            let output = frame(&ctx, events, draw, true);
+            read = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect();
+            all.push(value);
+        }
+        assert_eq!(all[..3], [40, 40, 45]);
+        assert!(all[4] != 45 && all[4] % 5 == 0, "{all:?}");
+        assert_eq!(all[5], 100);
+        assert_eq!(read, ["%100"]);
+    }
+
+    #[test]
+    fn a_ruled_line_lights_up_even_under_its_own_button() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut lights = Vec::new();
+        for x in [30., 390.] {
+            for _ in 0..2 {
+                let moved = vec![Event::PointerMoved(Pos2::new(x, 26.))];
+                let draw = |ui: &mut Ui<'_>| {
+                    ui.region(200., 60., |ui| {
+                        ui.ruled(8., 6., |ui| {
+                            ui.tool_named(
+                                axui::design::icons::Icon::Pen,
+                                "Edit",
+                                "Edit this item",
+                                "",
+                                axui::components::ToolbarActionKind::Neutral,
+                            );
+                        });
+                    });
+                };
+                let output = frame(&ctx, moved, draw, true);
+                let lit = output.shapes.iter().any(|s| match &s.shape {
+                    egui::Shape::Rect(r) => r.rect.width() == 200. && r.fill.a() > 0,
+                    _ => false,
+                });
+                lights.push(lit);
+            }
+        }
+        assert_eq!([lights[1], lights[3]], [true, false]);
+    }
+
+    #[test]
+    fn stops_answer_only_a_new_choice() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let stops = [(-1., "Low"), (0., "Middle"), (1., "High")];
+        let mut answers = Vec::new();
+        for events in [Vec::new(), key(Key::Tab, true), key(Key::ArrowRight, true)] {
+            let draw = |ui: &mut Ui<'_>| answers.push(ui.stops("Spin", &stops, 1));
+            let _ = frame(&ctx, events, draw, true);
+        }
+        assert_eq!(answers, [None, None, Some(2)]);
+    }
+
+    #[test]
+    fn text_is_measured_at_the_size_it_is_drawn() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let (mut plain, mut same, mut large) = ((0., 0.), (0., 0.), (0., 0.));
+        let draw = |ui: &mut Ui<'_>| {
+            plain = ui.measure(Style::Body, 1.0, "Words");
+            large = ui.measure(Style::Body, 2.0, "Words");
+            ui.paint(AREA, &mut |c| same = c.measure(Style::Body, "Words"));
+        };
+        let _ = frame(&ctx, Vec::new(), draw, true);
+        assert_eq!(plain, same);
+        assert!((large.0 / plain.0 - 2.0).abs() < 0.1, "{plain:?} {large:?}");
+    }
+
+    #[test]
     fn text_starts_or_ends_at_its_point_and_an_own_colour_is_kept() {
         let ctx = egui::Context::default();
         let own = Ink::of(Role::Own(1, 2, 3));
@@ -513,7 +661,7 @@ mod desktop {
                     clicks += usize::from(ui.tile(pair().cell(0, 0), tile("Under")));
                 });
                 page.floating("card", Place::BottomRight(10., 10.), |ui| {
-                    ui.popup(8, |ui| {
+                    ui.popup(8.0, |ui| {
                         ui.button(80., "Over");
                     });
                 });

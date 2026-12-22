@@ -306,7 +306,12 @@ pub trait Canvas {
         ink: Ink,
     );
     /// The width and height one line takes in a style at its usual size.
-    fn measure(&mut self, style: Style, text: &str) -> (f32, f32);
+    fn measure(&mut self, style: Style, text: &str) -> (f32, f32) {
+        self.measure_scaled(style, 1.0, text)
+    }
+    /// [`Canvas::measure`] at `scale` times the usual size. Letters are fitted
+    /// to pixels, so this is not quite `scale` times the usual measure.
+    fn measure_scaled(&mut self, style: Style, scale: f32, text: &str) -> (f32, f32);
     /// A line through `points` in order, `width` thick and bending without gaps.
     fn path(&mut self, points: &[Point], width: f32, ink: Ink);
     /// Filled triangles, for any area that is not a [`Canvas::shape`]. Ones
@@ -338,6 +343,8 @@ pub struct Stroke {
     /// Where the pointer is while a button is held, wherever it was pressed
     /// and even once it has left the target. None ends the stroke.
     pub held: Option<Point>,
+    /// How far the wheel turned over the target, in points: down is negative.
+    pub wheel: f32,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Press {

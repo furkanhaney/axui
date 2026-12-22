@@ -599,6 +599,31 @@ pub fn slider<Num: egui::emath::Numeric>(
     range: std::ops::RangeInclusive<Num>,
     unit: &str,
 ) -> egui::Response {
+    // "40%" and "90°" hug their number; a word unit takes a space ("140 pt", "6 of 12").
+    let gap = if unit.is_empty() || unit.starts_with(['%', '°', ' ']) {
+        ""
+    } else {
+        " "
+    };
+    let digits = usize::from(!Num::INTEGRAL) * 2;
+    let span = range.end().to_f64() - range.start().to_f64();
+    let step = if Num::INTEGRAL { 1.0 } else { span / 100.0 };
+    slider_reading(ui, label, value, range, step, &|v| {
+        format!("{}{gap}{unit}", crate::text::numerals::number(v, digits))
+    })
+}
+
+/// [`slider`] with its own step, and a readout in the caller's words. An integer moves by
+/// whole steps from the start of its range however it is moved; a float's step is only the
+/// keyboard's.
+pub(crate) fn slider_reading<Num: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    label: crate::components::labels::A11y<'_>,
+    value: &mut Num,
+    range: std::ops::RangeInclusive<Num>,
+    step: f64,
+    readout: &dyn Fn(f64) -> String,
+) -> egui::Response {
     /// The knob's radius, and therefore the inset the track needs at both ends so a knob at
     /// either extreme still sits inside the row.
     const KNOB: f32 = 7.0;
@@ -609,14 +634,6 @@ pub fn slider<Num: egui::emath::Numeric>(
 
     let (low, high) = (range.start().to_f64(), range.end().to_f64());
     let span = high - low;
-    let digits = usize::from(!Num::INTEGRAL) * 2;
-    // "40%" and "90°" hug their number; a word unit takes a space ("140 pt", "6 of 12").
-    let gap = if unit.is_empty() || unit.starts_with(['%', '°', ' ']) {
-        ""
-    } else {
-        " "
-    };
-    let readout = |v: f64| format!("{}{gap}{unit}", crate::text::numerals::number(v, digits));
 
     let (rect, mut resp) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), BAND_CONTROL_H),
@@ -647,7 +664,6 @@ pub fn slider<Num: egui::emath::Numeric>(
         }
     }
     if resp.has_focus() {
-        let step = if Num::INTEGRAL { 1.0 } else { span / 100.0 };
         ui.input(|input| {
             if input.key_pressed(egui::Key::ArrowLeft) || input.key_pressed(egui::Key::ArrowDown) {
                 next -= step;
@@ -666,7 +682,6 @@ pub fn slider<Num: egui::emath::Numeric>(
     #[cfg(feature = "accesskit")]
     ui.input(|input| {
         use egui::accesskit::{Action, ActionData};
-        let step = if Num::INTEGRAL { 1.0 } else { span / 100.0 };
         for _ in 0..input.num_accesskit_action_requests(resp.id, Action::Decrement) {
             next -= step;
         }
@@ -684,7 +699,8 @@ pub fn slider<Num: egui::emath::Numeric>(
     // 50.7 would otherwise store 50 and compare unequal to 50.7 on every following frame, so
     // the control would report itself changed for as long as the mouse rested on it.
     if Num::INTEGRAL {
-        next = next.round();
+        next = (low + ((next - low) / step).round() * step).round();
+        next = next.clamp(low.min(high), high.max(low));
     }
     if (next - value.to_f64()).abs() > f64::EPSILON {
         *value = Num::from_f64(next);
@@ -727,11 +743,7 @@ pub fn slider<Num: egui::emath::Numeric>(
         use egui::accesskit::Action;
         node.set_min_numeric_value(low.min(high));
         node.set_max_numeric_value(low.max(high));
-        node.set_numeric_value_step(if Num::INTEGRAL {
-            1.0
-        } else {
-            span.abs() / 100.0
-        });
+        node.set_numeric_value_step(step.abs());
         node.add_action(Action::SetValue);
         if next > low.min(high) {
             node.add_action(Action::Decrement);
