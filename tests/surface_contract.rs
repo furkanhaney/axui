@@ -1234,6 +1234,141 @@ mod desktop {
         assert!(widths[2] > 20., "drawn in wide letters: {widths:?}");
     }
 
+    /// What the accessibility tree says of the control named `label`.
+    fn node<'a>(out: &'a egui::FullOutput, label: &str) -> &'a egui::accesskit::Node {
+        let tree = out.platform_output.accesskit_update.as_ref();
+        let mut nodes = tree.expect("a tree").nodes.iter();
+        let found = nodes.find(|(_, n)| n.label() == Some(label));
+        &found.unwrap_or_else(|| panic!("no {label}")).1
+    }
+
+    #[test]
+    fn a_box_is_ticked_and_a_fold_opens_from_the_keyboard() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        ctx.enable_accesskit();
+        let (mut ticked, mut open, mut inside, mut changes) = (false, false, 0, 0);
+        let mut run = |events| {
+            frame(
+                &ctx,
+                events,
+                |ui| {
+                    changes += usize::from(ui.checkbox("Two sides", &mut ticked));
+                    ui.fold("Import issues", &mut open, |_| inside += 1);
+                },
+                true,
+            )
+        };
+        run(Vec::new());
+        run(key(Key::Tab, true));
+        run(key(Key::Space, true));
+        run(key(Key::Space, false));
+        run(key(Key::Tab, true));
+        run(key(Key::Space, true));
+        let out = run(key(Key::Space, false));
+        let toggled = node(&out, "Two sides").toggled();
+        assert_eq!(toggled, Some(egui::accesskit::Toggled::True));
+        assert!(node(&out, "Import issues").is_expanded().unwrap_or(false));
+        assert_eq!((ticked, open, changes), (true, true, 1));
+        assert!(inside > 0);
+    }
+
+    #[test]
+    fn a_chosen_handle_says_so_and_a_spinner_what_it_waits_for() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let out = frame(
+            &ctx,
+            Vec::new(),
+            |ui| {
+                ui.handle_choice(30., "First song", true, &[], |_| {});
+                ui.handle(30., "Second song", &[], |_| {});
+                ui.spinner("Rendering");
+                let kind = axui::components::ToolbarActionKind::Danger;
+                ui.icon_action(
+                    axui::design::icons::Icon::Clear,
+                    "Clear answers",
+                    "Clear",
+                    kind,
+                );
+            },
+            true,
+        );
+        let chosen = |label| node(&out, label).toggled();
+        assert_eq!(chosen("First song"), Some(egui::accesskit::Toggled::True));
+        assert_eq!(chosen("Second song"), None);
+        node(&out, "Rendering");
+        node(&out, "Clear answers");
+    }
+
+    #[test]
+    fn a_field_gives_the_keyboard_back() {
+        let ctx = egui::Context::default();
+        let mut typing = Vec::new();
+        let mut text = String::new();
+        for (focus, release) in [(true, false), (false, false), (false, true), (false, false)] {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                let page = Context::from(ctx);
+                page.body(false, |ui| {
+                    ui.enter(
+                        axui::app::hosted::Entry::new("Hebrew", 100.).focus(focus),
+                        &mut text,
+                    );
+                });
+                if release {
+                    page.release_keyboard();
+                }
+                typing.push(page.typing());
+            });
+        }
+        assert_eq!(typing[1..], [true, false, false]);
+    }
+
+    #[test]
+    fn wrapped_text_is_as_high_as_it_was_measured() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let words = "Anyone may use, copy, change and sell it, if they keep the notice.";
+        let (mut wide, mut narrow, mut line) = (0., 0., (0., 0.));
+        let _ = frame(
+            &ctx,
+            Vec::new(),
+            |ui| {
+                wide = ui.text_height(Token::Body, words, 2000.);
+                narrow = ui.text_height(Token::Body, words, 120.);
+                line = ui.text_size(20., "Wide");
+            },
+            true,
+        );
+        assert!(narrow > 3. * wide, "{narrow} for {wide}");
+        assert!(line.0 > 20. && line.1 > 20. && line.1 < 32., "{line:?}");
+    }
+
+    #[test]
+    fn strong_and_italic_runs_share_one_paragraph() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let spans = [
+            Span::new("Licence: ", Ink::STRONG).strong(),
+            Span::new("to be decided", Ink::DIM).italic(),
+        ];
+        let mut out = egui::FullOutput::default();
+        for _ in 0..2 {
+            let draw = |ui: &mut Ui<'_>| _ = ui.prose(Token::Body, &spans, false);
+            out = frame(&ctx, Vec::new(), draw, true);
+        }
+        let runs = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.job.sections.clone()),
+            _ => None,
+        });
+        let runs = runs.expect("a paragraph");
+        assert_ne!(runs[0].format.font_id, runs[1].format.font_id);
+        assert_eq!(
+            [runs[0].format.italics, runs[1].format.italics],
+            [false, true]
+        );
+    }
+
     #[test]
     fn a_mesh_is_prepared_once_and_wears_an_image() {
         use axui::app::hosted::{Corner, Image, Mesh};
@@ -1876,11 +2011,9 @@ mod desktop {
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);
         let span = |text, link, ground| Span {
-            text,
-            ink: Ink::STRONG,
             ground,
             link,
-            underline: false,
+            ..Span::new(text, Ink::STRONG)
         };
         let spans = [
             span("Read ", None, None),
@@ -1931,13 +2064,7 @@ mod desktop {
                     ui.scroll("page", 200., |ui| {
                         for i in 0..60 {
                             let line = format!("line {i}");
-                            let span = Span {
-                                text: &line,
-                                ink: Ink::STRONG,
-                                ground: None,
-                                link: None,
-                                underline: false,
-                            };
+                            let span = Span::new(&line, Ink::STRONG);
                             ui.prose(Token::Body, &[span], n == 1 && i == 50);
                         }
                     });

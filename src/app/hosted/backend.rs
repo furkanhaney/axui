@@ -100,6 +100,7 @@ pub trait Page {
     fn typing(&self) -> bool;
     /// Whether the keyboard's focus is on a control that is not a text field.
     fn control_focused(&self) -> bool;
+    fn release_keyboard(&self);
     fn consume(&self, modifier: Shortcut, key: Key) -> bool;
     fn input(&self) -> Vec<Input>;
     fn key_moves(&self) -> Vec<KeyMove>;
@@ -256,6 +257,12 @@ pub enum Control<'a> {
         label: &'a str,
         url: &'a str,
     },
+    IconAct {
+        icon: Icon,
+        label: &'a str,
+        tooltip: &'a str,
+        kind: ToolbarActionKind,
+    },
     /// `on` is None for a button that does not stay pressed.
     Icon {
         icon: Icon,
@@ -388,7 +395,14 @@ pub trait Parts: Pictures {
     fn output(&mut self, scale: f32, spans: &[Span<'_>]);
     fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink);
     /// `part` of the image, as fractions of its size, stretched over `rect`.
-    fn image_at(&mut self, rect: Rect, image: &Image, part: Rect);
+    fn image_at(&mut self, rect: Rect, image: &Image, part: Rect, radius: f32);
+    fn reveal(&mut self, rect: Rect);
+    fn checkbox(&mut self, label: &str, on: &mut bool) -> bool;
+    fn spinner(&mut self, label: &str);
+    /// Answers whether it is open now.
+    fn fold(&mut self, title: &str, open: &mut bool) -> bool;
+    fn text_height(&mut self, style: Token, text: &str, width: f32) -> f32;
+    fn text_size(&mut self, points: f32, text: &str) -> (f32, f32);
     /// What something is called, then what it is.
     fn mesh(&mut self, within: Rect, mesh: &Mesh, wearing: Option<&Image>);
     fn fact(&mut self, label: &str, value: &str);
@@ -398,7 +412,14 @@ pub trait Parts: Pictures {
     /// `clicked` also stands for a switch that changed.
     fn press(&mut self, control: Control<'_>) -> Row;
     /// A row to press, with parts of its own on it that are pressed instead.
-    fn handle(&mut self, height: f32, name: &str, menu: &[Item<'_>], draw: Draw<'_>) -> Handled;
+    fn handle(
+        &mut self,
+        height: f32,
+        name: &str,
+        chosen: Option<bool>,
+        menu: &[Item<'_>],
+        draw: Draw<'_>,
+    ) -> Handled;
     fn footer(&mut self, secondary: &str, primary: &str) -> DialogFooter;
     fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize>;
     /// A closed list of `options`; `missing` stands in while none is chosen.

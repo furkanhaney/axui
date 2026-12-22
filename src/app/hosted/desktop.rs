@@ -352,6 +352,13 @@ impl Page for egui::Context {
         self.memory(egui::Memory::focused)
             .is_some_and(|id| crate::text::controls::edits(self, id))
     }
+    fn release_keyboard(&self) {
+        self.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+    }
     fn control_focused(&self) -> bool {
         self.memory(egui::Memory::focused).is_some() && !Page::typing(self)
     }
@@ -1040,7 +1047,7 @@ impl Parts for egui::Ui {
                     .show(self, |ui| draw(ui));
             }
             Nest::Pan(id) => {
-                egui::ScrollArea::both()
+                components::scroll::ScrollArea::both()
                     .id_salt(id)
                     .auto_shrink([false, false])
                     .show(self, |ui| draw(ui));
@@ -1189,11 +1196,35 @@ impl Parts for egui::Ui {
     fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink) {
         icons::draw_icon(self.painter(), native(rect), icon, color(ink));
     }
-    fn image_at(&mut self, rect: Rect, image: &Image, part: Rect) {
+    fn image_at(&mut self, rect: Rect, image: &Image, part: Rect, radius: f32) {
         let texture = texture_of(self.ctx(), image);
         let tint = egui::Color32::WHITE;
+        let shape = egui::epaint::RectShape::filled(native(rect), radius, tint);
         self.painter()
-            .image(texture.id(), native(rect), native(part), tint);
+            .add(shape.with_texture(texture.id(), native(part)));
+    }
+    fn reveal(&mut self, rect: Rect) {
+        self.scroll_to_rect(native(rect), Some(egui::Align::Center));
+    }
+    fn checkbox(&mut self, label: &str, on: &mut bool) -> bool {
+        egui::Ui::checkbox(self, on, label).changed()
+    }
+    fn spinner(&mut self, label: &str) {
+        let r = egui::Ui::spinner(self);
+        r.widget_info(|| WidgetInfo::labeled(WidgetType::ProgressIndicator, true, label));
+    }
+    fn fold(&mut self, title: &str, open: &mut bool) -> bool {
+        components::fold_header(self, open, title, None)
+    }
+    fn text_height(&mut self, style: Token, text: &str, width: f32) -> f32 {
+        let ink = egui::Color32::PLACEHOLDER;
+        let galley = style.layout_wrapped(self.painter(), text, ink, width, usize::MAX);
+        galley.size().y
+    }
+    fn text_size(&mut self, points: f32, text: &str) -> (f32, f32) {
+        let (font, ink) = (egui::FontId::proportional(points), egui::Color32::WHITE);
+        let galley = self.painter().layout_no_wrap(text.to_owned(), font, ink);
+        galley.size().into()
     }
     fn mesh(&mut self, within: Rect, mesh: &Mesh, wearing: Option<&Image>) {
         type Ready = (u8, egui::TextureId, Arc<egui::Mesh>);
@@ -1273,6 +1304,12 @@ impl Parts for egui::Ui {
                 tooltip,
                 on: None,
             } => components::toolbar_icon_action(self, icon, A11y(label), Tooltip(tooltip), quiet),
+            Control::IconAct {
+                icon,
+                label,
+                tooltip,
+                kind,
+            } => components::toolbar_icon_action(self, icon, A11y(label), Tooltip(tooltip), kind),
             Control::ToolToggle {
                 icon,
                 label,
@@ -1615,11 +1652,21 @@ impl Parts for egui::Ui {
         };
         bleeding(self.painter(), rect, paint);
     }
-    fn handle(&mut self, height: f32, name: &str, menu: &[Item<'_>], draw: Draw<'_>) -> Handled {
+    fn handle(
+        &mut self,
+        height: f32,
+        name: &str,
+        chosen: Option<bool>,
+        menu: &[Item<'_>],
+        draw: Draw<'_>,
+    ) -> Handled {
         let size = Vec2::new(self.available_width(), height);
         let (rect, r) = self.allocate_exact_size(size, Sense::click());
         let on = self.is_enabled();
-        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, name));
+        r.widget_info(|| match chosen {
+            Some(chosen) => WidgetInfo::selected(WidgetType::SelectableLabel, on, chosen, name),
+            None => WidgetInfo::labeled(WidgetType::Button, on, name),
+        });
         let keys = self.input(|i| i.modifiers);
         let chosen = if menu.is_empty() {
             None
@@ -1894,6 +1941,11 @@ fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response
             format.background = span.ground.map_or(egui::Color32::TRANSPARENT, color);
             if span.link.is_some() || span.underline {
                 format.underline = egui::Stroke::new(1., ink);
+            }
+            format.italics = span.italic;
+            if span.strong {
+                let face = typography::ATLAS_PRIMARY_SEMIBOLD.into();
+                format.font_id.family = egui::FontFamily::Name(face);
             }
             job.append(&typography::veil(span.text.to_owned()), 0., format);
         }
