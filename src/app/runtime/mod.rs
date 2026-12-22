@@ -1314,7 +1314,7 @@ pub fn shell(
 
 /// The rows every app has, whatever it is: leave, look, and what this build is.
 /// Ids are namespaced `kit.` so an app's own ids can never collide with them.
-fn kit_menus() -> Vec<crate::components::menu::Menu<'static>> {
+pub(in crate::app) fn kit_menus() -> Vec<crate::components::menu::Menu<'static>> {
     use crate::components::menu::{Item, Menu};
     use crate::text::strings::{word, Word};
     vec![
@@ -1340,7 +1340,7 @@ fn kit_menus() -> Vec<crate::components::menu::Menu<'static>> {
 /// The kit's menus with the app's rows folded in: matching labels merge (the
 /// app's rows first, then a rule, then the kit's), and a menu the kit has no
 /// name for lands before Help.
-fn merge_menus<'a>(
+pub(in crate::app) fn merge_menus<'a>(
     kit: Vec<crate::components::menu::Menu<'static>>,
     app: Vec<crate::components::menu::Menu<'a>>,
 ) -> Vec<crate::components::menu::Menu<'a>> {

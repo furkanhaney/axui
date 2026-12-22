@@ -90,6 +90,13 @@ pub fn run_with_host<A: App + 'static>(
     spec: runtime::AppSpec,
     build: impl FnOnce(&Host<'_>, Harness) -> A + 'static,
 ) -> Result<(), String> {
+    #[cfg(all(
+        feature = "own-backend",
+        not(any(target_os = "android", target_arch = "wasm32"))
+    ))]
+    if super::own::chosen(&spec) {
+        return super::own::run(spec, build);
+    }
     runtime::run(spec, move |creation, harness, _| {
         let context = HostContext {
             creation,

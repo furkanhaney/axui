@@ -12,6 +12,11 @@ use std::time::Duration;
 
 mod backend;
 mod desktop;
+#[cfg(all(
+    feature = "own-backend",
+    not(any(target_os = "android", target_arch = "wasm32"))
+))]
+mod own;
 mod parts;
 use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
 pub use desktop::{host, run, run_with_host};

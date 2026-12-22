@@ -1,0 +1,322 @@
+//! Lines of text as masks the rasteriser can tint. Shaping, fallback and
+//! wrapping are `text::unicode`'s; this keeps what it made and says where the
+//! baseline goes.
+use super::raster::{Mask, Paint};
+use crate::design::typography::{FamilyRole, RealWeight, Token};
+use crate::text::unicode::{Layout, LayoutOptions, Presentation, TextSystem};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// The most the layout engine takes, in physical pixels.
+const WIDEST: f32 = 4096.0;
+const TALLEST: f32 = 2048.0;
+/// Runs kept before those the last frame did not use are dropped.
+const KEPT: usize = 512;
+
+/// How a run is set, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Face {
+    pub weight: u16,
+    pub size: f32,
+    /// The height of a line; None is the font's own.
+    pub line: Option<f32>,
+    pub tracking: f32,
+    pub mono: bool,
+}
+impl Face {
+    /// The plain face at any size, for text a picture sizes itself.
+    pub fn plain(size: f32) -> Self {
+        Self {
+            weight: RealWeight::Regular.value(),
+            size,
+            line: None,
+            tracking: 0.0,
+            mono: false,
+        }
+    }
+    pub fn scaled(token: Token, scale: f32) -> Self {
+        let spec = token.spec();
+        Self {
+            weight: spec.weight.value(),
+            size: spec.size * scale,
+            line: Some(spec.line_height * scale),
+            tracking: spec.tracking * scale,
+            mono: spec.family_role == FamilyRole::Monospace,
+        }
+    }
+}
+impl From<Token> for Face {
+    fn from(token: Token) -> Self {
+        Self::scaled(token, 1.0)
+    }
+}
+
+/// A run of text, laid out and drawn once.
+#[derive(Debug)]
+pub struct Run {
+    pub mask: Rc<Mask>,
+    pub words: Rc<str>,
+    /// The size of its box in points.
+    pub width: f32,
+    pub height: f32,
+    /// The first baseline in physical pixels, down from the box's top.
+    baseline: f32,
+    /// The mask's corner from the start of the first baseline.
+    corner: (i32, i32),
+}
+impl Run {
+    /// Where the mask goes for a box at this physical point. The baseline
+    /// sits on a whole pixel, so a line's letters are all equally sharp.
+    pub fn place(&self, left: f32, top: f32) -> (i32, i32) {
+        let baseline = (top + self.baseline).round() as i32;
+        (
+            left.round() as i32 + self.corner.0,
+            baseline + self.corner.1,
+        )
+    }
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct Key {
+    words: String,
+    weight: u16,
+    mono: bool,
+    /// Size, line, tracking and wrapping width, in physical pixels.
+    sizes: [u32; 4],
+    light: bool,
+}
+struct Kept {
+    run: Rc<Run>,
+    used: u64,
+}
+
+pub struct Text {
+    system: TextSystem,
+    runs: HashMap<Key, Kept>,
+    frame: u64,
+    /// Ascent and descent for a size of 1: the interface face, then mono.
+    metrics: [(f32, f32); 2],
+    /// Whether the system's Chinese face was looked for.
+    searched: bool,
+}
+
+impl Text {
+    /// `extra` are faces of the app's own, after the bundled ones.
+    pub fn new(extra: &[&[u8]]) -> Self {
+        let fonts = crate::text::controls::bundled_fonts();
+        // The order `bundled_fonts` has them in: Inter first, mono fifth.
+        let metrics = [&fonts[0], &fonts[4]].map(|bytes| height(bytes));
+        let extra = extra.iter().map(|bytes| bytes.to_vec());
+        Self {
+            system: TextSystem::new(fonts.into_iter().chain(extra)),
+            runs: HashMap::new(),
+            frame: 0,
+            metrics,
+            searched: false,
+        }
+    }
+
+    /// Call once a frame.
+    pub fn next_frame(&mut self) {
+        if self.runs.len() > KEPT {
+            let last = self.frame;
+            self.runs.retain(|_, kept| kept.used == last);
+        }
+        self.frame += 1;
+    }
+
+    /// `words` in `face`, wrapped to `wrap` points when given, for a display
+    /// with `scale` pixels to the point. `light` is for a light ground.
+    pub fn run(
+        &mut self,
+        words: &str,
+        face: Face,
+        wrap: Option<f32>,
+        scale: f32,
+        light: bool,
+    ) -> Rc<Run> {
+        let words = crate::design::typography::veil(words.to_owned());
+        let (up, down) = self.metrics[usize::from(face.mono)];
+        let size = (face.size * scale).max(1.0);
+        let natural = (up + down) * size;
+        let line = face.line.map_or(natural, |line| line * scale);
+        // A hair over, so a run measured before wraps where it did then.
+        let wrap = wrap.map(|width| (width * scale + 0.5).clamp(1.0, WIDEST));
+        let sizes = [size, line, face.tracking * scale, wrap.unwrap_or(0.0)];
+        let key = Key {
+            words,
+            weight: face.weight,
+            mono: face.mono,
+            sizes: sizes.map(f32::to_bits),
+            light,
+        };
+        if let Some(kept) = self.runs.get_mut(&key) {
+            kept.used = self.frame;
+            return kept.run.clone();
+        }
+        let options = LayoutOptions {
+            width: wrap.unwrap_or(WIDEST),
+            height: TALLEST,
+            font_size: size,
+            line_height: line,
+            weight: face.weight,
+            tracking: face.tracking * scale,
+            monospace: face.mono,
+            wrap: wrap.is_some(),
+            presentation: Presentation::Paragraphs,
+        };
+        let mut layout = Layout::new(&mut self.system, &key.words, options);
+        if layout.missing_glyphs() > 0 && self.search() {
+            layout = Layout::new(&mut self.system, &key.words, options);
+        }
+        layout.align_left(&mut self.system);
+        let [width, height] = layout.content_size();
+        let image = layout.text_image(&mut self.system, [255; 4]);
+        // The engine centres letters in a line taller than they are and cuts
+        // the baseline to whole pixels. The desktop hangs them from the top.
+        let drawn = ((line - natural) / 2.0 + up * size).trunc() as i32;
+        let run = Rc::new(Run {
+            mask: Rc::new(mask(
+                (image.raster.width, image.raster.height),
+                &image.raster.pixels,
+                light,
+            )),
+            words: key.words.as_str().into(),
+            width: width / scale,
+            height: height.max(line) / scale,
+            baseline: up * size,
+            corner: (image.origin[0] as i32, image.origin[1] as i32 - drawn),
+        });
+        let used = self.frame;
+        let kept = Kept {
+            run: run.clone(),
+            used,
+        };
+        self.runs.insert(key, kept);
+        run
+    }
+
+    /// Adds the system's Chinese face, once and only when something needs it:
+    /// it is some 20 MB. Answers whether there is now more to draw with.
+    fn search(&mut self) -> bool {
+        if std::mem::replace(&mut self.searched, true) {
+            return false;
+        }
+        #[cfg(feature = "cjk")]
+        if let Some((bytes, _)) = crate::design::typography::system_cjk_font() {
+            let fonts = crate::text::controls::bundled_fonts();
+            self.system = TextSystem::new(fonts.into_iter().chain([bytes.clone()]));
+            return true;
+        }
+        false
+    }
+}
+
+/// A font's ascent and descent for a size of 1.
+fn height(bytes: &[u8]) -> (f32, f32) {
+    ttf_parser::Face::parse(bytes, 0).map_or((1.0, 0.25), |face| {
+        let em = f32::from(face.units_per_em());
+        let up = f32::from(face.ascender()) / em;
+        (up, -f32::from(face.descender()) / em)
+    })
+}
+
+/// Turns white text into a mask, and keeps the colours of what has its own.
+fn mask((width, height): (usize, usize), pixels: &[u8], light: bool) -> Mask {
+    let own: Vec<Paint> = pixels
+        .chunks_exact(4)
+        .map(|p| [p[0], p[1], p[2], p[3]])
+        .collect();
+    let plain = own.iter().all(|p| p[3] == 0 || p[..3] == [255; 3]);
+    Mask {
+        width,
+        height,
+        cover: own.iter().map(|p| weigh(p[3], light)).collect(),
+        own: (!plain).then_some(own),
+    }
+}
+
+/// Light text on a dark ground looks thinner than the same letters the other
+/// way round, so there half-covered pixels count for more. The desktop's
+/// toolkit uses the same curve.
+fn weigh(cover: u8, light: bool) -> u8 {
+    if light {
+        return cover;
+    }
+    let c = u32::from(cover);
+    ((2 * 255 * c - c * c + 127) / 255) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inked(run: &Run) -> (usize, usize) {
+        let rows: Vec<usize> = (0..run.mask.height)
+            .filter(|y| {
+                let row = y * run.mask.width;
+                run.mask.cover[row..row + run.mask.width]
+                    .iter()
+                    .any(|&c| c > 128)
+            })
+            .collect();
+        (rows[0], rows[rows.len() - 1])
+    }
+
+    #[test]
+    fn letters_stand_on_the_baseline_whatever_the_line_height() {
+        let mut text = Text::new(&[]);
+        for scale in [1.0, 1.5, 2.0] {
+            for line in [None, Some(16.0), Some(34.0)] {
+                let face = Face {
+                    line,
+                    ..Face::plain(13.0)
+                };
+                let run = text.run("H", face, None, scale, false);
+                let (_, last) = inked(&run);
+                let bottom = run.place(0.0, 0.0).1 + last as i32 + 1;
+                let want = 0.96875 * 13.0 * scale;
+                assert!((bottom as f32 - want).abs() <= 1.0, "{bottom} {want}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_is_as_wide_as_its_words_and_wraps_to_its_room() {
+        let mut text = Text::new(&[]);
+        let face = Face::from(Token::Body);
+        let one = text.run("word", face, None, 1.0, false);
+        let two = text.run("word word", face, None, 1.0, false);
+        assert!(two.width > one.width * 2.0 && one.height == 18.0);
+        let wrapped = text.run("word word", face, Some(one.width), 1.0, false);
+        assert!((wrapped.width - one.width).abs() < 0.5);
+        assert_eq!(wrapped.height, 36.0);
+        // Twice the pixels, the same points.
+        let sharp = text.run("word word", face, None, 2.0, false);
+        assert!((sharp.width - two.width).abs() < 0.6);
+        assert!(sharp.mask.width > two.mask.width * 3 / 2);
+    }
+
+    #[test]
+    fn a_run_is_kept_while_it_is_used() {
+        let mut text = Text::new(&[]);
+        let face = Face::from(Token::Caption);
+        let first = text.run("kept", face, None, 1.0, false);
+        for i in 0..KEPT {
+            text.run(&i.to_string(), face, None, 1.0, false);
+        }
+        text.next_frame();
+        let again = text.run("kept", face, None, 1.0, false);
+        assert!(Rc::ptr_eq(&first, &again));
+        text.next_frame();
+        assert_eq!(text.runs.len(), 1);
+    }
+
+    #[test]
+    fn nothing_and_other_scripts_do_not_panic() {
+        let mut text = Text::new(&[]);
+        for words in ["", " ", "שלום", "مرحبا", "नमस्ते", "a\nb"] {
+            text.run(words, Face::plain(14.0), None, 1.25, true);
+        }
+    }
+}

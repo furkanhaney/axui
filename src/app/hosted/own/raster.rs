@@ -1,0 +1,455 @@
+//! A software rasteriser: filled and stroked shapes and text masks, blended
+//! into 32-bit pixels. It knows nothing of windows, points or themes, so the
+//! same code can draw into any framebuffer.
+//!
+//! Coordinates are physical pixels, x right and y down. Edges are softened
+//! over one pixel, and colours blend in sRGB as stored, which is how the
+//! design system's translucent inks were chosen.
+
+/// A straight-alpha colour: red, green, blue, opacity.
+pub type Paint = [u8; 4];
+
+/// Whole pixels, the right and bottom edges excluded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Area {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+impl Area {
+    pub const fn new(left: i32, top: i32, right: i32, bottom: i32) -> Self {
+        Self {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+    pub const fn is_empty(self) -> bool {
+        self.left >= self.right || self.top >= self.bottom
+    }
+    pub fn and(self, other: Self) -> Self {
+        Self {
+            left: self.left.max(other.left),
+            top: self.top.max(other.top),
+            right: self.right.min(other.right),
+            bottom: self.bottom.min(other.bottom),
+        }
+    }
+    /// The smallest area around both.
+    pub fn around(self, other: Self) -> Self {
+        if self.is_empty() {
+            return other;
+        }
+        if other.is_empty() {
+            return self;
+        }
+        Self {
+            left: self.left.min(other.left),
+            top: self.top.min(other.top),
+            right: self.right.max(other.right),
+            bottom: self.bottom.max(other.bottom),
+        }
+    }
+}
+
+/// A rectangle with round corners. A disc is one whose radius is half its side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Round {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub radius: f32,
+}
+impl Round {
+    /// Every side moved in by `by`, or out when negative.
+    pub fn shrink(self, by: f32) -> Self {
+        Self {
+            left: self.left + by,
+            top: self.top + by,
+            right: self.right - by,
+            bottom: self.bottom - by,
+            radius: (self.radius - by).max(0.0),
+        }
+    }
+    fn corner(self) -> f32 {
+        let side = (self.right - self.left).min(self.bottom - self.top);
+        self.radius.clamp(0.0, (side / 2.0).max(0.0))
+    }
+    /// How much of the pixel at `x`, `y` it covers, from 0 to 1.
+    fn cover(self, x: i32, y: i32) -> f32 {
+        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+        let r = self.corner();
+        let dx = (self.left + r - x).max(x - self.right + r);
+        let dy = (self.top + r - y).max(y - self.bottom + r);
+        let outside = dx.max(0.0).hypot(dy.max(0.0));
+        (0.5 - (outside + dx.max(dy).min(0.0) - r)).clamp(0.0, 1.0)
+    }
+    pub fn bounds(self) -> Area {
+        around(&[(self.left, self.top), (self.right, self.bottom)], 0.5)
+    }
+}
+
+/// The pixels a set of points can touch when each is `reach` wide.
+pub fn around(points: &[(f32, f32)], reach: f32) -> Area {
+    let mut area = Area::default();
+    for &(x, y) in points {
+        area = area.around(Area {
+            left: (x - reach).floor() as i32,
+            top: (y - reach).floor() as i32,
+            right: (x + reach).ceil() as i32,
+            bottom: (y + reach).ceil() as i32,
+        });
+    }
+    area
+}
+
+/// A picture of `0x00RRGGBB` pixels, row by row.
+#[derive(Default)]
+pub struct Pixels {
+    pub width: usize,
+    pub height: usize,
+    pub data: Vec<u32>,
+}
+
+impl Pixels {
+    pub fn new(width: usize, height: usize) -> Self {
+        Self {
+            width,
+            height,
+            data: vec![0; width * height],
+        }
+    }
+    pub fn area(&self) -> Area {
+        Area::new(0, 0, self.width as i32, self.height as i32)
+    }
+    fn row(&mut self, y: i32, left: i32, right: i32) -> &mut [u32] {
+        let start = y as usize * self.width;
+        &mut self.data[start + left as usize..start + right as usize]
+    }
+    fn span(&mut self, y: i32, left: i32, right: i32, paint: Paint) {
+        if left >= right {
+            return;
+        }
+        let row = self.row(y, left, right);
+        if paint[3] == 255 {
+            row.fill(pack(paint));
+        } else {
+            for pixel in row {
+                blend(pixel, paint, 255);
+            }
+        }
+    }
+    /// Blends `paint` where `cover` says how much of each pixel is covered.
+    fn cover(&mut self, area: Area, paint: Paint, cover: impl Fn(i32, i32) -> f32) {
+        for y in area.top..area.bottom {
+            for (x, pixel) in (area.left..).zip(self.row(y, area.left, area.right)) {
+                blend(pixel, paint, amount(cover(x, y)));
+            }
+        }
+    }
+
+    pub fn fill(&mut self, clip: Area, shape: Round, paint: Paint) {
+        let area = shape.bounds().and(clip).and(self.area());
+        if area.is_empty() {
+            return;
+        }
+        // Past the corners and the soft edge, a row is one solid span.
+        let edge = shape.corner().ceil() + 1.0;
+        let inner_left = ((shape.left + edge).ceil() as i32).clamp(area.left, area.right);
+        let inner_right = ((shape.right - edge).floor() as i32).clamp(inner_left, area.right);
+        let solid_top = (shape.top + 1.0).ceil() as i32;
+        let solid_bottom = (shape.bottom - 1.0).floor() as i32;
+        for y in area.top..area.bottom {
+            let solid = (solid_top..solid_bottom).contains(&y);
+            let (left, right) = if solid {
+                (inner_left, inner_right)
+            } else {
+                (area.right, area.right)
+            };
+            self.span(y, left, right, paint);
+            let ends = [(area.left, left), (right, area.right)];
+            for (from, to) in ends {
+                if from < to {
+                    let end = Area::new(from, y, to, y + 1);
+                    self.cover(end, paint, |x, y| shape.cover(x, y));
+                }
+            }
+        }
+    }
+
+    /// The edge of `shape`, `width` thick and inside it.
+    pub fn edge(&mut self, clip: Area, shape: Round, width: f32, paint: Paint) {
+        let area = shape.bounds().and(clip).and(self.area());
+        if area.is_empty() {
+            return;
+        }
+        let inner = shape.shrink(width);
+        let hollow = inner.right > inner.left && inner.bottom > inner.top;
+        let cover = |x, y| shape.cover(x, y) - if hollow { inner.cover(x, y) } else { 0.0 };
+        let band = shape.corner().max(width).ceil() + 1.0;
+        let across = (shape.top + band).ceil() as i32..(shape.bottom - band).floor() as i32;
+        let left = ((shape.left + band).ceil() as i32).clamp(area.left, area.right);
+        let right = ((shape.right - band).floor() as i32).clamp(left, area.right);
+        for y in area.top..area.bottom {
+            if across.contains(&y) {
+                self.cover(Area::new(area.left, y, left, y + 1), paint, cover);
+                self.cover(Area::new(right, y, area.right, y + 1), paint, cover);
+            } else {
+                self.cover(Area::new(area.left, y, area.right, y + 1), paint, cover);
+            }
+        }
+    }
+
+    /// A straight line with square ends that stop at `from` and `to`.
+    pub fn line(&mut self, clip: Area, from: (f32, f32), to: (f32, f32), width: f32, paint: Paint) {
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let long = dx.hypot(dy);
+        if long == 0.0 {
+            return;
+        }
+        let (dx, dy) = (dx / long, dy / long);
+        let area = around(&[from, to], width / 2.0 + 1.0)
+            .and(clip)
+            .and(self.area());
+        self.cover(area, paint, |x, y| {
+            let (px, py) = (x as f32 + 0.5 - from.0, y as f32 + 0.5 - from.1);
+            let along = px * dx + py * dy - long / 2.0;
+            let across = px * dy - py * dx;
+            overlap(along, long / 2.0) * overlap(across, width / 2.0)
+        });
+    }
+
+    /// A line through `points` with round joints and ends. Where it crosses
+    /// itself it is no darker.
+    pub fn path(
+        &mut self,
+        clip: Area,
+        points: &[(f32, f32)],
+        closed: bool,
+        width: f32,
+        paint: Paint,
+    ) {
+        let area = around(points, width / 2.0 + 1.0).and(clip).and(self.area());
+        let last = points.len().saturating_sub(usize::from(!closed));
+        self.cover(area, paint, |x, y| {
+            let p = (x as f32 + 0.5, y as f32 + 0.5);
+            let near = (0..last)
+                .map(|i| distance(p, points[i], points[(i + 1) % points.len()]))
+                .fold(f32::INFINITY, f32::min);
+            overlap(near, width / 2.0)
+        });
+    }
+
+    /// A filled shape with no dents, its corners in either order.
+    pub fn convex(&mut self, clip: Area, corners: &[(f32, f32)], paint: Paint) {
+        if corners.len() < 3 {
+            return;
+        }
+        let sides = || {
+            corners
+                .iter()
+                .zip(corners.iter().cycle().skip(1))
+                .filter(|(a, b)| a != b)
+        };
+        let turn: f32 = sides().map(|(a, b)| a.0 * b.1 - b.0 * a.1).sum();
+        let turn = turn.signum();
+        let area = around(corners, 1.0).and(clip).and(self.area());
+        self.cover(area, paint, |x, y| {
+            let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+            sides()
+                .map(|(a, b)| {
+                    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                    let inside = (dx * (y - a.1) - dy * (x - a.0)) * turn;
+                    inside / dx.hypot(dy) + 0.5
+                })
+                .fold(1.0, f32::min)
+        });
+    }
+
+    /// Blends `paint` through a mask whose top left corner is at `x`, `y`.
+    pub fn mask(&mut self, clip: Area, (x, y): (i32, i32), mask: &Mask, paint: Paint) {
+        let area = mask.area(x, y).and(clip).and(self.area());
+        if area.is_empty() {
+            return;
+        }
+        for row in area.top..area.bottom {
+            let start = (row - y) as usize * mask.width;
+            let from = start + (area.left - x) as usize;
+            let to = start + (area.right - x) as usize;
+            let pixels = self.row(row, area.left, area.right);
+            for (i, pixel) in (from..to).zip(pixels) {
+                match &mask.own {
+                    None => blend(pixel, paint, u32::from(mask.cover[i])),
+                    Some(own) => blend(pixel, own[i], u32::from(paint[3])),
+                }
+            }
+        }
+    }
+}
+
+/// Text, ready to be tinted.
+#[derive(Debug, Default)]
+pub struct Mask {
+    pub width: usize,
+    pub height: usize,
+    pub cover: Vec<u8>,
+    /// Its own colours, for emoji and the like, which take no ink.
+    pub own: Option<Vec<Paint>>,
+}
+impl Mask {
+    pub fn area(&self, x: i32, y: i32) -> Area {
+        Area::new(x, y, x + self.width as i32, y + self.height as i32)
+    }
+}
+
+/// How much of a pixel `at` away from the middle of a band it covers, for a
+/// band reaching `half` to each side. Right for bands thinner than a pixel.
+fn overlap(at: f32, half: f32) -> f32 {
+    ((at + 0.5).min(half) - (at - 0.5).max(-half)).clamp(0.0, 1.0)
+}
+
+fn distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let long = dx * dx + dy * dy;
+    let t = if long == 0.0 {
+        0.0
+    } else {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / long).clamp(0.0, 1.0)
+    };
+    (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
+}
+
+fn amount(cover: f32) -> u32 {
+    (cover.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+}
+
+pub const fn pack(paint: Paint) -> u32 {
+    (paint[0] as u32) << 16 | (paint[1] as u32) << 8 | paint[2] as u32
+}
+
+fn blend(pixel: &mut u32, paint: Paint, cover: u32) {
+    let alpha = (u32::from(paint[3]) * cover + 127) / 255;
+    if alpha == 0 {
+        return;
+    }
+    let mix = |shift: u32, new: u8| {
+        let old = (*pixel >> shift) & 0xff;
+        ((u32::from(new) * alpha + old * (255 - alpha) + 127) / 255) << shift
+    };
+    *pixel = mix(16, paint[0]) | mix(8, paint[1]) | mix(0, paint[2]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WHITE: Paint = [255; 4];
+
+    fn round(left: f32, top: f32, right: f32, bottom: f32, radius: f32) -> Round {
+        Round {
+            left,
+            top,
+            right,
+            bottom,
+            radius,
+        }
+    }
+    fn drawn(draw: impl FnOnce(&mut Pixels, Area)) -> Pixels {
+        let mut pixels = Pixels::new(40, 30);
+        let all = pixels.area();
+        draw(&mut pixels, all);
+        pixels
+    }
+    /// The covered area in pixels, as white on black.
+    fn ink(pixels: &Pixels) -> f32 {
+        pixels.data.iter().map(|p| (p & 0xff) as f32 / 255.0).sum()
+    }
+    fn at(pixels: &Pixels, x: usize, y: usize) -> u32 {
+        pixels.data[y * pixels.width + x] & 0xff
+    }
+
+    #[test]
+    fn a_rectangle_on_whole_pixels_has_hard_edges() {
+        let p = drawn(|p, all| p.fill(all, round(3., 4., 13., 9., 0.), WHITE));
+        assert_eq!(ink(&p), 50.0);
+        assert_eq!((at(&p, 3, 4), at(&p, 2, 4), at(&p, 13, 8)), (255, 0, 0));
+    }
+
+    #[test]
+    fn shapes_cover_about_their_true_area() {
+        let near = |got: f32, want: f32| assert!((got - want).abs() < want * 0.03, "{got} {want}");
+        let pi = std::f32::consts::PI;
+        let disc = round(5.3, 5.3, 25.3, 25.3, 10.);
+        near(ink(&drawn(|p, a| p.fill(a, disc, WHITE))), pi * 100.);
+        let ring = pi * (100. - 64.);
+        near(ink(&drawn(|p, a| p.edge(a, disc, 2., WHITE))), ring);
+        let edge = round(2., 2., 38., 28., 6.);
+        let outline = 2. * (36. + 26.) - 8. * 6. + 2. * pi * 5.5;
+        near(ink(&drawn(|p, a| p.edge(a, edge, 1., WHITE))), outline);
+        let (from, to) = ((4., 5.), (30., 22.));
+        let long = 26_f32.hypot(17.);
+        near(
+            ink(&drawn(|p, a| p.line(a, from, to, 3., WHITE))),
+            long * 3.,
+        );
+        near(
+            ink(&drawn(|p, a| p.line(a, from, to, 0.5, WHITE))),
+            long * 0.5,
+        );
+        for corners in [
+            [(5., 5.), (35., 5.), (5., 25.)],
+            [(5., 25.), (35., 5.), (5., 5.)],
+        ] {
+            near(ink(&drawn(|p, a| p.convex(a, &corners, WHITE))), 300.);
+        }
+    }
+
+    #[test]
+    fn a_path_is_no_darker_where_its_parts_meet() {
+        let corner = [(5., 5.), (20., 5.), (20., 20.)];
+        let p = drawn(|p, a| p.path(a, &corner, false, 4., [255, 255, 255, 128]));
+        assert!(p.data.iter().all(|&pixel| pixel & 0xff <= 128));
+        assert_eq!(at(&p, 12, 12), 0, "an open path does not close");
+        let p = drawn(|p, a| p.path(a, &corner, true, 4., WHITE));
+        assert!(at(&p, 12, 12) > 0);
+    }
+
+    #[test]
+    fn nothing_leaves_the_clip_and_the_edge_of_the_picture_is_safe() {
+        let clip = Area::new(10, 10, 20, 20);
+        let huge = round(-50., -50., 90., 90., 30.);
+        let mask = Mask {
+            width: 60,
+            height: 60,
+            cover: vec![255; 3600],
+            own: None,
+        };
+        let p = drawn(|p, _| {
+            p.fill(clip, huge, WHITE);
+            p.edge(clip, huge, 200., WHITE);
+            p.line(clip, (-9., 15.), (99., 15.), 9., WHITE);
+            p.path(clip, &[(-9., 15.), (99., 15.)], false, 9., WHITE);
+            p.convex(clip, &[(-9., -9.), (99., -9.), (15., 99.)], WHITE);
+            p.mask(clip, (-10, -10), &mask, WHITE);
+        });
+        assert_eq!(ink(&p), 100.0);
+        let everywhere = Area::new(-99, -99, 999, 999);
+        let p = drawn(|p, _| {
+            p.fill(everywhere, huge, WHITE);
+            p.mask(everywhere, (30, 20), &mask, WHITE);
+        });
+        assert_eq!(ink(&p), 1200.0);
+    }
+
+    #[test]
+    fn a_translucent_paint_mixes_with_what_is_under_it() {
+        let p = drawn(|p, a| {
+            p.fill(a, round(0., 0., 40., 30., 0.), [200, 100, 0, 255]);
+            p.fill(a, round(0., 0., 40., 30., 0.), [0, 100, 200, 128]);
+        });
+        assert_eq!(p.data[0], pack([100, 100, 100, 0]));
+    }
+}

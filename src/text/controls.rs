@@ -7,7 +7,7 @@ use crate::{
 use egui::{Color32, Event, Key, Pos2, Rect, Response, Sense, TextureHandle, Vec2};
 use std::sync::{Arc, Mutex};
 
-fn bundled_fonts() -> Vec<Vec<u8>> {
+pub(crate) fn bundled_fonts() -> Vec<Vec<u8>> {
     let fonts: Vec<Vec<u8>> = [
         include_bytes!(concat!(env!("OUT_DIR"), "/inter-regular")).as_slice(),
         include_bytes!(concat!(env!("OUT_DIR"), "/inter-medium")).as_slice(),

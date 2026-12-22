@@ -1,0 +1,175 @@
+//! Draws in points and palette colours onto the frame's list, clipped and
+//! snapped to whole pixels.
+use super::colors;
+use super::core::Core;
+use super::list::{Item, Shape};
+use super::raster::{Area, Round};
+use super::text::{Face, Run};
+use crate::design::palette;
+use crate::surface::{Point, Rect};
+use egui::Color32;
+use std::rc::Rc;
+
+/// Which point of a line of text is put at the point given: 0 is its left or
+/// top, 1 its right or bottom.
+pub type Anchor = (f32, f32);
+pub const MIDDLE: Anchor = (0.5, 0.5);
+pub const START: Anchor = (0.0, 0.5);
+pub const END: Anchor = (1.0, 0.5);
+
+#[derive(Clone, Copy)]
+pub struct Brush<'a> {
+    pub core: &'a Core,
+    pub clip: Rect,
+    /// How opaque everything is, from 0 to 1; a switched off part is paler.
+    pub strength: f32,
+}
+
+/// The part of both rectangles, or an empty one between them.
+pub fn overlap(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.max(b.x), a.y.max(b.y));
+    Rect {
+        x,
+        y,
+        width: (a.right().min(b.right()) - x).max(0.0),
+        height: (a.bottom().min(b.bottom()) - y).max(0.0),
+    }
+}
+
+impl<'a> Brush<'a> {
+    pub fn new(core: &'a Core, clip: Rect) -> Self {
+        Self {
+            core,
+            clip,
+            strength: 1.0,
+        }
+    }
+    pub fn within(self, clip: Rect) -> Self {
+        Self {
+            clip: overlap(self.clip, clip),
+            ..self
+        }
+    }
+
+    fn add(&self, color: Color32, shape: impl FnOnce(f32) -> Shape) {
+        let mut paint = colors::paint(color);
+        paint[3] = (f32::from(paint[3]) * self.strength).round() as u8;
+        if paint[3] == 0 {
+            return;
+        }
+        let clip = self.clip;
+        self.core.with(|s| {
+            let px = |v: f32| (v * s.scale).round() as i32;
+            let item = Item {
+                layer: s.layer,
+                clip: Area::new(px(clip.x), px(clip.y), px(clip.right()), px(clip.bottom())),
+                paint,
+                shape: shape(s.scale),
+            };
+            if !item.bounds().is_empty() {
+                s.items.push(item);
+            }
+        });
+    }
+
+    pub fn fill(&self, rect: Rect, radius: f32, color: Color32) {
+        self.add(color, |scale| Shape::Fill(snapped(rect, radius, scale)));
+    }
+    /// A border inside `rect`.
+    pub fn outline(&self, rect: Rect, radius: f32, width: f32, color: Color32) {
+        self.add(color, |scale| {
+            Shape::Edge(snapped(rect, radius, scale), width * scale)
+        });
+    }
+    pub fn disc(&self, center: Point, radius: f32, color: Color32) {
+        self.add(color, |scale| Shape::Fill(disc(center, radius, scale)));
+    }
+    /// A circle's edge, half of it on each side of `radius`.
+    pub fn ring(&self, center: Point, radius: f32, width: f32, color: Color32) {
+        self.add(color, |scale| {
+            Shape::Edge(disc(center, radius + width / 2.0, scale), width * scale)
+        });
+    }
+    pub fn line(&self, from: Point, to: Point, width: f32, color: Color32) {
+        self.add(color, |scale| {
+            let (mut a, mut b) = (pixel(from, scale), pixel(to, scale));
+            let width = width * scale;
+            // A level or upright line is put on whole pixels, so a hairline
+            // is one sharp pixel and not two faint ones.
+            let snap = |v: f32| (v - width / 2.0).round() + width / 2.0;
+            if a.1 == b.1 {
+                a.1 = snap(a.1);
+                b.1 = a.1;
+            } else if a.0 == b.0 {
+                a.0 = snap(a.0);
+                b.0 = a.0;
+            }
+            Shape::Line(a, b, width)
+        });
+    }
+    pub fn path(&self, points: &[Point], closed: bool, width: f32, color: Color32) {
+        self.add(color, |scale| {
+            Shape::Path(pixels(points, scale), closed, width * scale)
+        });
+    }
+    pub fn shape(&self, corners: &[Point], color: Color32) {
+        self.add(color, |scale| Shape::Convex(pixels(corners, scale)));
+    }
+
+    pub fn lay_out(&self, face: Face, words: &str, wrap: Option<f32>) -> Rc<Run> {
+        let light = palette::current().is_light;
+        self.core
+            .with(|s| s.text.run(words, face, wrap, s.scale, light))
+    }
+    pub fn put(&self, run: &Run, corner: Point, color: Color32) {
+        self.add(color, |scale| {
+            let at = run.place(corner.x * scale, corner.y * scale);
+            Shape::Text(run.mask.clone(), at, run.words.clone())
+        });
+    }
+    /// Writes one line and answers its place.
+    pub fn text(
+        &self,
+        at: Point,
+        anchor: Anchor,
+        face: impl Into<Face>,
+        words: &str,
+        color: Color32,
+    ) -> Rect {
+        let run = self.lay_out(face.into(), words, None);
+        let place = Rect {
+            x: at.x - anchor.0 * run.width,
+            y: at.y - anchor.1 * run.height,
+            width: run.width,
+            height: run.height,
+        };
+        self.put(&run, Point::new(place.x, place.y), color);
+        place
+    }
+}
+
+fn pixel(p: Point, scale: f32) -> (f32, f32) {
+    (p.x * scale, p.y * scale)
+}
+fn pixels(points: &[Point], scale: f32) -> Vec<(f32, f32)> {
+    points.iter().map(|&p| pixel(p, scale)).collect()
+}
+fn snapped(rect: Rect, radius: f32, scale: f32) -> Round {
+    Round {
+        left: (rect.x * scale).round(),
+        top: (rect.y * scale).round(),
+        right: (rect.right() * scale).round(),
+        bottom: (rect.bottom() * scale).round(),
+        radius: radius * scale,
+    }
+}
+fn disc(center: Point, radius: f32, scale: f32) -> Round {
+    let ((x, y), radius) = (pixel(center, scale), radius * scale);
+    Round {
+        left: x - radius,
+        top: y - radius,
+        right: x + radius,
+        bottom: y + radius,
+        radius,
+    }
+}

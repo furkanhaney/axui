@@ -25,6 +25,10 @@ storage = ["app", "eframe?/persistence"]
 
 wgpu = ["app", "eframe?/wgpu", "dep:wgpu"]
 
+# A second desktop backend for hosted apps, drawn by Axui itself with no egui
+# context. Unfinished; `AXUI_BACKEND=own` chooses it at run time.
+own-backend = ["app", "dep:softbuffer", "winit/x11", "winit/wayland", "winit/wayland-dlopen"]
+
 # Documentation pages for every component, drawn by the Components app.
 gallery = []
 [dependencies]
@@ -57,6 +61,12 @@ web-time = { version = "1", optional = true }
 [lints.rust]
 unsafe_code = "deny"
 
+
+[target.'cfg(not(any(target_os = "android", target_arch = "wasm32")))'.dependencies]
+# For `own-backend`. `app` turns it on too, which adds nothing: eframe already
+# brings the same crate with the same features.
+winit = { version = "0.30", default-features = false, features = ["rwh_06"], optional = true }
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 eframe = { version = "0.33.3", default-features = false, features = ["glow", "android-native-activity"], optional = true }

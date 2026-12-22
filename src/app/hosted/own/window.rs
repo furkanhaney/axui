@@ -1,0 +1,375 @@
+//! Runs an app in a window of its own: events in, frames out, and sleep in
+//! between.
+use super::core::{Command, Core, Output, Shot};
+use super::input::{Button, Cursor, Event, Mods, Press};
+use super::keys;
+use super::page::Starting;
+use super::saved::{self, Kept};
+use super::shell::Shell;
+use super::text::Text;
+use super::view::View;
+use crate::app::hosted::{App, Context, Host, Saved, Waker};
+use crate::app::runtime::{AppSpec, Harness};
+use crate::design::{palette, theme::Theme};
+use crate::surface::Point;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use winit::application::ApplicationHandler;
+use winit::dpi::{LogicalPosition, LogicalSize};
+use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::{CursorIcon, Icon, Window, WindowAttributes, WindowId};
+
+/// The least time between two frames nothing but the page asked for. There is
+/// no display to wait for here, so this is what paces an animation.
+const FRAME: Duration = Duration::from_millis(16);
+/// How often what the app keeps is written while it runs.
+const SAVE: Duration = Duration::from_secs(30);
+/// Prints how long each frame took, for measuring.
+const TIMES: &str = "AXUI_OWN_TIMES";
+
+struct Running<A, B> {
+    spec: AppSpec,
+    harness: Harness,
+    /// Taken once there is a window.
+    build: Option<B>,
+    app: Option<A>,
+    core: Core,
+    shell: Shell,
+    kept: Kept,
+    saved: Instant,
+    opened: Instant,
+    view: Option<View>,
+    mods: Mods,
+    next: Option<Instant>,
+    times: bool,
+    failed: Option<String>,
+}
+
+pub fn run<A: App + 'static>(
+    spec: AppSpec,
+    build: impl FnOnce(&Host<'_>, Harness) -> A + 'static,
+) -> Result<(), String> {
+    let events = EventLoop::new().map_err(|e| e.to_string())?;
+    let proxy = events.create_proxy();
+    let waker = Waker(Arc::new(move || {
+        // It fails only once the window is gone and nobody is waiting.
+        let _ = proxy.send_event(());
+    }));
+    let harness = Harness::from_env();
+    if let Some(palettes) = spec.host_palettes {
+        palette::install_host_palettes(palettes);
+    }
+    palette::set_current_theme(Theme::default().id());
+    let fonts: Vec<&[u8]> = spec.fonts.iter().map(|face| face.bytes).collect();
+    let fleet = crate::design::theme::open_fleet_store();
+    let zoom = harness.zoom.unwrap_or(1.0);
+    // A harness run leaves nothing behind and finds nothing.
+    let path = saved::path(spec.app_id).filter(|_| !harness.is_harness);
+    let mut running = Running {
+        spec,
+        build: Some(build),
+        app: None,
+        core: Core::new(Text::new(&fonts), waker),
+        shell: Shell::new(spec, fleet, !harness.compact, zoom),
+        harness,
+        kept: Kept::open(path),
+        saved: Instant::now(),
+        opened: Instant::now(),
+        view: None,
+        mods: Mods::default(),
+        next: None,
+        times: std::env::var_os(TIMES).is_some(),
+        failed: None,
+    };
+    events.run_app(&mut running).map_err(|e| e.to_string())?;
+    running.failed.map_or(Ok(()), Err)
+}
+
+fn attributes(spec: &AppSpec, harness: &Harness) -> WindowAttributes {
+    let logical = |[width, height]: [f32; 2]| LogicalSize::new(width, height);
+    let mut window = Window::default_attributes()
+        .with_title(spec.name)
+        .with_inner_size(logical(harness.size.unwrap_or(spec.size)))
+        .with_min_inner_size(logical(spec.min_size))
+        .with_maximized(spec.maximized && harness.size.is_none())
+        // The title bar is the shell's.
+        .with_decorations(false);
+    if let Some([x, y]) = harness.pos {
+        window = window.with_position(LogicalPosition::new(x, y));
+    }
+    let picture = spec.icon.and_then(|png| image::load_from_memory(png).ok());
+    if let Some(picture) = picture.map(|picture| picture.into_rgba8()) {
+        let (width, height) = picture.dimensions();
+        window = window.with_window_icon(Icon::from_rgba(picture.into_raw(), width, height).ok());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        use winit::platform::{wayland, x11};
+        let named = wayland::WindowAttributesExtWayland::with_name(window, spec.app_id, "");
+        window = x11::WindowAttributesExtX11::with_name(named, spec.app_id, "");
+    }
+    window
+}
+
+impl<A: App, B: FnOnce(&Host<'_>, Harness) -> A> Running<A, B> {
+    fn scale(&self) -> f32 {
+        let screen = self.view.as_ref().map(|view| view.window.scale_factor());
+        screen.unwrap_or(1.0) as f32 * self.shell.zoom
+    }
+
+    fn redraw(&self) {
+        if let Some(view) = &self.view {
+            view.window.request_redraw();
+        }
+    }
+
+    fn tell(&self, event: Event) {
+        self.core.with(|s| s.push(event));
+        self.redraw();
+    }
+
+    fn save(&mut self) {
+        self.saved = Instant::now();
+        let Some(app) = &self.app else { return };
+        let mut values = BTreeMap::new();
+        app.save(&mut Saved(Box::new(|key, value| {
+            values.insert(key.to_owned(), value);
+        })));
+        if let Err(error) = self.kept.save(values) {
+            eprintln!("{}: could not save: {error}", self.spec.name);
+        }
+    }
+
+    fn fail(&mut self, events: &ActiveEventLoop, error: String) {
+        self.failed = Some(error);
+        events.exit();
+    }
+
+    /// Describes the page until its parts have the sizes they were laid out
+    /// for, so a half-settled page is never shown.
+    fn describe(&mut self) -> Output {
+        const TRIES: usize = 4;
+        let size = self.view.as_ref().map(|view| view.window.inner_size());
+        let (width, height) = size.map_or((0, 0), |size| (size.width, size.height));
+        let maximized = |view: &View| view.window.is_maximized();
+        let maximized = self.view.as_ref().is_some_and(maximized);
+        self.core.with(|s| s.maximized = maximized);
+        let mut asked = Output::default();
+        for _ in 0..TRIES {
+            let Some(app) = &mut self.app else { break };
+            let scale = self.shell.zoom
+                * self
+                    .view
+                    .as_ref()
+                    .map_or(1.0, |view| view.window.scale_factor() as f32);
+            let points = (width as f32 / scale, height as f32 / scale);
+            let now = self.opened.elapsed().as_secs_f64();
+            let shell = &mut self.shell;
+            let output = self
+                .core
+                .frame(points, scale, now, |core| shell.frame(core, app));
+            // What an earlier try asked for still counts.
+            asked = Output {
+                close: asked.close || output.close,
+                command: output.command.or(asked.command),
+                ..output
+            };
+            if !asked.unsettled {
+                break;
+            }
+        }
+        asked
+    }
+
+    fn frame(&mut self, events: &ActiveEventLoop) {
+        if self.app.is_none() {
+            return;
+        }
+        let start = Instant::now();
+        let output = self.describe();
+        let described = Instant::now();
+        let items = self.core.with(|s| std::mem::take(&mut s.items));
+        let count = items.len();
+        let Some(view) = &mut self.view else { return };
+        let area = view.draw(items);
+        let drawn = Instant::now();
+        if !area.is_empty() {
+            if let Err(error) = view.show(area) {
+                return self.fail(events, error.to_string());
+            }
+        }
+        if self.times {
+            let ms = |from: Instant, to: Instant| (to - from).as_secs_f64() * 1000.0;
+            eprintln!(
+                "frame: describe {:.2} ms, draw {:.2} ms, show {:.2} ms, {count} items, {}x{} px",
+                ms(start, described),
+                ms(described, drawn),
+                ms(drawn, Instant::now()),
+                area.right - area.left,
+                area.bottom - area.top,
+            );
+        }
+        self.take_shot(events);
+        self.obey(&output);
+        let waiting = self.core.with(|s| s.waiting());
+        if waiting || output.unsettled {
+            self.redraw();
+        }
+        self.next = output.again.map(|delay| start + delay.max(FRAME));
+        if output.close {
+            events.exit();
+        } else if self.saved.elapsed() > SAVE {
+            self.save();
+        }
+    }
+
+    fn take_shot(&mut self, events: &ActiveEventLoop) {
+        let due = self.core.with(|s| match std::mem::take(&mut s.shot) {
+            Shot::Due(path) => {
+                s.shot = Shot::Written;
+                Some(path)
+            }
+            other => {
+                s.shot = other;
+                None
+            }
+        });
+        let (Some(path), Some(view)) = (due, &self.view) else {
+            return;
+        };
+        match view.write(&path) {
+            Ok(()) => eprintln!("wrote {}", path.display()),
+            Err(error) => self.fail(events, format!("{}: {error}", path.display())),
+        }
+    }
+
+    /// Does what the frame asked of the window.
+    fn obey(&self, output: &Output) {
+        let Some(view) = &self.view else { return };
+        let window = &view.window;
+        window.set_cursor(match output.cursor {
+            Cursor::Arrow => CursorIcon::Default,
+            Cursor::Hand => CursorIcon::Pointer,
+            Cursor::Resize(side) => keys::arrows(side),
+        });
+        // A system that refuses to move a window leaves it where it is.
+        let _ = match output.command {
+            Some(Command::Drag) => window.drag_window(),
+            Some(Command::Resize(side)) => window.drag_resize_window(keys::direction(side)),
+            Some(Command::Minimize) => {
+                window.set_minimized(true);
+                Ok(())
+            }
+            Some(Command::Maximize) => {
+                window.set_maximized(!window.is_maximized());
+                Ok(())
+            }
+            None => Ok(()),
+        };
+    }
+
+    fn key(&self, event: &KeyEvent) {
+        if event.state != ElementState::Pressed {
+            return;
+        }
+        self.tell(Event::Key(Press {
+            code: keys::code(event),
+            mods: self.mods,
+            repeat: event.repeat,
+        }));
+        let writes = !self.mods.command && !self.mods.alt;
+        for c in event.text.iter().flat_map(|text| text.chars()) {
+            if writes && !c.is_control() {
+                self.tell(Event::Text(c));
+            }
+        }
+    }
+
+    fn front(&mut self, front: bool) {
+        self.tell(Event::Front(front));
+        if front {
+            // Settings may have changed the theme while this was behind.
+            self.shell.refresh();
+            if let Some(app) = &mut self.app {
+                app.on_activate(&Context(&self.core));
+            }
+        }
+    }
+}
+
+impl<A: App, B: FnOnce(&Host<'_>, Harness) -> A> ApplicationHandler for Running<A, B> {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if self.view.is_some() {
+            return;
+        }
+        match View::open(events, attributes(&self.spec, &self.harness)) {
+            Ok(view) => self.view = Some(view),
+            Err(error) => return self.fail(events, error),
+        }
+        if let Some(build) = self.build.take() {
+            let start = Starting(&self.kept.values);
+            self.app = Some(build(&Host(&start), self.harness.clone()));
+        }
+        self.redraw();
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::RedrawRequested => self.frame(events),
+            WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.redraw(),
+            WindowEvent::Focused(front) => self.front(front),
+            WindowEvent::ModifiersChanged(mods) => {
+                let keys = mods.state();
+                self.mods = Mods {
+                    command: if cfg!(target_os = "macos") {
+                        keys.super_key()
+                    } else {
+                        keys.control_key()
+                    },
+                    shift: keys.shift_key(),
+                    alt: keys.alt_key(),
+                };
+            }
+            WindowEvent::KeyboardInput { event, .. } => self.key(&event),
+            WindowEvent::CursorMoved { position, .. } => {
+                let scale = self.scale();
+                let at = Point::new(position.x as f32 / scale, position.y as f32 / scale);
+                self.tell(Event::Moved(at));
+            }
+            WindowEvent::CursorLeft { .. } => self.tell(Event::Left),
+            WindowEvent::MouseInput { state, button, .. } => {
+                let button = match button {
+                    MouseButton::Left => Button::Primary,
+                    _ => Button::Other,
+                };
+                self.tell(Event::Button(button, state == ElementState::Pressed));
+            }
+            _ => {}
+        }
+    }
+
+    /// Another thread has something new for the page.
+    fn user_event(&mut self, _: &ActiveEventLoop, (): ()) {
+        self.redraw();
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        let flow = match self.next {
+            Some(next) if next <= Instant::now() => {
+                self.next = None;
+                self.redraw();
+                ControlFlow::Wait
+            }
+            Some(next) => ControlFlow::WaitUntil(next),
+            None => ControlFlow::Wait,
+        };
+        events.set_control_flow(flow);
+    }
+
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.save();
+    }
+}
