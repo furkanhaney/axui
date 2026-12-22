@@ -922,6 +922,35 @@ impl Ui<'_> {
         self.0.choice_line(id, label, hint, options)
     }
     /// A small button that says how grave its action is.
+    /// A setting with a control of the caller's at its right: a field, a
+    /// button, a word.
+    pub fn setting_line(
+        &mut self,
+        label: &str,
+        hint: Option<&str>,
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) {
+        self.nest(Nest::Setting { label, hint }, draw);
+    }
+    /// One of a list where exactly one is chosen, as a line. Answers whether
+    /// it was newly chosen.
+    pub fn radio_line(&mut self, label: &str, hint: Option<&str>, chosen: bool) -> bool {
+        self.0.radio_line(label, hint, chosen)
+    }
+    /// A setting with a few stops in order, named at the right with their
+    /// slider below. Answers the index of a newly chosen one.
+    pub fn slider_line(
+        &mut self,
+        label: &str,
+        stops: &[(f64, &str)],
+        chosen: usize,
+    ) -> Option<usize> {
+        self.0.slider_line(label, stops, chosen)
+    }
+    /// A small switch that says its own name, beside others.
+    pub fn toggle_chip(&mut self, label: &str, on: bool) -> bool {
+        self.0.toggle_chip(label, on)
+    }
     pub fn action_chip(&mut self, label: &str, kind: ChipKind) -> bool {
         self.0.press(Control::Act { label, kind }).clicked
     }
@@ -1088,6 +1117,26 @@ impl Ui<'_> {
             shown: &shown,
         };
         self.0.amount(amount, value)
+    }
+    /// [`Ui::amount`] for something that should hear of a change once, such as
+    /// a device: the slider moves under the hand, and the new number is
+    /// answered when it is let go or the keyboard goes elsewhere.
+    pub fn amount_once(
+        &mut self,
+        label: &str,
+        value: i32,
+        ends: RangeInclusive<i32>,
+        step: i32,
+        shown: impl Fn(i32) -> String,
+    ) -> Option<i32> {
+        let amount = Amount {
+            label,
+            least: *ends.start(),
+            most: *ends.end(),
+            step: step.max(1),
+            shown: &shown,
+        };
+        self.0.amount_once(amount, value)
     }
     /// A place between 0 and `most` on a continuous line, such as the time in
     /// a film, shown beside the track as `shown` puts it. An arrow key moves

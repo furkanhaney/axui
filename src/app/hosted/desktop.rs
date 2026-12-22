@@ -1041,6 +1041,9 @@ impl Parts for egui::Ui {
                 let mut budget = components::PanelBudget::new();
                 components::settings::section_card(self, &mut budget, icon, title, |ui| draw(ui));
             }
+            Nest::Setting { label, hint } => {
+                components::settings::line(self, label, hint, |ui| draw(ui));
+            }
             Nest::Themed(theme) => {
                 let outer = palette::current_theme();
                 palette::set_current_theme(theme);
@@ -1558,6 +1561,35 @@ impl Parts for egui::Ui {
         let step = f64::from(amount.step);
         components::controls::slider_reading(self, A11y(amount.label), value, ends, step, &shown)
             .changed()
+    }
+    fn amount_once(&mut self, amount: Amount<'_>, value: i32) -> Option<i32> {
+        #[allow(clippy::cast_possible_truncation, reason = "the slider's own i32")]
+        let shown = |v: f64| (amount.shown)(v as i32);
+        let ends = amount.least..=amount.most;
+        let step = f64::from(amount.step);
+        let id = self.id().with(("axui.amount-once", amount.label));
+        let held = self.data(|d| d.get_temp::<i32>(id));
+        let mut now = held.unwrap_or(value);
+        let name = A11y(amount.label);
+        let r = components::controls::slider_reading(self, name, &mut now, ends, step, &shown);
+        let taken = r.is_pointer_button_down_on() || r.has_focus();
+        if r.drag_stopped() || r.clicked() || (held.is_some() && !taken) {
+            self.data_mut(|d| d.remove::<i32>(id));
+            return (now != value).then_some(now);
+        }
+        if r.changed() {
+            self.data_mut(|d| d.insert_temp(id, now));
+        }
+        None
+    }
+    fn radio_line(&mut self, label: &str, hint: Option<&str>, chosen: bool) -> bool {
+        components::settings::radio_line(self, label, hint, chosen)
+    }
+    fn slider_line(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
+        components::settings::slider_line(self, label, stops, chosen)
+    }
+    fn toggle_chip(&mut self, label: &str, on: bool) -> bool {
+        components::settings::toggle_chip(self, label, on)
     }
     fn position(
         &mut self,

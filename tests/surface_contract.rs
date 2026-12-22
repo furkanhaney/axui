@@ -1100,6 +1100,58 @@ mod desktop {
     }
 
     #[test]
+    fn a_device_hears_of_a_new_amount_once() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut heard = Vec::new();
+        let mut chosen = 0;
+        let press = |k| [key(k, true), key(k, false)].concat();
+        let steps = [
+            vec![],
+            vec![],
+            button(Pos2::new(100., 14.), true),
+            vec![Event::PointerMoved(Pos2::new(150., 14.))],
+            vec![Event::PointerMoved(Pos2::new(200., 14.))],
+            button(Pos2::new(200., 14.), false),
+            press(Key::Tab),
+            press(Key::ArrowRight),
+            press(Key::ArrowRight),
+            press(Key::Tab),
+            vec![],
+            button(Pos2::new(100., 90.), true),
+            button(Pos2::new(100., 90.), false),
+            vec![],
+        ];
+        for (step, events) in steps.into_iter().enumerate() {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                time: Some(step as f64 * 0.1),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                Context::from(ctx).body(false, |ui| {
+                    let volume = ui.amount_once("Volume", 40, 0..=100, 1, |v| format!("{v}%"));
+                    heard.extend(volume.map(|v| (step, v)));
+                    ui.setting_line("Name", None, |ui| ui.label("Desk"));
+                    chosen += usize::from(ui.radio_line("Headphones", None, false));
+                });
+            });
+        }
+        assert_eq!(heard.len(), 2, "{heard:?}");
+        assert_eq!(heard[0].0, 5, "when it is let go");
+        assert!(
+            heard[1].0 > 8,
+            "when the keyboard goes elsewhere: {heard:?}"
+        );
+        assert_eq!(heard[1].1, 42);
+        assert_eq!(chosen, 1);
+    }
+
+    #[test]
     fn the_explorer_opens_a_file_and_gives_its_place_away() {
         use axui::components::explorer::Explorer;
         let dir = std::env::temp_dir().join(format!("axui-explorer-{}", std::process::id()));

@@ -191,6 +191,11 @@ pub enum Nest<'a> {
         icon: Option<Icon>,
         title: &'a str,
     },
+    /// The control of a setting's line.
+    Setting {
+        label: &'a str,
+        hint: Option<&'a str>,
+    },
     /// Drawn in the theme with this palette id, not the page's.
     Themed(u8),
     Framed(Frame),
@@ -465,6 +470,11 @@ pub trait Parts: Pictures {
     fn theme_thumbnail(&mut self, rect: Rect, theme: Theme);
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool;
     fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool;
+    /// Answers the number the person settled on, if it is not `value`.
+    fn amount_once(&mut self, amount: Amount<'_>, value: i32) -> Option<i32>;
+    fn radio_line(&mut self, label: &str, hint: Option<&str>, chosen: bool) -> bool;
+    fn slider_line(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize>;
+    fn toggle_chip(&mut self, label: &str, on: bool) -> bool;
     /// A slider over the fractions from 0 to `most`, as wide as its room. An
     /// arrow key moves it a hundredth of the way.
     fn position(
