@@ -6,7 +6,7 @@ use super::colors;
 use super::controls::{self, Tool};
 use super::core::Kind;
 use super::figures;
-use super::flow::Way;
+use super::flow::{Way, ROW};
 use super::icons;
 use super::input;
 use super::lists::{self, Line};
@@ -140,10 +140,15 @@ impl Parts for Pane<'_> {
             let y = rect.center().y;
             (Point::new(rect.x, y), Point::new(rect.right(), y))
         } else {
-            // As tall as a line of words, however tall the row is.
-            let rect = self.flow.place(ROOM, super::flow::ROW);
-            let x = rect.center().x;
-            (Point::new(x, rect.y), Point::new(x, rect.bottom()))
+            // Between parts side by side it is as tall as they are, but no
+            // reason for them to be: they would never get lower again. In a
+            // row that is centred it is as tall as a line of words.
+            let tall = self.flow.is_hung().then(|| self.flow.row());
+            let rect = self
+                .flow
+                .place(ROOM, if tall.is_some() { 0.0 } else { ROW });
+            let (x, end) = (rect.center().x, rect.y + tall.unwrap_or(ROW));
+            (Point::new(x, rect.y), Point::new(x, end))
         };
         brush.line(from, to, 1.0, color);
     }

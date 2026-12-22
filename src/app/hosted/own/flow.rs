@@ -74,6 +74,9 @@ impl Flow {
     pub fn hung(self) -> Self {
         Self { level: 0.0, ..self }
     }
+    pub fn is_hung(&self) -> bool {
+        self.level == 0.0
+    }
     /// A page whose parts are centred across it.
     pub fn centred(room: Rect) -> Self {
         Self::new(room, Way::Down, false, &[])

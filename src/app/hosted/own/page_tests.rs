@@ -73,7 +73,7 @@ fn the_wheel_scrolls_and_stops_at_both_ends() {
 fn the_bar_scrolls_by_its_buttons_its_thumb_and_the_keyboard() {
     let mut bench = Bench::new();
     long(&mut bench, &[]);
-    let mut press = |bench: &mut Bench, name: &str| {
+    let press = |bench: &mut Bench, name: &str| {
         let events = click(bench, name);
         long(bench, &events);
         scrolled(bench)[0]
@@ -667,6 +667,31 @@ fn parts_in_parts_take_the_room_their_content_needs() {
     let [a, b, c] = ["a", "b", "c"].map(|name| bench.named(name).rect);
     assert_eq!((b.x, b.y), (a.right() + 10.0, a.y));
     assert_eq!((c.x, c.y), (a.x, a.bottom() + 10.0));
+}
+
+#[test]
+fn a_rule_is_as_tall_as_what_it_parts_and_a_line_long_in_a_row_of_words() {
+    let tall = |beside: bool| {
+        let mut bench = Bench::new();
+        page(&mut bench, &[], |ui| {
+            let mut draw = |ui: &mut Ui<'_>| {
+                ui.drawing(40.0, 120.0, |_, _| {});
+                ui.separator();
+                ui.drawing(40.0, 60.0, |_, _| {});
+            };
+            if beside {
+                ui.beside(draw);
+            } else {
+                ui.row(&mut draw);
+            }
+        });
+        let rule = bench.items().into_iter().find_map(|item| match item.shape {
+            super::list::Shape::Line(from, to, _) => Some(to.1 - from.1),
+            _ => None,
+        });
+        rule.unwrap()
+    };
+    assert_eq!((tall(true), tall(false)), (120.0, 18.0));
 }
 
 #[test]
