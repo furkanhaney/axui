@@ -137,7 +137,7 @@ pub fn text_field(
         width,
         accessible_label,
         placeholder,
-        false,
+        Secrecy::None,
         Token::Body,
     )
 }
@@ -145,7 +145,7 @@ pub fn text_field(
 /// [`text_field`] with the characters masked — same capsule shell, same focus ring, so a
 /// credential row keeps one control grammar instead of dropping to a stock `TextEdit` for
 /// the one field that happens to be secret (owner crop, 2026-08-19: "Ugly textbox next to
-/// beautiful search box").
+/// beautiful search box"). No copy of the text is kept between frames, so there is no undo.
 pub fn password_field(
     ui: &mut egui::Ui,
     text: &mut String,
@@ -161,7 +161,7 @@ pub fn password_field(
         width,
         accessible_label,
         placeholder,
-        true,
+        Secrecy::Masked,
         Token::Body,
     )
 }
@@ -181,9 +181,31 @@ pub fn monospace_field(
         width,
         accessible_label.0,
         placeholder.0,
-        false,
+        Secrecy::None,
         Token::Mono,
     )
+}
+
+/// How a field treats what is typed in it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Secrecy {
+    None,
+    /// Shown, but no copy of it is kept.
+    Revealed,
+    Masked,
+}
+
+/// [`monospace_field`] for a secret shown as it is, such as a password being
+/// edited: like [`password_field`] it keeps no copy of the text to undo with.
+pub(crate) fn revealed_field(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    width: f32,
+    accessible_label: crate::components::labels::A11y<'_>,
+    placeholder: crate::components::labels::Placeholder<'_>,
+) -> egui::Response {
+    let (name, hint) = (accessible_label.0, placeholder.0);
+    capsule_text_input(ui, text, width, name, hint, Secrecy::Revealed, Token::Mono)
 }
 
 fn capsule_text_input(
@@ -192,7 +214,7 @@ fn capsule_text_input(
     width: f32,
     accessible_label: &str,
     placeholder: &str,
-    password: bool,
+    secrecy: Secrecy,
     typography: Token,
 ) -> egui::Response {
     const HEIGHT: f32 = BAND_CONTROL_H;
@@ -207,10 +229,15 @@ fn capsule_text_input(
         Pos2::new(rect.left() + PAD, rect.top()),
         Pos2::new((rect.right() - PAD).max(rect.left() + PAD), rect.bottom()),
     );
-    let edit = crate::text::controls::single_line(
-        ui, text, editor_rect, typography,
-        crate::components::labels::A11y(accessible_label), placeholder, password,
-    );
+    let name = crate::components::labels::A11y(accessible_label);
+    let edit = if secrecy == Secrecy::Revealed {
+        crate::text::controls::revealed_line(ui, text, editor_rect, typography, name, placeholder)
+    } else {
+        let masked = secrecy == Secrecy::Masked;
+        crate::text::controls::single_line(
+            ui, text, editor_rect, typography, name, placeholder, masked,
+        )
+    };
     let active = edit.has_focus();
     if shell.hovered() || edit.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Text);

@@ -265,6 +265,10 @@ impl Context<'_> {
     pub fn modal_open(&self) -> bool {
         self.0.modal_open()
     }
+    /// [`Ui::copy_text`] from outside the page, also while it is hidden.
+    pub fn copy_text(&self, value: String) {
+        self.0.copy_text(value);
+    }
     /// Puts a picture on the clipboard. Some systems lose its opacity.
     pub fn copy_image(&self, image: &Image) {
         self.0.copy_image(image);

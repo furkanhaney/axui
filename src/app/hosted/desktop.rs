@@ -355,6 +355,9 @@ impl Page for egui::Context {
         let dialog = self.memory(|m| m.top_modal_layer().is_some());
         dialog || components::sheet::over_the_page(self)
     }
+    fn copy_text(&self, value: String) {
+        egui::Context::copy_text(self, value);
+    }
     fn copy_image(&self, image: &Image) {
         egui::Context::copy_image(self, color_image(image));
     }
@@ -806,10 +809,15 @@ fn plain_field(ui: &mut egui::Ui, entry: Entry<'_>, text: &mut String) -> egui::
         r
     } else if entry.secret {
         components::password_field(ui, text, entry.width, name, hint)
+    } else if entry.revealed {
+        components::controls::revealed_field(ui, text, entry.width, name, hint)
+    } else if entry.mono {
+        components::monospace_field(ui, text, entry.width, name, hint)
     } else {
         components::text_field(ui, text, entry.width, name, hint)
     };
-    if entry.focus && !r.has_focus() {
+    // One that the person just left with Tab is not taken back at once.
+    if entry.focus && !r.has_focus() && !r.lost_focus() {
         r.request_focus();
     }
     r
