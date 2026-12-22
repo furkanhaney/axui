@@ -840,6 +840,9 @@ impl Parts for egui::Ui {
     fn repaint_after(&self, delay: Duration) {
         self.ctx().request_repaint_after(delay);
     }
+    fn waker(&self) -> Waker {
+        Page::waker(self.ctx())
+    }
     fn copy_text(&self, value: String) {
         self.ctx().copy_text(value);
     }

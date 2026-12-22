@@ -363,6 +363,7 @@ pub trait Parts: Pictures {
     fn density(&self) -> f32;
     fn now(&self) -> f64;
     fn repaint_after(&self, delay: Duration);
+    fn waker(&self) -> Waker;
     fn copy_text(&self, value: String);
     fn open_url(&self, url: &str);
     fn capture_input(&mut self, rect: Rect, name: &str) -> Captured;
