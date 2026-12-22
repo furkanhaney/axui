@@ -6,6 +6,7 @@ use super::choices;
 use super::colors;
 use super::controls::{self, Tool};
 use super::core::Kind;
+use super::document;
 use super::fields;
 use super::figures;
 use super::flow::{Way, ROW};
@@ -20,14 +21,14 @@ use super::text::Face;
 use super::unbuilt::unbuilt;
 use crate::app::hosted::backend::{Amount, Control, Draw, Field, Nest, Parts, Spot, Words};
 use crate::app::hosted::{
-    Captured, Charted, Cursor, FieldResponse, Handled, Image, Row, Span, Trace,
+    Captured, Caret, Charted, Cursor, Document, FieldResponse, Handled, Image, Row, Span, Trace,
 };
 use crate::components::chart::ChartSpec;
 use crate::components::level::Level;
 use crate::components::menu::Item;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
-use crate::components::{DialogFooter, ToolbarActionKind};
+use crate::components::{theme_thumbnail, DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{palette, theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Point, Rect};
@@ -74,6 +75,9 @@ impl Parts for Pane<'_> {
     fn capture_input(&mut self, rect: Rect, _name: &str) -> Captured {
         unbuilt(&self.brush(), rect, "capture_input");
         Captured::default()
+    }
+    fn document(&mut self, shown: Document<'_>, text: &mut String, caret: &mut Caret) -> bool {
+        document::show(self, &shown, text, caret)
     }
     fn trail(&self) -> Vec<Trace> {
         self.core.with(|s| s.trail.clone())
@@ -127,13 +131,16 @@ impl Parts for Pane<'_> {
                 let face = Face::plain(Token::Body.spec().size);
                 return self.write(face, text, pal.fg_dim);
             }
-            Words::Written => (Token::Body, pal.fg),
+            Words::Written(token) => (token, pal.fg),
             Words::Heading | Words::GuideTitle => (Token::SectionTitle, pal.fg),
             Words::Warning => (Token::Body, pal.warn),
             Words::Section => return figures::section(self, text, false),
             Words::LongSection => return figures::section(self, text, true),
         };
         self.write(token.into(), text, color);
+    }
+    fn text_in_face(&mut self, face: &str, style: Token, text: &str) {
+        figures::text_in_face(self, face, style, text);
     }
     fn text_at(&mut self, rect: Rect, style: Token, s: &str, ink: Ink, lines: usize, middle: bool) {
         figures::text_at(self, rect, style, s, colors::of(ink), (lines, middle));
@@ -295,6 +302,7 @@ impl Parts for Pane<'_> {
                     icon,
                     label,
                     note,
+                    indent: 0.0,
                     selected,
                     folded: false,
                     fills: false,
@@ -310,6 +318,7 @@ impl Parts for Pane<'_> {
                     icon: Some(icon),
                     label,
                     note: "",
+                    indent: 0.0,
                     selected,
                     folded: false,
                     fills: true,
@@ -355,8 +364,10 @@ impl Parts for Pane<'_> {
     ) -> Option<usize> {
         settings::choice_line(self, id, label, hint, options)
     }
-    fn theme_thumbnail(&mut self, rect: Rect, _theme: Theme) {
-        unbuilt(&self.brush(), rect, "theme_thumbnail");
+    fn theme_thumbnail(&mut self, rect: Rect, theme: Theme) {
+        // A point more, for the soft edges of what touches its sides.
+        let mut brush = self.brush().within(rect.inset(-1.0));
+        theme_thumbnail::paint_on(&mut brush, rect, palette::palette(theme.id()));
     }
     fn slider(&mut self, _label: &str, _at: &mut usize, _last: usize) -> bool {
         self.lacks("slider")

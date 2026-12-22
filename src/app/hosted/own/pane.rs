@@ -71,7 +71,10 @@ impl<'a> Pane<'a> {
             kind,
             name: name.to_owned(),
             enabled: self.enabled,
-            focusable: matches!(kind, Kind::Button | Kind::Field | Kind::Bar),
+            focusable: matches!(
+                kind,
+                Kind::Button | Kind::Field | Kind::Document | Kind::Bar
+            ),
             clear,
         };
         self.core.with(|s| s.region(region, self.clip))

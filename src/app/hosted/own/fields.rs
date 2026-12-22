@@ -31,13 +31,15 @@ impl From<Edited> for FieldResponse {
     }
 }
 
-fn line(hint: &str) -> Style<'_> {
+pub fn line(hint: &str) -> Style<'_> {
     Style {
         face: Token::Body.into(),
         presentation: Presentation::SingleLine,
         hint,
         hint_stays: false,
         limit: None,
+        wrap: false,
+        tabs: false,
     }
 }
 
@@ -71,7 +73,7 @@ fn ask(pane: &Pane<'_>, own: Id, wanted: bool, response: &Response) {
 }
 
 /// Types in the field `own` and draws its words in `rect`.
-fn edit(
+pub fn edit(
     pane: &Pane<'_>,
     own: Id,
     response: &Response,
@@ -188,6 +190,7 @@ fn prose(pane: &mut Pane<'_>, entry: &Entry<'_>, lines: usize, words: &mut Strin
     let pad = f32::from(Pad::Card.pt()) + 1.0;
     let style = Style {
         presentation: Presentation::Paragraphs,
+        wrap: true,
         ..line(entry.hint)
     };
     let tall = style.face.line.unwrap_or(style.face.size) * lines.max(1) as f32;

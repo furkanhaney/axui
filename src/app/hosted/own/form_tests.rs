@@ -567,7 +567,7 @@ fn a_window_asks_before_it_closes() {
         .choice(CloseChoice::Save, "Save")
         .choice(CloseChoice::Cancel, "Stay")
         .primary(CloseChoice::Save);
-    let mut ask = |bench: &mut Bench, events: &[Event]| {
+    let ask = |bench: &mut Bench, events: &[Event]| {
         let mut chosen = None;
         go(bench, events, |ctx| {
             ctx.body(false, |ui| ui.label("Page"));

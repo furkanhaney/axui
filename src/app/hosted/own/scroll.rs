@@ -198,11 +198,8 @@ fn wheel(s: &mut State, room: Rect, most: (f32, f32), next: &mut (f32, f32)) {
 }
 
 /// One bar. Answers where it scrolls to.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "one caller, and all of them numbers of one bar"
-)]
-fn rails(
+#[allow(clippy::too_many_arguments, reason = "all of them numbers of one bar")]
+pub fn rails(
     pane: &mut Pane<'_>,
     own: Id,
     rail: Rect,

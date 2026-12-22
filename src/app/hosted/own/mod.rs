@@ -31,6 +31,9 @@ mod clipboard;
 mod colors;
 mod controls;
 mod core;
+mod document;
+#[cfg(test)]
+mod document_tests;
 mod editor;
 mod fields;
 mod figures;

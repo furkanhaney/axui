@@ -49,6 +49,8 @@ pub enum Kind {
     Button,
     /// A text field: a press gives it the keyboard.
     Field,
+    /// A text field in which Tab types.
+    Document,
     /// A scroll bar.
     Bar,
     Picture,
@@ -57,6 +59,13 @@ pub enum Kind {
     /// The ground of a sheet or menu: it only keeps the pointer from what is
     /// under it.
     Ground,
+}
+
+impl Kind {
+    /// Whether what is typed goes into it.
+    pub fn types(self) -> bool {
+        matches!(self, Self::Field | Self::Document)
+    }
 }
 
 /// A place on the page the pointer or the focus can be at.
@@ -144,6 +153,8 @@ pub struct Output {
     pub command: Option<Command>,
     pub title: Option<String>,
     pub fullscreen: Option<bool>,
+    /// The size the page wants its window to have, in points.
+    pub size: Option<(f32, f32)>,
     /// Pages for the person's browser.
     pub links: Vec<String>,
     /// The field that takes what is typed.
@@ -167,6 +178,7 @@ pub struct State {
     /// The modifiers held now.
     pub mods: Mods,
     pub maximized: bool,
+    pub fullscreen: bool,
     /// The part of the window no panel has taken yet.
     pub free: Rect,
     pub layer: u8,
@@ -245,6 +257,7 @@ impl State {
             front: false,
             mods: Mods::default(),
             maximized: false,
+            fullscreen: false,
             free: Rect {
                 x: 0.0,
                 y: 0.0,
@@ -359,7 +372,7 @@ impl State {
             }
             // What was typed is for what had the keyboard then, not for what
             // this one gives it to.
-            if self.moves_focus(event) && self.heard.iter().any(|heard| !is_tab(heard)) {
+            if self.moves_focus(event) && self.heard.iter().any(|heard| !self.leads_away(heard)) {
                 break;
             }
             // Nor is what follows a key that ends the typing for this field.
@@ -451,9 +464,17 @@ impl State {
     fn moves_focus(&self, event: Event) -> bool {
         match event {
             Event::Button(_, down) => down,
-            Event::Key(press) => press.key == Key::Tab && !press.mods.command && !press.mods.alt,
+            Event::Key(press) => {
+                let tab = press.key == Key::Tab && !press.mods.command && !press.mods.alt;
+                tab && !self.focus_is(Kind::Document)
+            }
             _ => false,
         }
+    }
+
+    /// Whether what was heard is itself what moved the focus.
+    fn leads_away(&self, heard: &Heard) -> bool {
+        matches!(heard, Heard::Key(press) if self.moves_focus(Event::Key(*press)))
     }
 
     /// The topmost region at `at`.
@@ -534,8 +555,12 @@ impl State {
     pub fn has_focus(&self, id: Id) -> bool {
         self.focus == Some(id)
     }
+    fn focus_is(&self, kind: Kind) -> bool {
+        let has = |region: &Region| Some(region.id) == self.focus && region.kind == kind;
+        self.last.iter().any(has)
+    }
     fn is_field(&self, id: Id) -> bool {
-        let field = |region: &Region| region.kind == Kind::Field && region.focusable;
+        let field = |region: &Region| region.kind.types() && region.focusable;
         self.last
             .iter()
             .any(|region| region.id == id && field(region))
@@ -613,7 +638,7 @@ impl State {
             _ => None,
         };
         let (primary, other) = (click(Button::Primary), click(Button::Secondary));
-        let key = focused && region_kind != Kind::Field && self.activating();
+        let key = focused && !region_kind.types() && self.activating();
         Response {
             hover: over,
             held: over.filter(|_| held),
@@ -748,13 +773,9 @@ impl State {
         // What was typed in a field that is gone is not kept.
         let regions = &self.regions;
         self.fields
-            .retain(|id, _| regions.iter().any(|region| region.id == *id));
+            .retain(|id, field| field.stays || regions.iter().any(|region| region.id == *id));
         std::mem::take(&mut self.out)
     }
-}
-
-fn is_tab(heard: &Heard) -> bool {
-    matches!(heard, Heard::Key(press) if press.key == Key::Tab)
 }
 
 /// [`State`] behind a shared reference, which is how the page is handed to an

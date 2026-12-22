@@ -1803,7 +1803,8 @@ impl Pictures for egui::Ui {
     }
 }
 
-struct Painting(egui::Painter);
+/// What a picture is painted on: the toolkit's painter.
+pub(crate) struct Painting(pub(crate) egui::Painter);
 /// One paragraph, and the number of the link clicked in it.
 fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response, Option<usize>) {
     let font = style.font_id();

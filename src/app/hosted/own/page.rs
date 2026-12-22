@@ -4,7 +4,7 @@ use super::core::{id, Core, Shot};
 use super::{notices, sheet, sidebar};
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::hosted::backend::{Draw, Field, Page, Panel, Start};
-use crate::app::hosted::{Input, Key, KeyMove, Notice, Shortcut, Waker};
+use crate::app::hosted::{Held, Input, Key, KeyMove, Notice, Shortcut, Thing, Waker};
 use crate::app::runtime::Harness;
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
@@ -68,6 +68,32 @@ impl Page for Core {
     fn set_fullscreen(&self, on: bool) {
         self.with(|s| s.out.fullscreen = Some(on));
     }
+    fn fullscreen(&self) -> bool {
+        self.with(|s| s.fullscreen)
+    }
+    fn add_face(&self, name: &str, bytes: Vec<u8>) -> bool {
+        self.with(|s| {
+            s.again(Duration::ZERO);
+            s.text.add_face(name, bytes)
+        })
+    }
+    fn set_window_size(&self, width: f32, height: f32) {
+        self.with(|s| s.out.size = Some((width, height)));
+    }
+    fn now(&self) -> f64 {
+        self.with(|s| s.now)
+    }
+    fn held(&self) -> Held {
+        let mods = self.with(|s| s.mods);
+        Held {
+            shift: mods.shift,
+            command: mods.command,
+            alt: mods.alt,
+        }
+    }
+    fn wheel(&self) -> f32 {
+        self.with(|s| s.wheel.1)
+    }
     fn set_title(&self, title: &str) {
         self.with(|s| s.out.title = Some(title.to_owned()));
     }
@@ -117,7 +143,31 @@ impl Page for Core {
         current: Option<usize>,
         places: &[(&str, Icon)],
     ) -> Option<usize> {
-        sidebar::show(self, app_id, current, places)
+        let things: Vec<_> = places
+            .iter()
+            .map(|&(label, icon)| Thing {
+                label,
+                icon,
+                depth: 0,
+            })
+            .collect();
+        sidebar::show(self, app_id, current, &things, "")
+    }
+    fn sidebar_things(
+        &self,
+        app_id: &str,
+        current: Option<usize>,
+        things: &[Thing<'_>],
+        empty: &str,
+    ) -> Option<usize> {
+        sidebar::show(self, app_id, current, things, empty)
+    }
+    fn toggle_sidebar(&self, app_id: &str) -> bool {
+        self.with(|s| s.again(Duration::ZERO));
+        sidebar::toggle(self, app_id)
+    }
+    fn sidebar_file(&self, path: &std::path::Path) {
+        self.with(|s| s.sidebar_file = Some(path.to_path_buf()));
     }
 }
 

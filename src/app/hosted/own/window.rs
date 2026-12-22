@@ -181,7 +181,12 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         let (width, height) = size.map_or((0, 0), |size| (size.width, size.height));
         let maximized = |view: &View| view.window.is_maximized();
         let maximized = self.view.as_ref().is_some_and(maximized);
-        self.core.with(|s| s.maximized = maximized);
+        let full = |view: &View| view.window.fullscreen().is_some();
+        let full = self.view.as_ref().is_some_and(full);
+        self.core.with(|s| {
+            s.maximized = maximized;
+            s.fullscreen = full;
+        });
         let mut asked = Output::default();
         for _ in 0..TRIES {
             let Some(app) = &mut self.app else { break };
@@ -202,6 +207,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
                 command: output.command.or(asked.command),
                 title: output.title.or(asked.title),
                 fullscreen: output.fullscreen.or(asked.fullscreen),
+                size: output.size.or(asked.size),
                 links: [asked.links, output.links].concat(),
                 again: sooner(output.again, asked.again.filter(|_| asked.unsettled)),
                 ..output
@@ -338,6 +344,13 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         }
         if let Some(on) = output.fullscreen {
             window.set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+        }
+        if let Some((width, height)) = output.size {
+            window.set_fullscreen(None);
+            window.set_maximized(false);
+            let scale = self.scale();
+            // The system may keep the size it has, and says so if not.
+            let _ = window.request_inner_size(PhysicalSize::new(width * scale, height * scale));
         }
         for link in &output.links {
             if let Err(error) = webbrowser::open(link) {

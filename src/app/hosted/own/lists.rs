@@ -20,6 +20,8 @@ pub struct Line<'a> {
     pub icon: Option<Icon>,
     pub label: &'a str,
     pub note: &'a str,
+    /// How far its words are set in, if more than the usual.
+    pub indent: f32,
     pub selected: bool,
     /// Only the icon shows, and the label is its tooltip.
     pub folded: bool,
@@ -63,7 +65,7 @@ pub fn row(pane: &mut Pane<'_>, line: &Line<'_>) -> (Id, Response) {
     } else {
         lerp_color(pal.fg_faint, pal.fg_dim, t)
     };
-    let mut at = Point::new(inner.x + INSET, rect.center().y);
+    let mut at = Point::new(inner.x + INSET.max(line.indent), rect.center().y);
     if line.folded {
         at.x = inner.center().x - ICON / 2.0;
     }

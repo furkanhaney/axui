@@ -82,6 +82,8 @@ struct Key {
     words: String,
     weight: u16,
     mono: bool,
+    /// An added face, by its name; none is the interface's own.
+    own: String,
     /// Size, line, tracking and wrapping width, in physical pixels.
     sizes: [u32; 4],
     light: bool,
@@ -97,6 +99,8 @@ pub struct Text {
     frame: u64,
     /// Ascent and descent for a size of 1: the interface face, then mono.
     metrics: [(f32, f32); 2],
+    /// Faces a page added to show, each with its ascent and descent.
+    faces: HashMap<String, (TextSystem, (f32, f32))>,
     /// Whether the system's Chinese face was looked for.
     searched: bool,
 }
@@ -113,6 +117,7 @@ impl Text {
             runs: HashMap::new(),
             frame: 0,
             metrics,
+            faces: HashMap::new(),
             searched: false,
         }
     }
@@ -136,8 +141,41 @@ impl Text {
         scale: f32,
         light: bool,
     ) -> Rc<Run> {
+        self.set(words, face, "", wrap, scale, light)
+    }
+    /// Keeps a face to show words in. Answers whether `bytes` are one. A name
+    /// is added once.
+    pub fn add_face(&mut self, name: &str, bytes: Vec<u8>) -> bool {
+        if ttf_parser::Face::parse(&bytes, 0).is_err() {
+            return false;
+        }
+        if !self.faces.contains_key(name) {
+            let metrics = height(&bytes);
+            let Some(system) = TextSystem::of_face(bytes) else {
+                return false;
+            };
+            self.faces.insert(name.to_owned(), (system, metrics));
+        }
+        true
+    }
+    pub fn has_face(&self, name: &str) -> bool {
+        self.faces.contains_key(name)
+    }
+
+    /// [`Text::run`] in an added face, or the interface's own when `own` is
+    /// empty.
+    pub fn set(
+        &mut self,
+        words: &str,
+        face: Face,
+        own: &str,
+        wrap: Option<f32>,
+        scale: f32,
+        light: bool,
+    ) -> Rc<Run> {
         let words = crate::design::typography::veil(words.to_owned());
-        let (up, down) = self.metrics[usize::from(face.mono)];
+        let shown = self.faces.get(own);
+        let (up, down) = shown.map_or(self.metrics[usize::from(face.mono)], |face| face.1);
         let size = (face.size * scale).max(1.0);
         let natural = (up + down) * size;
         let line = face.line.map_or(natural.round(), |line| line * scale);
@@ -148,6 +186,7 @@ impl Text {
             words,
             weight: face.weight,
             mono: face.mono,
+            own: own.to_owned(),
             sizes: sizes.map(f32::to_bits),
             light,
         };
@@ -166,13 +205,17 @@ impl Text {
             wrap: wrap.is_some(),
             presentation: Presentation::Paragraphs,
         };
-        let mut layout = Layout::new(&mut self.system, &key.words, options);
-        if layout.missing_glyphs() > 0 && self.search() {
-            layout = Layout::new(&mut self.system, &key.words, options);
-        }
-        layout.align_left(&mut self.system);
+        let mut layout = match self.faces.get_mut(own) {
+            Some((system, _)) => Layout::new(system, &key.words, options),
+            None => self.editable(&key.words, options),
+        };
+        let system = match self.faces.get_mut(own) {
+            Some((system, _)) => system,
+            None => &mut self.system,
+        };
+        layout.align_left(system);
         let [width, height] = layout.content_size();
-        let image = layout.text_image(&mut self.system, [255; 4]);
+        let image = layout.text_image(system, [255; 4]);
         // The engine centres letters in a line taller than they are and cuts
         // the baseline to whole pixels. The desktop hangs them from the top.
         let drawn = ((line - natural) / 2.0 + up * size).trunc() as i32;
@@ -197,6 +240,11 @@ impl Text {
         run
     }
 
+    /// The height of a line of `face` where it has none of its own, in points.
+    pub fn natural(&self, face: Face, scale: f32) -> f32 {
+        let (up, down) = self.metrics[usize::from(face.mono)];
+        ((up + down) * face.size * scale).round() / scale
+    }
     /// Which fonts there are; it changes when more are found.
     pub fn fonts(&self) -> u64 {
         self.system.generation()
@@ -212,6 +260,13 @@ impl Text {
             return Layout::new(&mut self.system, words, options);
         }
         layout
+    }
+    /// Puts other words in a layout of [`Text::editable`].
+    pub fn change(&mut self, layout: &mut Layout, words: &str) {
+        layout.change(&mut self.system, words);
+        if layout.missing_glyphs() > 0 && self.search() {
+            *layout = Layout::new(&mut self.system, words, layout.options());
+        }
     }
     /// What a layout shows of itself: the ground of the bytes `chosen`, if
     /// any are, and the letters.

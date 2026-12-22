@@ -17,6 +17,7 @@ impl Mods {
         let (command, shift, alt) = match wanted {
             Shortcut::Command => (true, false, false),
             Shortcut::CommandShift => (true, true, false),
+            Shortcut::CommandAlt => (true, false, true),
             Shortcut::Shift => (false, true, false),
             Shortcut::Alt => (false, false, true),
             Shortcut::Plain => (false, false, false),

@@ -142,3 +142,26 @@ pub fn text_at(
     pane.sense(at, Kind::Label, words, true);
     brush.put(&run, Point::new(at.x, at.y), ink);
 }
+
+/// Words in the letters of an added face, or nothing where there is none of
+/// that name.
+pub fn text_in_face(pane: &mut Pane<'_>, name: &str, style: Token, words: &str) {
+    let face = Face::plain(style.spec().size);
+    let brush = pane.brush();
+    let light = palette::current().is_light;
+    let lay = |wrap: Option<f32>| {
+        pane.core.with(|s| {
+            let scale = s.scale;
+            let there = s.text.has_face(name);
+            there.then(|| s.text.set(words, face, name, wrap, scale, light))
+        })
+    };
+    let wrap = pane
+        .flow
+        .wrap(|| lay(None).map_or(0.0, |run| run.width))
+        .filter(|width| width.is_finite());
+    let Some(run) = lay(wrap) else { return };
+    let rect = pane.flow.place(run.width, run.height);
+    pane.sense(rect, Kind::Label, words, true);
+    brush.put(&run, Point::new(rect.x, rect.y), palette::current().fg);
+}

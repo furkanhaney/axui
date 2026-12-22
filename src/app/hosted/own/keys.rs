@@ -180,6 +180,7 @@ pub fn pointer(cursor: Cursor) -> Option<CursorIcon> {
         Cursor::Arrow => CursorIcon::Default,
         Cursor::Hand => CursorIcon::Pointer,
         Cursor::Crosshair => CursorIcon::Crosshair,
+        Cursor::Cell => CursorIcon::Cell,
         Cursor::Grab => CursorIcon::Grab,
         Cursor::Grabbing => CursorIcon::Grabbing,
         Cursor::ResizeAcross => CursorIcon::EwResize,

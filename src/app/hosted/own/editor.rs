@@ -10,7 +10,9 @@ use super::text::{Face, Text};
 use crate::app::hosted::Key;
 use crate::design::palette::{self, Color};
 use crate::surface::{Point, Rect};
-use crate::text::unicode::{Document, Layout, LayoutOptions, Motion, Presentation};
+use crate::text::unicode::{
+    keys, Did, Document, EditKey, EditMods, Layout, LayoutOptions, Presentation,
+};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -25,6 +27,10 @@ pub struct Style<'a> {
     pub hint_stays: bool,
     /// The most characters it takes.
     pub limit: Option<usize>,
+    /// Whether its lines are broken at its edge.
+    pub wrap: bool,
+    /// Whether Tab types one.
+    pub tabs: bool,
 }
 
 /// What happened to a field this frame.
@@ -35,21 +41,9 @@ pub struct Edited {
     pub left: bool,
 }
 
-/// What a key did.
-#[derive(PartialEq, Eq)]
-enum Did {
-    /// Nothing here: the page may still want it.
-    Nothing,
-    Edit,
-    /// It ends the typing, and the page hears it too.
-    Submit,
-    /// It ends the typing.
-    Leave,
-}
-
 /// The masks last drawn, and what they show.
 struct Drawn {
-    words: String,
+    words: Rc<str>,
     /// Which layout it was, and how often that has scrolled.
     layout: (u64, u64),
     chosen: Range<usize>,
@@ -77,6 +71,14 @@ pub struct Editor {
     choosing: bool,
     /// When a double click chose a word; a third click then chooses all.
     doubled: Option<f64>,
+    /// It is kept while it is not on the page, and what the page puts in it
+    /// can be undone.
+    pub stays: bool,
+    /// The caret is to be brought into sight.
+    sought: bool,
+    /// The caret and the anchor in bytes, and the same in characters: there
+    /// may be many to count.
+    counted: Option<((usize, usize), (usize, usize))>,
 }
 
 impl Editor {
@@ -88,15 +90,25 @@ impl Editor {
             had: false,
             choosing: false,
             doubled: None,
+            stays: false,
+            sought: false,
+            counted: None,
         }
     }
 
     /// Takes over words the page changed itself.
-    fn agree(&mut self, words: &str) {
+    pub fn agree(&mut self, words: &str) {
         if self.document.text() != words {
             let caret = self.document.caret();
-            self.document = Document::new(words);
+            if self.stays {
+                self.document.cancel_preedit();
+                self.document.select_all();
+                self.document.insert(words);
+            } else {
+                self.document = Document::new(words);
+            }
             self.document.set_caret(caret, false);
+            self.counted = None;
         }
     }
 
@@ -109,19 +121,30 @@ impl Editor {
     ) -> &'l mut Layout {
         let before = laid.take();
         let number = before.as_ref().map_or(0, |laid| laid.number);
-        let same = before.filter(|laid| {
-            laid.fonts == text.fonts() && laid.options == options && laid.layout.text() == words
-        });
-        let laid = laid.insert(same.unwrap_or_else(|| {
-            let layout = text.editable(words, options);
-            Laid {
-                fonts: text.fonts(),
-                options,
-                number: number + 1,
-                layout,
+        let fits = |laid: &Laid| laid.fonts == text.fonts() && laid.options == options;
+        let kept = match before {
+            Some(mut laid) if fits(&laid) => {
+                if laid.layout.text() != words {
+                    text.change(&mut laid.layout, words);
+                    // Another system of fonts may have come in with them.
+                    laid.fonts = text.fonts();
+                }
+                laid
             }
-        }));
-        &mut laid.layout
+            before => {
+                let mut layout = text.editable(words, options);
+                if let Some(before) = before {
+                    layout.keep_place(text.system(), &before.layout);
+                }
+                Laid {
+                    fonts: text.fonts(),
+                    options,
+                    number: number + 1,
+                    layout,
+                }
+            }
+        };
+        &mut laid.insert(kept).layout
     }
     fn layout(&mut self, text: &mut Text, options: LayoutOptions) -> &mut Layout {
         Self::lay_out(&mut self.laid, text, &self.document.display_text(), options)
@@ -152,6 +175,7 @@ impl Editor {
         }
         if self.document.text() != words {
             self.document.text().clone_into(words);
+            self.counted = None;
             edited.changed = true;
             s.again(Duration::ZERO);
         }
@@ -177,6 +201,9 @@ impl Editor {
         };
         self.document.cancel_preedit();
         let scale = s.scale;
+        if began.is_none() && response.click.is_none() && options.wrap | self.stays {
+            self.drag_past(s, rect, place);
+        }
         let x = (place.x - rect.x) * scale;
         let y = ((place.y - rect.y) * scale).clamp(0.0, options.height - 0.1);
         let Some(byte) = self.layout(&mut s.text, options).hit(x, y) else {
@@ -192,6 +219,39 @@ impl Editor {
         } else if self.doubled.take().is_some_and(|at| s.now - at < DOUBLE) {
             self.document.select_all();
         }
+    }
+
+    /// Scrolls while words are chosen past the edge.
+    fn drag_past(&mut self, s: &mut State, rect: Rect, at: Point) {
+        /// The most it goes in one frame.
+        const STEP: f32 = 24.0;
+        let past = |at: f32, from: f32, to: f32| (at - at.clamp(from, to)).clamp(-STEP, STEP);
+        let by = [
+            past(at.x, rect.x, rect.right()),
+            past(at.y, rect.y, rect.bottom()),
+        ];
+        if by != [0.0; 2] && self.scroll_by(s, rect, by) {
+            s.again(Duration::ZERO);
+        }
+    }
+    /// Scrolls as far as there are words. Answers whether it did.
+    fn scroll_by(&mut self, s: &mut State, rect: Rect, by: [f32; 2]) -> bool {
+        let Some((size, at)) = self.reach(s.scale) else {
+            return false;
+        };
+        let to = |at: f32, by: f32, size: f32, room: f32| {
+            // It may be a little past the end, for a caret there.
+            (at + by).clamp(0.0, (size - room).max(at))
+        };
+        let next = [
+            to(at[0], by[0], size[0], rect.width),
+            to(at[1], by[1], size[1], rect.height),
+        ];
+        let moves = next != at;
+        if moves {
+            self.scroll_to(s, next);
+        }
+        moves
     }
 
     /// Takes what was typed. Answers whether that was Enter in a single line.
@@ -275,97 +335,97 @@ impl Editor {
         options: LayoutOptions,
         style: &Style<'_>,
     ) -> Did {
-        let (key, mods) = (press.key, press.mods);
+        let mods = press.mods;
         let document = &mut self.document;
-        let secret = style.presentation == Presentation::Password;
-        let line = style.presentation != Presentation::Paragraphs;
         if mods.command {
-            match key {
-                Key::A => document.select_all(),
-                Key::Z if mods.shift => {
-                    document.redo();
-                }
-                Key::Z => {
-                    document.undo();
-                }
-                Key::Y => {
-                    document.redo();
-                }
-                Key::Home => document.set_caret(0, mods.shift),
-                Key::End => document.set_caret(document.text().len(), mods.shift),
+            match press.key {
                 Key::C | Key::X => {
                     // A secret can be cut, but nobody gets to read it.
+                    let secret = style.presentation == Presentation::Password;
                     if !secret && !document.selection().is_empty() {
                         s.clipboard.copy(document.selected_text().to_owned());
                     }
-                    if key == Key::X {
+                    if press.key == Key::X {
                         document.insert("");
                     }
+                    return Did::Edit;
                 }
                 Key::V => {
                     let words = s.clipboard.paste();
                     self.insert(&words, style);
+                    return Did::Edit;
                 }
-                _ => return self.walk(s, press, options, secret, line),
+                _ => {}
             }
-            return Did::Edit;
         }
-        self.walk(s, press, options, secret, line)
+        let Some(key) = edit_key(press.key) else {
+            return Did::Nothing;
+        };
+        let held = EditMods {
+            command: mods.command,
+            shift: mods.shift,
+            word: mods.alt || (mods.command && !cfg!(target_os = "macos")),
+        };
+        let laid = &mut self.laid;
+        let navigate = |document: &mut Document, motion, extend| {
+            let words = document.display_text();
+            let layout = Self::lay_out(laid, &mut s.text, &words, options);
+            document.navigate(layout, s.text.system(), motion, extend);
+        };
+        keys::press(
+            document,
+            key,
+            held,
+            style.presentation,
+            style.tabs,
+            navigate,
+        )
     }
 
-    /// The keys that move or delete, by a word with Ctrl or Alt.
-    fn walk(
-        &mut self,
-        s: &mut State,
-        press: Press,
-        options: LayoutOptions,
-        secret: bool,
-        line: bool,
-    ) -> Did {
-        let (key, mods) = (press.key, press.mods);
-        let word = mods.alt || (mods.command && !cfg!(target_os = "macos"));
-        let motion = match key {
-            Key::Enter if line => return Did::Submit,
-            Key::Escape => return Did::Leave,
-            // These do nothing in one line, so the page may use them.
-            Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown if line => {
-                return Did::Nothing;
+    /// Where the caret is and where the words it chose end, in characters.
+    pub fn caret(&mut self) -> (usize, usize) {
+        let document = &self.document;
+        let (at, from) = (document.caret(), document.anchor());
+        if let Some((known, counted)) = self.counted {
+            if known == (at, from) {
+                return counted;
             }
-            Key::Enter => {
-                self.document.insert("\n");
-                return Did::Edit;
-            }
-            Key::Backspace | Key::Delete => {
-                let forward = key == Key::Delete;
-                if word {
-                    self.document.delete_word(forward);
-                } else {
-                    self.document.delete(forward);
-                }
-                return Did::Edit;
-            }
-            // Where its words begin and end is the secret's own business.
-            Key::ArrowLeft | Key::ArrowRight if word && secret => {
-                self.document.move_word(key == Key::ArrowRight, mods.shift);
-                return Did::Edit;
-            }
-            Key::ArrowLeft if word => Motion::LeftWord,
-            Key::ArrowRight if word => Motion::RightWord,
-            Key::ArrowLeft => Motion::Left,
-            Key::ArrowRight => Motion::Right,
-            Key::ArrowUp => Motion::Up,
-            Key::ArrowDown => Motion::Down,
-            Key::PageUp => Motion::PageUp,
-            Key::PageDown => Motion::PageDown,
-            Key::Home => Motion::Home,
-            Key::End => Motion::End,
-            _ => return Did::Nothing,
-        };
-        let words = self.document.display_text();
-        let layout = Self::lay_out(&mut self.laid, &mut s.text, &words, options);
-        self.document
-            .navigate(layout, s.text.system(), motion, mods.shift);
-        Did::Edit
+        }
+        let count = |byte| document.text()[..byte].chars().count();
+        let counted = (count(at), count(from));
+        self.counted = Some(((at, from), counted));
+        counted
+    }
+    /// Chooses the words between two characters and shows the second.
+    pub fn select(&mut self, from: usize, at: usize) {
+        let text = self.document.text();
+        let byte = |n: usize| text.char_indices().nth(n).map_or(text.len(), |c| c.0);
+        let (from, at) = (byte(from), byte(at));
+        self.document.cancel_preedit();
+        self.document.set_caret(from, false);
+        self.document.set_caret(at, true);
+        self.sought = true;
+    }
+
+    /// How large the words are, near enough, and how far they are scrolled,
+    /// in points.
+    pub fn reach(&self, scale: f32) -> Option<([f32; 2], [f32; 2])> {
+        let Laid {
+            layout, options, ..
+        } = self.laid.as_ref()?;
+        let letter = letter(options);
+        let points = |size: [f32; 2]| size.map(|v| v / scale);
+        Some((points(layout.extent(letter)), points(layout.offset(letter))))
+    }
+    /// Scrolls to a place answered by [`Editor::reach`].
+    pub fn scroll_to(&mut self, s: &mut State, to: [f32; 2]) {
+        if let Some(Laid {
+            layout, options, ..
+        }) = &mut self.laid
+        {
+            let to = to.map(|v| v * s.scale);
+            layout.go_to(s.text.system(), to, letter(options));
+        }
     }
 
     /// Draws the words in `rect`.
@@ -383,11 +443,13 @@ impl Editor {
         let caret = self.document.display_caret();
         core.with(|s| {
             let layout = Self::lay_out(&mut self.laid, &mut s.text, words, options);
-            if has && style.presentation != Presentation::Paragraphs && !hint {
+            let line = style.presentation != Presentation::Paragraphs;
+            let sought = std::mem::take(&mut self.sought);
+            if !hint && (sought || has && line) {
                 layout.reveal(s.text.system(), caret);
             }
-            if style.presentation == Presentation::Paragraphs && !hint {
-                turn(s, layout, rect, brush.clip, options.height);
+            if !line && !hint {
+                self.turn(s, rect, brush.clip);
             }
         });
         let chosen = if self.document.composing() || hint {
@@ -403,7 +465,7 @@ impl Editor {
         // The words of a secret are nowhere in the picture's list either.
         let read: Rc<str> = match style.presentation {
             Presentation::Password if !hint => "\u{2022}".repeat(words.chars().count()).into(),
-            _ => words.into(),
+            _ => drawn.words.clone(),
         };
         let inside = brush.within(rect);
         if let Some(ground) = &drawn.ground {
@@ -438,19 +500,36 @@ impl Editor {
         core.with(|s| s.out.typing = Some(Typing { id, at, secret }));
     }
 
+    /// Takes what the wheel turned, where there is somewhere to go; the rest is
+    /// the page's.
+    fn turn(&mut self, s: &mut State, rect: Rect, clip: Rect) {
+        let seen = super::brush::overlap(rect, clip);
+        let (across, down) = s.wheel;
+        if (across, down) == (0.0, 0.0) || s.over(seen).is_none() {
+            return;
+        }
+        let long = self
+            .reach(s.scale)
+            .is_some_and(|(size, _)| size[1] > rect.height + 0.5);
+        self.scroll_by(s, rect, [-across, -down]);
+        if long {
+            s.wheel.1 = 0.0;
+        }
+    }
+
     /// Makes the masks anew when they no longer show what the field does.
     fn redraw(&mut self, brush: &Brush<'_>, chosen: Range<usize>, words: &str) {
         let Some(laid) = &self.laid else { return };
         let layout = (laid.number, laid.layout.revision());
         let same = self.drawn.as_ref().is_some_and(|drawn| {
-            drawn.layout == layout && drawn.chosen == chosen && drawn.words == words
+            drawn.layout == layout && drawn.chosen == chosen && *drawn.words == *words
         });
         if same {
             return;
         }
         let (ground, ink) = brush.core.with(|s| s.text.masks(&laid.layout, &chosen));
         self.drawn = Some(Drawn {
-            words: words.to_owned(),
+            words: words.into(),
             layout,
             chosen,
             ground,
@@ -476,16 +555,32 @@ fn unfinished(brush: &Brush<'_>, from: Rect, to: Rect, ink: Color) {
     }
 }
 
-/// Scrolls prose longer than its room; shorter leaves the wheel to the page.
-fn turn(s: &mut State, layout: &mut Layout, rect: Rect, clip: Rect, height: f32) {
-    let seen = super::brush::overlap(rect, clip);
-    if s.wheel.1 == 0.0 || s.over(seen).is_none() {
-        return;
-    }
-    if layout.total_size(s.text.system())[1] > height + 0.5 {
-        let by = std::mem::take(&mut s.wheel.1);
-        layout.scroll(s.text.system(), -by * s.scale);
-    }
+/// How wide a letter is taken to be where none has been shaped yet: as wide as
+/// one of the fixed-width face.
+fn letter(options: &LayoutOptions) -> f32 {
+    options.font_size * 0.6
+}
+
+fn edit_key(key: Key) -> Option<EditKey> {
+    Some(match key {
+        Key::A => EditKey::A,
+        Key::Y => EditKey::Y,
+        Key::Z => EditKey::Z,
+        Key::Enter => EditKey::Enter,
+        Key::Tab => EditKey::Tab,
+        Key::Escape => EditKey::Escape,
+        Key::Backspace => EditKey::Backspace,
+        Key::Delete => EditKey::Delete,
+        Key::ArrowLeft => EditKey::Left,
+        Key::ArrowRight => EditKey::Right,
+        Key::ArrowUp => EditKey::Up,
+        Key::ArrowDown => EditKey::Down,
+        Key::Home => EditKey::Home,
+        Key::End => EditKey::End,
+        Key::PageUp => EditKey::PageUp,
+        Key::PageDown => EditKey::PageDown,
+        _ => return None,
+    })
 }
 
 fn options(rect: Rect, style: &Style<'_>, scale: f32) -> LayoutOptions {
@@ -498,13 +593,13 @@ fn options(rect: Rect, style: &Style<'_>, scale: f32) -> LayoutOptions {
     } = style.face;
     LayoutOptions {
         width: (rect.width * scale).clamp(1.0, super::text::WIDEST),
-        height: (rect.height * scale).clamp(1.0, super::text::TALLEST),
+        height: (rect.height * scale).clamp(1.0, super::text::WIDEST),
         font_size: size * scale,
         line_height: line.unwrap_or(size * 1.25) * scale,
         weight,
         tracking: tracking * scale,
         monospace: mono,
-        wrap: style.presentation == Presentation::Paragraphs,
+        wrap: style.wrap,
         presentation: style.presentation,
     }
 }

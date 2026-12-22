@@ -56,6 +56,8 @@ mod document;
 pub use document::Document;
 mod presentation;
 pub use presentation::Presentation;
+pub(crate) mod keys;
+pub(crate) use keys::{press, Did, EditKey, EditMods};
 mod layout;
 pub use layout::{FittedText, Layout, LayoutOptions, Motion, Raster, TextImage, TextSystem};
 

@@ -7,26 +7,42 @@ use super::lists::{row, Line};
 use super::menu;
 use super::pane::Pane;
 use super::scroll::{self, Bar, Ways};
-use crate::app::hosted::backend::Parts as _;
-use crate::app::hosted::{Cursor, Key, Shortcut};
+use crate::app::hosted::backend::{Parts as _, Words};
+use crate::app::hosted::{Cursor, Key, Shortcut, Thing};
 use crate::components::menu::Item;
-use crate::components::pane::{change_mode, load, shown_again, PaneDrag, PaneMode, HANDLE};
+use crate::components::pane::{
+    change_mode, load, shown_again, toggle_hidden, PaneDrag, PaneMode, HANDLE,
+};
 use crate::components::sidebar::SIDEBAR;
-use crate::design::icons::{no_icons, Icon};
-use crate::design::palette;
+use crate::design::icons::no_icons;
+use crate::design::{palette, typography::Token};
 use crate::surface::{Point, Rect};
+use std::path::PathBuf;
 
-/// Answers a chosen place.
+/// Where the modes and the width are kept.
+fn file(core: &Core) -> PathBuf {
+    core.with(|s| s.sidebar_file.clone())
+        .unwrap_or_else(|| SIDEBAR.file())
+}
+
+/// Hides the sidebar or brings it back. Answers whether it now shows.
+pub fn toggle(core: &Core, app_id: &str) -> bool {
+    toggle_hidden(&SIDEBAR, &file(core), app_id) != PaneMode::Hidden
+}
+
+/// How far a thing is set in for each one it is under.
+const STEP: f32 = 18.0;
+
+/// Answers a chosen one. `empty` is said where there are none.
 pub fn show(
     core: &Core,
     app_id: &str,
     current: Option<usize>,
-    places: &[(&str, Icon)],
+    things: &[Thing<'_>],
+    empty: &str,
 ) -> Option<usize> {
     let own = id(0, ("sidebar", app_id));
-    let path = core
-        .with(|s| s.sidebar_file.clone())
-        .unwrap_or_else(|| SIDEBAR.file());
+    let path = file(core);
     let mut layout = load(&SIDEBAR, &path, core.with(|s| s.now));
     let drag = core.with(|s| s.pane_drag);
     let (mode, width) = drag.map_or((layout.mode(app_id), layout.width), |d| (d.mode, d.width));
@@ -34,7 +50,7 @@ pub fn show(
     Brush::new(core, rect).fill(rect, 0.0, palette::current().bg);
     let mut pane = Pane::new(core, own, Flow::down(rect), true);
     // Under the rows and the edge, for the menu of what the pane can be.
-    let (empty, ground) = pane.sense(rect, Kind::Label, "", false);
+    let (rail, ground) = pane.sense(rect, Kind::Label, "", false);
     let mut chosen = None;
     if mode != PaneMode::Hidden {
         let folded = mode == PaneMode::Icons;
@@ -46,10 +62,14 @@ pub fn show(
             rect,
             Ways::down(Bar::Hidden),
             &mut |pane| {
-                for (i, &(label, icon)) in places.iter().enumerate() {
+                if things.is_empty() && !folded {
+                    nothing(pane, empty);
+                }
+                for (i, thing) in things.iter().enumerate() {
                     let line = Line {
-                        icon: Some(icon),
-                        label,
+                        icon: Some(thing.icon),
+                        label: thing.label,
+                        indent: f32::from(thing.depth) * STEP,
                         note: "",
                         selected: current == Some(i),
                         folded,
@@ -92,7 +112,7 @@ pub fn show(
             on: *m == mode,
         })
         .collect();
-    let picked = menu::context(core, empty, &ground, &items)
+    let picked = menu::context(core, rail, &ground, &items)
         .or_else(|| menu::context(core, edge, &handle, &items));
     if let Some(picked) = picked {
         to = modes.iter().copied().find(|m| m.menu_id() == picked);
@@ -102,6 +122,26 @@ pub fn show(
         core.with(|s| s.out.unsettled = true);
     }
     chosen
+}
+
+/// A quiet line where the rows would be.
+fn nothing(pane: &mut Pane<'_>, words: &str) {
+    const PAD: (f32, f32) = (12.0, 10.0);
+    if words.is_empty() {
+        return;
+    }
+    let left = pane.flow.left();
+    let room = Rect {
+        x: left.x + PAD.0,
+        y: left.y + PAD.1,
+        width: (left.width - 2.0 * PAD.0).max(0.0),
+        ..left
+    };
+    let own = pane.next_id();
+    let used = pane.inner(own, Flow::down(room), &mut |parts| {
+        parts.words(Words::Styled(Token::Metadata, None), words);
+    });
+    pane.flow.place(left.width, used.used().1 + 2.0 * PAD.1);
 }
 
 /// With the focus on a row, Up, Down, Home and End go to another and choose it.

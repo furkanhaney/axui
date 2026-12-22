@@ -2,16 +2,27 @@
 //! No installed font discovery: hosts supply the exact font bytes they ship.
 use crate::text::backend as cosmic_text;
 use cosmic_text::{
-    Attrs, Buffer, Color, Cursor, Edit, Editor, Family, FontSystem, Metrics, Selection, Shaping,
-    SwashCache, Wrap,
+    Attrs, Buffer, Color, Cursor, Edit, Editor, Family, FontSystem, Metrics, Selection, SwashCache,
+    Wrap,
 };
 use std::{ops::Range, sync::Arc};
+
+mod long;
 
 /// Shared font database and bounded-at-frame-boundaries raster cache.
 pub struct TextSystem {
     generation: u64,
     fonts: FontSystem,
     cache: SwashCache,
+    /// The one face of a system made to show it: words are matched to it
+    /// whatever they ask for.
+    only: Option<Only>,
+}
+#[derive(Clone, Copy)]
+struct Only {
+    weight: cosmic_text::Weight,
+    style: cosmic_text::Style,
+    stretch: cosmic_text::Stretch,
 }
 impl TextSystem {
     pub(crate) fn generation(&self) -> u64 {
@@ -29,6 +40,47 @@ impl TextSystem {
             generation: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             fonts: FontSystem::new_with_locale_and_db("en-US".into(), db),
             cache: SwashCache::new(),
+            only: None,
+        }
+    }
+    #[cfg_attr(
+        not(feature = "own-backend"),
+        allow(dead_code, reason = "the desktop's toolkit shows faces itself")
+    )]
+    /// A system that sets everything in the one face of `font`. None where
+    /// there is none in it.
+    pub(crate) fn of_face(font: Vec<u8>) -> Option<Self> {
+        let mut system = Self::new([font]);
+        let face = system.fonts.db().faces().next()?.clone();
+        let (family, _) = face.families.first()?.clone();
+        let db = system.fonts.db_mut();
+        db.set_sans_serif_family(&family);
+        db.set_monospace_family(&family);
+        system.only = Some(Only {
+            weight: face.weight,
+            style: face.style,
+            stretch: face.stretch,
+        });
+        Some(system)
+    }
+
+    /// How words with these options are matched to a face and set in it.
+    fn attrs(&self, options: &LayoutOptions) -> Attrs<'static> {
+        let family = if options.monospace {
+            Family::Monospace
+        } else {
+            Family::SansSerif
+        };
+        let attrs = Attrs::new()
+            .weight(cosmic_text::Weight(options.weight))
+            .letter_spacing(options.tracking / options.font_size)
+            .family(family);
+        match self.only {
+            Some(only) => attrs
+                .weight(only.weight)
+                .style(only.style)
+                .stretch(only.stretch),
+            None => attrs,
         }
     }
 }
@@ -45,6 +97,36 @@ pub struct LayoutOptions {
     pub monospace: bool,
     pub wrap: bool,
     pub presentation: crate::text::unicode::Presentation,
+}
+
+/// The displayed paragraphs of `text`: where each starts, and what it holds
+/// without its end. There is always one, and one more after a final break.
+fn paragraphs(text: &str) -> Vec<(usize, &str)> {
+    let mut found = Vec::new();
+    let mut start = 0;
+    for (end, kind) in crate::text::unicode::linebreaks(text) {
+        if kind != crate::text::unicode::BreakOpportunity::Mandatory {
+            continue;
+        }
+        let paragraph = &text[start..end];
+        let content = if let Some(content) = paragraph.strip_suffix("\r\n") {
+            content
+        } else {
+            paragraph.trim_end_matches([
+                '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+            ])
+        };
+        found.push((start, content));
+        start = end;
+        if end == text.len() && content.len() < paragraph.len() {
+            found.push((end, ""));
+        }
+    }
+    // The empty document still has one insertion position.
+    if found.is_empty() {
+        found.push((0, ""));
+    }
+    found
 }
 
 /// Visual movement independent of the host's key names.
@@ -76,8 +158,18 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(system: &mut TextSystem, text: &str, options: LayoutOptions) -> Self {
+        Self::inked(system, text, options, &[])
+    }
+    /// [`Self::new`] whose letters have colours of their own: each goes on to
+    /// the byte beside it, from where the one before ended.
+    pub(crate) fn inked(
+        system: &mut TextSystem,
+        text: &str,
+        options: LayoutOptions,
+        inks: &[(usize, [u8; 3])],
+    ) -> Self {
         assert!(options.width.is_finite() && options.width > 0.0 && options.width <= 4096.0);
-        assert!(options.height.is_finite() && options.height > 0.0 && options.height <= 2048.0);
+        assert!(options.height.is_finite() && options.height > 0.0 && options.height <= 4096.0);
         assert!(options.font_size.is_finite() && options.font_size > 0.0);
         assert!(options.line_height.is_finite() && options.line_height > 0.0);
         let presented =
@@ -99,59 +191,18 @@ impl Layout {
                 Wrap::None
             },
         );
-        let attrs = Attrs::new()
-            .weight(cosmic_text::Weight(options.weight))
-            .letter_spacing(options.tracking / options.font_size)
-            .family(if options.monospace {
-                Family::Monospace
-            } else {
-                Family::SansSerif
-            });
+        let attrs = system.attrs(&options);
         // Paragraph boundaries belong to the platform. The backend recognizes only
         // CR/LF, coalesces LF CR, and ignores mandatory Unicode separators.
         // Its BufferLine ending is deliberately empty: `starts` indexes displayed
         // paragraphs, and `presented` maps them back to untouched source bytes.
         buffer.lines.clear();
         let mut starts = Vec::new();
-        let mut start = 0;
-        for (end, kind) in crate::text::unicode::linebreaks(text) {
-            if kind != crate::text::unicode::BreakOpportunity::Mandatory {
-                continue;
-            }
-            let paragraph = &text[start..end];
-            let content = if let Some(content) = paragraph.strip_suffix("\r\n") {
-                content
-            } else {
-                paragraph.trim_end_matches([
-                    '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
-                ])
-            };
+        for (start, content) in paragraphs(text) {
             starts.push(start);
-            buffer.lines.push(cosmic_text::BufferLine::new(
+            buffer.lines.push(long::line(
                 content,
-                cosmic_text::LineEnding::None,
-                cosmic_text::AttrsList::new(&attrs),
-                Shaping::Advanced,
-            ));
-            start = end;
-            if end == text.len() && content.len() < paragraph.len() {
-                starts.push(end);
-                buffer.lines.push(cosmic_text::BufferLine::new(
-                    "",
-                    cosmic_text::LineEnding::None,
-                    cosmic_text::AttrsList::new(&attrs),
-                    Shaping::Advanced,
-                ));
-            }
-        }
-        // The empty document still has one insertion position.
-        if starts.is_empty() {
-            starts.push(0);
-            buffer.lines.push(cosmic_text::BufferLine::new(
-                "",
-                cosmic_text::LineEnding::None,
-                cosmic_text::AttrsList::new(&attrs),
-                Shaping::Advanced,
+                long::inked(&attrs, start, content, inks),
             ));
         }
         buffer.shape_until_scroll(&mut system.fonts, false);
@@ -439,7 +490,7 @@ impl Layout {
     /// Set an absolute vertical viewport into the retained layout. The host can
     /// allocate the full measured height while rasterizing only the visible slice.
     pub fn viewport(&mut self, system: &mut TextSystem, height: f32, offset: f32) {
-        assert!(height.is_finite() && height > 0.0 && height <= 2048.0);
+        assert!(height.is_finite() && height > 0.0 && height <= 4096.0);
         assert!(offset.is_finite() && offset >= 0.0);
         let old_scroll = self.buffer.scroll();
         let old_height = self.options.height;

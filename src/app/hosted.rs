@@ -17,7 +17,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub(crate) use desktop::color;
+pub(crate) use desktop::{color, Painting};
 mod backend;
 mod desktop;
 mod image;
