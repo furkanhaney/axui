@@ -896,6 +896,20 @@ mod desktop {
     }
 
     #[test]
+    fn a_region_keeps_its_size_however_little_is_in_it() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let (mut before, mut after, mut gap) = (0., 0., 0.);
+        let draw = |ui: &mut Ui<'_>| {
+            (before, gap) = (ui.room().y, ui.row_gap());
+            ui.region(120., 90., |ui| ui.label("Short"));
+            after = ui.room().y;
+        };
+        let _ = frame(&ctx, Vec::new(), draw, true);
+        assert!((after - before - gap - 90.).abs() < 0.5, "{before} {after}");
+    }
+
+    #[test]
     fn a_tip_shows_over_a_button_and_leaves_it_working() {
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);

@@ -788,7 +788,11 @@ impl Parts for egui::Ui {
             }
             Nest::Region(width, height) => {
                 let down = Layout::top_down(Align::Min);
-                self.allocate_ui_with_layout(Vec2::new(width, height), down, |ui| draw(ui));
+                let size = Vec2::new(width, height);
+                self.allocate_ui_with_layout(size, down, |ui| {
+                    ui.set_min_size(size);
+                    draw(ui);
+                });
             }
             Nest::Stack => {
                 self.vertical(|ui| draw(ui));
@@ -1266,7 +1270,8 @@ impl Parts for egui::Ui {
         components::settings::choice_line(self, id, label, hint, options)
     }
     fn theme_thumbnail(&mut self, rect: Rect, theme: Theme) {
-        let painter = self.painter_at(native(rect));
+        // A point more, for the soft edges of what touches its sides.
+        let painter = self.painter_at(native(rect).expand(1.));
         components::theme_thumbnail::paint(&painter, native(rect), palette::palette(theme.id()));
     }
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool {
