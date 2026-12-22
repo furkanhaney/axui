@@ -27,8 +27,6 @@ use winit::window::{CursorIcon, Fullscreen, Icon, ImePurpose, Window, WindowAttr
 /// The least time between two frames nothing but the page asked for. There is
 /// no display to wait for here, so this is what paces an animation.
 const FRAME: Duration = Duration::from_millis(16);
-/// How often what the app keeps is written while it runs.
-const SAVE: Duration = Duration::from_secs(30);
 /// Prints how long each frame took, for measuring.
 const TIMES: &str = "AXUI_OWN_TIMES";
 
@@ -272,7 +270,11 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         self.next = output.again.map(|delay| start + delay.max(FRAME));
         if output.close && self.may_close() {
             events.exit();
-        } else if self.saved.elapsed() > SAVE {
+        } else if self
+            .app
+            .as_ref()
+            .is_some_and(|app| self.saved.elapsed() > app.save_every())
+        {
             self.save();
         }
     }

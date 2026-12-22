@@ -4,7 +4,7 @@ use super::core::{id, Core, Shot};
 use super::{filters, notices, sheet, sidebar};
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::hosted::backend::{Draw, Field, Page, Panel, Start};
-use crate::app::hosted::{Held, Image, Input, Key, KeyMove, Notice, Shortcut, Thing, Waker};
+use crate::app::hosted::{Held, Image, Input, Key, KeyMove, Notice, Shortcut, Thing, Typed, Waker};
 use crate::app::runtime::Harness;
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
@@ -49,6 +49,9 @@ impl Page for Core {
     }
     fn input(&self) -> Vec<Input> {
         self.with(|s| s.typed())
+    }
+    fn typed(&self) -> Vec<Typed> {
+        self.with(|s| s.written.clone())
     }
     fn repaint_after(&self, delay: Duration) {
         self.with(|s| s.again(delay));

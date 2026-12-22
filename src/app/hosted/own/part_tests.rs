@@ -3,7 +3,8 @@
 use super::input::{Button, Event, Mods, Press};
 use super::tests::{at, key, over, Bench, DOWN, ENTER, ESC, TAB, UP};
 use crate::app::hosted::{
-    Captured, Caret, Context, Document, Key, KeyMove, Passage, Place, Shortcut, Span, Taken, Ui,
+    Captured, Caret, Context, Document, Key, KeyMove, Passage, Place, Shortcut, Span, Taken, Typed,
+    Ui,
 };
 use crate::components::chart::{ChartSpec, Series};
 use crate::components::level::{Level, Step};
@@ -552,4 +553,45 @@ fn a_document_moved_by_enter_does_not_have_it_typed() {
     give(&[], false);
     assert_eq!(give(&[key(Key::F3), key(ENTER)], true), "one two");
     assert_eq!(give(&[Event::Text('x')], false), "one x");
+}
+
+/// Letters and keys keep their order, what comes at once stays whole, and
+/// neither a paste nor a key the page took is typing.
+#[test]
+fn typing_comes_in_order() {
+    let press = |key, down, command| {
+        Event::Move(KeyMove {
+            place: key,
+            key,
+            down,
+            repeat: false,
+            shift: false,
+            alt: false,
+            command,
+            ctrl: command,
+            meta: false,
+        })
+    };
+    let mut seen = Vec::new();
+    let events = [
+        Event::Text('a'),
+        press(Key::Backspace, true, false),
+        press(Key::V, true, true),
+        press(Key::S, true, true),
+        Event::Text('\u{11f}'),
+        Event::Text('i'),
+        press(Key::Backspace, false, false),
+    ];
+    Bench::new().frame(&events, |ctx| {
+        let _ = ctx.consume(Shortcut::Command, Key::S);
+        seen = ctx.typed();
+    });
+    let seen: Vec<String> = seen
+        .iter()
+        .map(|typed| match typed {
+            Typed::Text(words) => words.clone(),
+            Typed::Press(key) => format!("{:?}", key.key),
+        })
+        .collect();
+    assert_eq!(seen, ["a", "Backspace", "\u{11f}i"]);
 }

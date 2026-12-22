@@ -30,7 +30,7 @@ use super::text::Face;
 use crate::app::hosted::backend::{Amount, Control, Draw, Field, Nest, Parts, Spot, Words};
 use crate::app::hosted::{
     Captured, Caret, Charted, Cursor, Document, FieldResponse, Handled, Image, Mesh, Passage, Row,
-    Span, Trace,
+    Span, Trace, Waker,
 };
 use crate::components::chart::{ChartSpec, Mode};
 use crate::components::level::Level;
@@ -68,6 +68,9 @@ impl Parts for Pane<'_> {
     }
     fn repaint_after(&self, delay: Duration) {
         self.core.with(|s| s.again(delay));
+    }
+    fn waker(&self) -> Waker {
+        self.core.waker.clone()
     }
     fn copy_text(&self, value: String) {
         self.core.with(|s| s.clipboard.copy(value));

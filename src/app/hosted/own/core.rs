@@ -15,7 +15,7 @@ use super::prose::Passage;
 use super::scroll::Scrolled;
 use super::table::Memory;
 use super::text::Text;
-use crate::app::hosted::{Input, Key, KeyMove, Shortcut, Taken, Trace, Waker};
+use crate::app::hosted::{Input, Key, KeyMove, Shortcut, Taken, Trace, Typed, Waker};
 use crate::components::pane::PaneDrag;
 use crate::surface::{Point, Rect};
 use std::cell::RefCell;
@@ -217,6 +217,8 @@ pub struct State {
     /// All it did on the way.
     pub trail: Vec<Trace>,
     pub key_moves: Vec<KeyMove>,
+    /// The text and the presses of this frame, in one order.
+    pub written: Vec<Typed>,
     /// The keys, letters and presses, as they came.
     pub taken: Vec<Taken>,
     /// The buttons that are down: primary, middle and secondary.
@@ -302,6 +304,7 @@ impl State {
             moved: (0.0, 0.0),
             trail: Vec::new(),
             key_moves: Vec::new(),
+            written: Vec::new(),
             taken: Vec::new(),
             buttons: [false; 3],
             held_keys: [false; 4],
@@ -390,6 +393,7 @@ impl State {
         self.trail.clear();
         self.taken.clear();
         self.key_moves.clear();
+        self.written.clear();
         let from = self.pointer;
         let mut taken = 0;
         while let Some(&event) = self.queue.get(taken) {
@@ -487,8 +491,22 @@ impl State {
                 }
                 self.heard.push(Heard::Key(press));
             }
-            Event::Text(c) => self.heard.push(Heard::Text(c)),
-            Event::Move(key) => self.key_moves.push(key),
+            Event::Text(c) => {
+                self.heard.push(Heard::Text(c));
+                // What an input method gives at once stays whole.
+                match self.written.last_mut() {
+                    Some(Typed::Text(words)) => words.push(c),
+                    _ => self.written.push(Typed::Text(c.to_string())),
+                }
+            }
+            Event::Move(key) => {
+                self.key_moves.push(key);
+                // A paste is not typing.
+                let pastes = key.key == Key::V && key.command && !key.alt;
+                if key.down && !pastes {
+                    self.written.push(Typed::Press(key));
+                }
+            }
             Event::Wheel(across, down) => {
                 self.wheel.0 += across;
                 self.wheel.1 += down;
@@ -674,6 +692,17 @@ impl State {
         let before = self.heard.len();
         self.heard.retain(|heard| {
             !matches!(heard, Heard::Key(press) if press.key == key && press.mods.fit(wanted))
+        });
+        self.written.retain(|typed| {
+            let Typed::Press(press) = typed else {
+                return true;
+            };
+            let mods = Mods {
+                command: press.command,
+                shift: press.shift,
+                alt: press.alt,
+            };
+            press.key != key || !mods.fit(wanted)
         });
         before - self.heard.len()
     }
