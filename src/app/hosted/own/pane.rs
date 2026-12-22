@@ -39,6 +39,31 @@ impl<'a> Pane<'a> {
     pub fn clipped(self, clip: Rect) -> Self {
         Self { clip, ..self }
     }
+    /// The room left. A scrolled part has no end, so there it is what is left
+    /// of what can be seen before it is scrolled: something to fill.
+    pub fn left(&self) -> Rect {
+        let left = self.flow.left();
+        let end = self
+            .core
+            .with(|s| s.port.unwrap_or(Point::new(s.size.0, s.size.1)));
+        let to = |size: f32, end: f32| if size.is_finite() { size } else { end.max(0.0) };
+        Rect {
+            width: to(left.width, end.x - left.x),
+            height: to(left.height, end.y - left.y),
+            ..left
+        }
+    }
+    /// [`Pane::inner`] for a part that keeps `pad` free at its far edges too.
+    pub fn padded(&self, id: Id, pad: (f32, f32), flow: Flow, draw: Draw<'_>) -> Flow {
+        let port = self.core.with(|s| {
+            let port = s.port;
+            s.port = port.map(|p| p.offset(-pad.0, -pad.1));
+            port
+        });
+        let flow = self.inner(id, flow, draw);
+        self.core.with(|s| s.port = port);
+        flow
+    }
     pub fn next_id(&mut self) -> Id {
         self.count += 1;
         id(self.id, self.count)

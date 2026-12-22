@@ -197,6 +197,9 @@ pub struct State {
     pub mods: Mods,
     pub maximized: bool,
     pub fullscreen: bool,
+    /// The far corner of what can be seen of the scrolled part being drawn,
+    /// before it is scrolled.
+    pub port: Option<Point>,
     /// The part of the window no panel has taken yet.
     pub free: Rect,
     pub layer: u8,
@@ -310,6 +313,7 @@ impl State {
             held_keys: [false; 4],
             dropped: Vec::new(),
             reveal: None,
+            port: None,
             centre: false,
             scrolls: HashMap::new(),
             tables: HashMap::new(),

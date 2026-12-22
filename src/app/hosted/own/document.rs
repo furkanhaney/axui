@@ -23,7 +23,7 @@ pub fn show(
     let core = pane.core;
     let own = id(0, ("document", shown.id));
     let (width, height) = {
-        let left = pane.flow.left();
+        let left = pane.left();
         (left.width, left.height)
     };
     let room = pane.flow.place(width, height);

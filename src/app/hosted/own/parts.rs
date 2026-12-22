@@ -45,10 +45,10 @@ use std::time::Duration;
 
 impl Parts for Pane<'_> {
     fn room(&self) -> Rect {
-        self.flow.left()
+        Pane::left(self)
     }
     fn left(&self) -> (f32, f32) {
-        let left = self.flow.left();
+        let left = Pane::left(self);
         (left.width, left.height)
     }
     fn visible(&self) -> Rect {

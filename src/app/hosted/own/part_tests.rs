@@ -595,3 +595,29 @@ fn typing_comes_in_order() {
         .collect();
     assert_eq!(seen, ["a", "Backspace", "\u{11f}i"]);
 }
+
+/// A page that scrolls has room to fill, and a table in it scrolls its own
+/// rows under a header that stays.
+#[test]
+fn a_table_in_a_scrolled_page_fills_what_is_seen() {
+    use crate::components::table::{Column, SortValue, Table};
+    let mut bench = Bench::new();
+    let mut left = 0.0;
+    for _ in 0..3 {
+        bench.frame(&[], |ctx| {
+            ctx.scroll_column("page", 400.0, |ui| {
+                left = ui.height();
+                let table = Table::new("t", vec![Column::new("Name", 100.0)]);
+                let key = |row: usize, _| SortValue::from(row as f64);
+                ui.table(table, 200, key, |ui, row, _| {
+                    ui.label(format!("row {row}"));
+                });
+            });
+        });
+    }
+    assert!(left > 100.0 && left < 2000.0, "{left}");
+    assert!(bench.wrote("row 0") && !bench.wrote("row 199"));
+    let bars = bench.regions();
+    let bars = bars.iter().filter(|r| r.name == "Vertical scrollbar");
+    assert_eq!(bars.count(), 1, "the table's own");
+}

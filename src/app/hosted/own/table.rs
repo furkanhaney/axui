@@ -21,6 +21,8 @@ const PAD: f32 = 8.0;
 /// The width of the place a column is dragged by.
 const GRIP: f32 = 8.0;
 const ARROW: f32 = 12.0;
+/// The rows it shows at least, in a page that scrolls.
+const LEAST: usize = 4;
 
 /// What a table keeps between frames.
 #[derive(Clone, Default)]
@@ -62,8 +64,16 @@ pub fn show(
         }
     }
 
-    let room = pane.flow.left();
     let wide: f32 = memory.widths.iter().sum();
+    // Below what a page shows it still has a few rows' height.
+    let least = HEADER + table.row_height * order.len().min(LEAST) as f32;
+    let left = pane.left();
+    let height = if pane.flow.left().height.is_finite() {
+        left.height
+    } else {
+        left.height.max(least)
+    };
+    let room = Rect { height, ..left };
     let ways = Ways {
         across: true,
         down: false,

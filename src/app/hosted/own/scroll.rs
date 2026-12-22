@@ -95,10 +95,20 @@ pub fn show(
     };
     // What takes the focus inside is this part's to show, not one's before it.
     let earlier = core.with(|s| s.reveal.take());
+    let ends = core.with(|s| {
+        let window = Point::new(s.size.0, s.size.1);
+        let around = s.port.unwrap_or(window);
+        let end = |on, inside, around| if on { inside } else { around };
+        s.port.replace(Point::new(
+            end(ways.across, content.x + inner.width, around.x),
+            end(ways.down, content.y + inner.height, around.y),
+        ))
+    });
     let flow = Flow::down(content).spaced(pane.flow.gap);
     let mut inside = Pane::new(core, id(own, "content"), flow, pane.enabled);
     inside.clip = super::brush::overlap(inner, pane.clip);
     draw(&mut inside);
+    core.with(|s| s.port = ends);
     let size = inside.flow.used();
 
     let mut next = at;

@@ -90,7 +90,8 @@ fn sheet(core: &Core, own: Id, title: &str, draw: Draw<'_>) -> bool {
             width: (all.width - 2.0 * INSET).max(0.0),
             ..all
         };
-        let used = pane.inner(pane.id, Flow::down(inside), &mut |parts| draw(parts));
+        let pad = (INSET, INSET);
+        let used = pane.padded(pane.id, pad, Flow::down(inside), &mut |parts| draw(parts));
         pane.flow.place(all.width, used.used().1 + 2.0 * INSET);
     });
     let esc = core.with(|s| s.take_key(&Shortcut::Plain, Key::Escape));

@@ -186,7 +186,8 @@ impl Core {
                 width: (full - 2.0 * MARGIN).clamp(0.0, widest.unwrap_or(f32::INFINITY)),
                 ..pane.flow.room
             };
-            let used = pane.inner(pane.id, Flow::down(room), &mut |parts| draw(parts));
+            let pad = (MARGIN, MARGIN);
+            let used = pane.padded(pane.id, pad, Flow::down(room), &mut |parts| draw(parts));
             pane.flow.place(full, used.used().1 + 2.0 * MARGIN);
         });
     }

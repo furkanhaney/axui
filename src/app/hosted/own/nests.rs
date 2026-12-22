@@ -36,7 +36,7 @@ impl Pane<'_> {
             width: (room.width - 2.0 * pad.0).max(0.0),
             height: (room.height - 2.0 * pad.1).max(0.0),
         };
-        let flow = self.inner(id, shape(inside, rows), draw);
+        let flow = self.padded(id, pad, shape(inside, rows), draw);
         let (width, height) = flow.used();
         let (width, height) = (width + 2.0 * pad.0, height + 2.0 * pad.1);
         let mut sizes = vec![width, height];
@@ -290,7 +290,7 @@ impl Pane<'_> {
             }
             Nest::Pan(name) => {
                 let own = id(self.id, ("pan", name));
-                let room = self.flow.left();
+                let room = Pane::left(self);
                 let ways = Ways {
                     across: true,
                     ..Ways::down(Bar::Full)
