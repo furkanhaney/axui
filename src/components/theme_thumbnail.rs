@@ -15,7 +15,7 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, p: &Palette) {
     let size = rect.size();
     let place = area(rect.left(), rect.top(), size.x, size.y);
     paint_on(
-        &mut crate::app::hosted::Painting(painter.clone()),
+        &mut crate::components::painting::Painting(painter.clone()),
         place,
         p,
     );

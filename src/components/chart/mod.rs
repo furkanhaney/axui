@@ -669,7 +669,7 @@ pub fn categorical(slot: usize) -> Color32 {
 /// Series `k`'s colour: its own, or slot `k`.
 pub(crate) fn color_of(series: &Series<'_>, k: usize) -> Color32 {
     match series.color {
-        Some(ink) => crate::app::hosted::color(ink),
+        Some(ink) => crate::components::painting::color(ink),
         None => categorical(k),
     }
 }

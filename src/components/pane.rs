@@ -24,7 +24,9 @@ use egui::{Id, Pos2, Rect, Sense, Stroke};
 use crate::components::menu::{self, Item};
 
 mod layout;
-pub(crate) use layout::{toggle_hidden, change_mode, current, load, shown_again, HANDLE};
+#[cfg(feature = "own-backend")]
+pub(crate) use layout::toggle_hidden;
+pub(crate) use layout::{change_mode, current, load, shown_again, HANDLE};
 #[cfg(test)]
 pub(crate) use layout::store;
 pub use layout::{PaneDrag, PaneLayout, PaneMode, PaneSpec, Side, HIDDEN_WIDTH};

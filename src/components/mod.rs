@@ -1223,6 +1223,7 @@ pub mod settings;
 pub mod sheet;
 pub mod shell;
 pub mod sidebar;
+pub(crate) mod painting;
 pub mod splitter;
 pub mod stat;
 pub mod table;
