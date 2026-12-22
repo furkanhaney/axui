@@ -36,6 +36,10 @@ pub(super) const PAGE: Page = Page {
         "components::panel::scene_builder_body_editor_dock",
         "components::titlebar::draw_rasat_mark",
         "components::image_glyph",
+        "surface::Pictures",
+        "surface::Canvas",
+        "surface::Ink",
+        "surface::Point",
     ],
     accessibility: &[
         "Frames are paint only and add no semantics; the content placed inside carries \
@@ -44,10 +48,19 @@ pub(super) const PAGE: Page = Page {
          judged against one ground; `stage` follows the theme.",
         "`draw_rasat_mark` and `image_glyph` only paint; give the control that holds them an \
          accessible name.",
+        "A `picture` is one named item, whatever is painted in it; it takes no focus, so \
+         put its actions in controls or keys beside it.",
         "`equalize_close_peer_heights` changes height only, so reading order is unchanged.",
     ],
     playground: None,
     examples: &[
+        #[cfg(feature = "app")]
+        Example {
+            id: "board",
+            title: "Picture",
+            about: "A game board through the portable drawing contract: theme inks, clipped to its rectangle.",
+            run: board,
+        },
         Example {
             id: "grounds",
             title: "Grounds and marks",
@@ -81,6 +94,37 @@ pub(super) const PAGE: Page = Page {
     ],
     source: include_str!("surfaces.rs"),
 };
+
+#[cfg(feature = "app")]
+// example: board
+fn board(ui: &mut Ui, _state: &mut State) {
+    use crate::surface::{Ink, Pictures, Rect, Surface};
+    let at = ui.next_widget_position();
+    let mut ui = crate::app::hosted::Ui::from(ui);
+    let frame = Rect {
+        x: at.x,
+        y: at.y,
+        width: ui.bounds().width.min(320.),
+        height: 96.,
+    };
+    ui.picture(frame, "Example board", &mut |canvas| {
+        canvas.fill(frame, 8., Ink::Well);
+        canvas.outline(frame, 8., 1., Ink::Faint);
+        let mut cell = Rect {
+            x: frame.x + 24.,
+            y: frame.y + 36.,
+            width: 24.,
+            height: 24.,
+        };
+        for ink in [Ink::Accent, Ink::Accent, Ink::Strong] {
+            canvas.fill(cell.inset(2.), 5., ink);
+            cell.x += cell.width;
+        }
+        cell.x += 2. * cell.width;
+        canvas.disc(cell.center(), 8., Ink::Good);
+    });
+}
+// end
 
 // example: grounds
 fn grounds(ui: &mut Ui, _state: &mut State) {

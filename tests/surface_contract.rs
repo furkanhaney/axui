@@ -43,7 +43,7 @@ fn the_scan_catches_a_leak() {
 #[cfg(feature = "app")]
 mod desktop {
     use axui::app::hosted::Ui;
-    use axui::surface::{Grid, Readout, Rect, Surface, Tile, Tone};
+    use axui::surface::{Grid, Ink, Pictures, Readout, Rect, Surface, Tile, Tone};
     use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 
     const AREA: Rect = Rect {
@@ -238,6 +238,73 @@ mod desktop {
         assert_eq!(size, 20.);
         assert!(text.width() > cell.width, "the fixture must overflow");
         assert!(clip.left() >= cell.x && clip.right() <= cell.x + cell.width);
+    }
+
+    #[test]
+    fn a_picture_is_painted_once_and_nothing_leaves_it() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut painted = 0;
+        let output = frame(
+            &ctx,
+            Vec::new(),
+            |ui| {
+                ui.picture(AREA, "Board", &mut |canvas| {
+                    painted += 1;
+                    canvas.fill(AREA.inset(-50.), 0., Ink::Accent);
+                    canvas.disc(AREA.center(), 500., Ink::Good);
+                    canvas.outline(AREA, 4., 1., Ink::Faint);
+                    canvas.title(AREA.center(), &"wide ".repeat(40), Ink::Strong);
+                });
+                // A later control is not caught in the picture's clip.
+                ui.tile(
+                    Rect {
+                        y: 200.,
+                        ..pair().cell(0, 0)
+                    },
+                    tile("after"),
+                );
+            },
+            true,
+        );
+        assert_eq!(painted, 1);
+        let clips: Vec<egui::Rect> = output.shapes.iter().map(|s| s.clip_rect).collect();
+        let area = egui::Rect::from_min_size(
+            egui::pos2(AREA.x, AREA.y),
+            egui::vec2(AREA.width, AREA.height),
+        );
+        assert_eq!(clips.iter().filter(|&&c| c == area).count(), 4);
+        assert!(clips.iter().any(|c| c.bottom() >= 200.), "the tile shows");
+    }
+
+    #[cfg(feature = "accesskit")]
+    #[test]
+    fn a_picture_has_a_name_and_takes_no_focus() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let output = frame(
+            &ctx,
+            Vec::new(),
+            |ui| ui.picture(AREA, "Board", &mut |_| {}),
+            true,
+        );
+        let update = output.platform_output.accesskit_update.expect("a tree");
+        let named: Vec<_> = update
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.label() == Some("Board"))
+            .collect();
+        assert_eq!(named.len(), 1);
+        assert!(!named[0].1.supports_action(egui::accesskit::Action::Focus));
+    }
+
+    #[test]
+    fn an_inset_never_turns_a_rectangle_inside_out() {
+        assert_eq!(AREA.inset(5.).center(), AREA.center());
+        assert_eq!(AREA.inset(-1.).width, AREA.width + 2.);
+        let gone = AREA.inset(1000.);
+        assert_eq!((gone.width, gone.height), (0., 0.));
+        assert_eq!(gone.center(), AREA.center());
     }
 
     #[test]

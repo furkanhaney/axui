@@ -1,4 +1,4 @@
-//! Drawing contract for a readout and a grid of controls. A page written
+//! Drawing contract for a readout, a grid of controls and a picture. A page written
 //! against [`Surface`] runs on any host that implements it.
 //!
 //! This file compiles on its own with `core` alone and names no backend;
@@ -22,6 +22,9 @@
 //! - **Focus.** Where the host has keyboard focus, tiles take it in the order
 //!   they are drawn, show it, and activate on Enter or Space. A readout never
 //!   takes focus.
+//! - **Pictures.** A picture is one named thing, however much is painted in
+//!   it. Nothing painted leaves its rectangle, it takes no focus, and a page
+//!   offers its actions through controls or keys beside it.
 //! - **Accessibility.** Where the host has an accessibility tree, a tile is a
 //!   button named by its label, and a readout exposes its name and value.
 
@@ -32,6 +35,46 @@ pub struct Rect {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+}
+
+impl Rect {
+    pub fn center(&self) -> Point {
+        Point {
+            x: self.x + self.width / 2.0,
+            y: self.y + self.height / 2.0,
+        }
+    }
+    /// The rectangle with every side moved in by `by`, or out when negative.
+    /// One too small for that collapses to its centre.
+    pub fn inset(&self, by: f32) -> Rect {
+        let (dx, dy) = (by.min(self.width / 2.0), by.min(self.height / 2.0));
+        Rect {
+            x: self.x + dx,
+            y: self.y + dy,
+            width: self.width - 2.0 * dx,
+            height: self.height - 2.0 * dy,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point {
+    pub x: f32,
+    pub y: f32,
+}
+
+/// What a mark in a picture means. The host's theme picks the colours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ink {
+    /// Text, and the strongest mark.
+    Strong,
+    /// A hairline or a mark meant to recede.
+    Faint,
+    /// The sunken ground a picture sits on.
+    Well,
+    Accent,
+    Good,
+    Danger,
 }
 
 /// What a tile is for. The host's theme picks the colours.
@@ -106,4 +149,21 @@ pub trait Surface {
     fn readout(&mut self, rect: Rect, display: Readout<'_>);
     /// Draws a button. Returns true once per activation, including keyboard activation.
     fn tile(&mut self, rect: Rect, tile: Tile<'_>) -> bool;
+}
+
+/// Paints one picture. Coordinates are the page's own, as in [`Surface`].
+pub trait Canvas {
+    fn fill(&mut self, rect: Rect, radius: f32, ink: Ink);
+    /// A border of `width` points, drawn inside `rect`.
+    fn outline(&mut self, rect: Rect, radius: f32, width: f32, ink: Ink);
+    fn disc(&mut self, center: Point, radius: f32, ink: Ink);
+    /// One line of text in the host's title style, centred on a point.
+    fn title(&mut self, center: Point, text: &str, ink: Ink);
+}
+
+/// A host that can show pictures as well as controls.
+pub trait Pictures: Surface {
+    /// Shows a picture named `name` for assistive technology, clipped to
+    /// `rect`. `paint` is called once.
+    fn picture(&mut self, rect: Rect, name: &str, paint: &mut dyn FnMut(&mut dyn Canvas));
 }
