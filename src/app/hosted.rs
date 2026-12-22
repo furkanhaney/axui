@@ -7,7 +7,11 @@ use crate::design::geometry::Pad;
 use crate::design::icons::Icon;
 use crate::design::{palette, theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Pictures, Point, Readout, Rect, Surface, Tile, Tone};
+use crate::surface::{Pointer, Role};
+use crate::text::strings::Lang;
 use egui::{WidgetInfo, WidgetType};
+
+mod parts;
 
 pub trait App {
     fn frame(&mut self, ctx: &Context<'_>);
@@ -21,6 +25,10 @@ pub trait App {
     fn mark(&self) -> Mark<'_> {
         Mark::Rasat
     }
+    /// The app's own language; None follows the shared one.
+    fn language(&self) -> Option<Lang> {
+        None
+    }
     /// The host is writing what the app wants kept between runs.
     fn save(&self, _saved: &mut Saved<'_>) {}
 }
@@ -32,6 +40,11 @@ pub struct Saved<'a>(&'a mut dyn eframe::Storage);
 impl Saved<'_> {
     pub fn set(&mut self, key: &str, value: String) {
         self.0.set_string(key, value);
+    }
+}
+impl<'a> From<&'a mut dyn eframe::Storage> for Saved<'a> {
+    fn from(storage: &'a mut dyn eframe::Storage) -> Self {
+        Self(storage)
     }
 }
 impl HostContext<'_, '_> {
@@ -65,6 +78,9 @@ impl<A: App> KitApp for Hosted<A> {
     }
     fn mark(&self) -> Mark<'_> {
         self.0.mark()
+    }
+    fn language(&self) -> Option<Lang> {
+        self.0.language()
     }
 }
 pub fn host(app: impl App + 'static) -> Box<dyn KitApp> {
@@ -128,9 +144,12 @@ pub enum Key {
     Question,
     A,
     D,
+    H,
     N,
+    O,
     P,
     S,
+    T,
     W,
     Z,
     Y,
@@ -160,7 +179,10 @@ impl From<egui::Key> for Key {
             K::A => Self::A,
             K::D => Self::D,
             K::N => Self::N,
+            K::H => Self::H,
+            K::O => Self::O,
             K::P => Self::P,
+            K::T => Self::T,
             K::S => Self::S,
             K::W => Self::W,
             K::Z => Self::Z,
@@ -474,6 +496,22 @@ impl Pictures for Ui<'_> {
         self.0
             .allocate_rect(rect, egui::Sense::hover())
             .widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        self.paint(r, paint);
+    }
+    fn target(&mut self, r: Rect, name: &str) -> Pointer {
+        let on = self.0.is_enabled();
+        let resp = self.0.allocate_rect(native(r), egui::Sense::click());
+        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        let at = |p: egui::Pos2| Point::new(p.x, p.y);
+        let pressed = resp.interact_pointer_pos().map(at);
+        Pointer {
+            hover: resp.hover_pos().map(at),
+            click: pressed.filter(|_| resp.clicked()),
+            other_click: pressed.filter(|_| resp.secondary_clicked()),
+        }
+    }
+    fn paint(&mut self, r: Rect, paint: &mut dyn FnMut(&mut dyn Canvas)) {
+        let rect = native(r);
         let p = self.0.painter();
         paint(&mut Painting(
             p.with_clip_rect(rect.intersect(p.clip_rect())),
@@ -484,13 +522,21 @@ impl Pictures for Ui<'_> {
 struct Painting(egui::Painter);
 fn color(ink: Ink) -> egui::Color32 {
     let pal = palette::current();
-    match ink {
-        Ink::Strong => pal.fg,
-        Ink::Faint => pal.fg_faint,
-        Ink::Well => pal.well,
-        Ink::Accent => pal.accent,
-        Ink::Good => pal.ok,
-        Ink::Danger => pal.danger,
+    let full = match ink.role {
+        Role::Page => pal.bg,
+        Role::Well => pal.well,
+        Role::Strong => pal.fg,
+        Role::Dim => pal.fg_dim,
+        Role::Faint => pal.fg_faint,
+        Role::Accent => pal.accent,
+        Role::Warn => pal.warn,
+        Role::Good => pal.ok,
+        Role::Danger => pal.danger,
+    };
+    if ink.alpha == u8::MAX {
+        full
+    } else {
+        palette::at_alpha(full, ink.alpha)
     }
 }
 fn at(p: Point) -> egui::Pos2 {
@@ -510,6 +556,19 @@ impl Canvas for Painting {
     }
     fn disc(&mut self, center: Point, radius: f32, ink: Ink) {
         self.0.circle_filled(at(center), radius, color(ink));
+    }
+    fn ring(&mut self, center: Point, radius: f32, width: f32, ink: Ink) {
+        let stroke = egui::Stroke::new(width, color(ink));
+        self.0.circle_stroke(at(center), radius, stroke);
+    }
+    fn line(&mut self, from: Point, to: Point, width: f32, ink: Ink) {
+        let stroke = egui::Stroke::new(width, color(ink));
+        self.0.line_segment([at(from), at(to)], stroke);
+    }
+    fn text(&mut self, center: Point, size: f32, text: &str, ink: Ink) {
+        let font = egui::FontId::proportional(size);
+        let middle = egui::Align2::CENTER_CENTER;
+        self.0.text(at(center), middle, text, font, color(ink));
     }
     fn title(&mut self, center: Point, text: &str, ink: Ink) {
         let middle = egui::Align2::CENTER_CENTER;

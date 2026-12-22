@@ -23,8 +23,8 @@
 //!   they are drawn, show it, and activate on Enter or Space. A readout never
 //!   takes focus.
 //! - **Pictures.** A picture is one named thing, however much is painted in
-//!   it. Nothing painted leaves its rectangle, it takes no focus, and a page
-//!   offers its actions through controls or keys beside it.
+//!   it, and nothing painted leaves its rectangle. A picture takes no focus
+//!   and no clicks; a target takes both, and its moves need keys as well.
 //! - **Accessibility.** Where the host has an accessibility tree, a tile is a
 //!   button named by its label, and a readout exposes its name and value.
 
@@ -38,6 +38,24 @@ pub struct Rect {
 }
 
 impl Rect {
+    pub fn centered(center: Point, width: f32, height: f32) -> Rect {
+        Rect {
+            x: center.x - width / 2.0,
+            y: center.y - height / 2.0,
+            width,
+            height,
+        }
+    }
+    pub fn right(&self) -> f32 {
+        self.x + self.width
+    }
+    pub fn bottom(&self) -> f32 {
+        self.y + self.height
+    }
+    /// Whether `p` is inside, the edges included.
+    pub fn contains(&self, p: Point) -> bool {
+        p.x >= self.x && p.x <= self.right() && p.y >= self.y && p.y <= self.bottom()
+    }
     pub fn center(&self) -> Point {
         Point {
             x: self.x + self.width / 2.0,
@@ -63,18 +81,59 @@ pub struct Point {
     pub y: f32,
 }
 
+impl Point {
+    pub const fn new(x: f32, y: f32) -> Self {
+        Self { x, y }
+    }
+    /// The point `dx` to the right and `dy` down from this one.
+    pub fn offset(self, dx: f32, dy: f32) -> Self {
+        Self::new(self.x + dx, self.y + dy)
+    }
+}
+
 /// What a mark in a picture means. The host's theme picks the colours.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Ink {
-    /// Text, and the strongest mark.
-    Strong,
-    /// A hairline or a mark meant to recede.
-    Faint,
+pub enum Role {
+    /// The page's own ground.
+    Page,
     /// The sunken ground a picture sits on.
     Well,
+    /// Text, and the strongest mark.
+    Strong,
+    /// Secondary text.
+    Dim,
+    /// A hairline or a mark meant to recede.
+    Faint,
     Accent,
+    Warn,
     Good,
     Danger,
+}
+
+/// A role and how opaque it is, from 0 to 255.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ink {
+    pub role: Role,
+    pub alpha: u8,
+}
+impl Ink {
+    pub const PAGE: Ink = Ink::of(Role::Page);
+    pub const WELL: Ink = Ink::of(Role::Well);
+    pub const STRONG: Ink = Ink::of(Role::Strong);
+    pub const DIM: Ink = Ink::of(Role::Dim);
+    pub const FAINT: Ink = Ink::of(Role::Faint);
+    pub const ACCENT: Ink = Ink::of(Role::Accent);
+    pub const WARN: Ink = Ink::of(Role::Warn);
+    pub const GOOD: Ink = Ink::of(Role::Good);
+    pub const DANGER: Ink = Ink::of(Role::Danger);
+
+    pub const fn of(role: Role) -> Ink {
+        Ink { role, alpha: 255 }
+    }
+    /// The same ink, let through to this opacity.
+    pub const fn at(self, alpha: u8) -> Ink {
+        Ink { alpha, ..self }
+    }
 }
 
 /// What a tile is for. The host's theme picks the colours.
@@ -157,8 +216,23 @@ pub trait Canvas {
     /// A border of `width` points, drawn inside `rect`.
     fn outline(&mut self, rect: Rect, radius: f32, width: f32, ink: Ink);
     fn disc(&mut self, center: Point, radius: f32, ink: Ink);
+    /// A circle's edge, `width` thick, half of it on each side of `radius`.
+    fn ring(&mut self, center: Point, radius: f32, width: f32, ink: Ink);
+    fn line(&mut self, from: Point, to: Point, width: f32, ink: Ink);
+    /// One line of plain text, `size` points tall, centred on a point.
+    fn text(&mut self, center: Point, size: f32, text: &str, ink: Ink);
     /// One line of text in the host's title style, centred on a point.
     fn title(&mut self, center: Point, text: &str, ink: Ink);
+}
+
+/// What the pointer does over a [`Pictures::target`] this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pointer {
+    pub hover: Option<Point>,
+    /// Where the primary button clicked.
+    pub click: Option<Point>,
+    /// Where the secondary button clicked.
+    pub other_click: Option<Point>,
 }
 
 /// A host that can show pictures as well as controls.
@@ -166,4 +240,11 @@ pub trait Pictures: Surface {
     /// Shows a picture named `name` for assistive technology, clipped to
     /// `rect`. `paint` is called once.
     fn picture(&mut self, rect: Rect, name: &str, paint: &mut dyn FnMut(&mut dyn Canvas));
+    /// A picture that takes clicks, such as a game board. This claims its
+    /// place and name and draws nothing, so the page can act on a click and
+    /// then [`Pictures::paint`] the outcome in the same frame. The page must
+    /// offer the same moves on the keyboard.
+    fn target(&mut self, rect: Rect, name: &str) -> Pointer;
+    /// Paints, clipped to `rect`, without claiming a place or a name.
+    fn paint(&mut self, rect: Rect, paint: &mut dyn FnMut(&mut dyn Canvas));
 }

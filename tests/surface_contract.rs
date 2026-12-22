@@ -43,7 +43,7 @@ fn the_scan_catches_a_leak() {
 #[cfg(feature = "app")]
 mod desktop {
     use axui::app::hosted::Ui;
-    use axui::surface::{Grid, Ink, Pictures, Readout, Rect, Surface, Tile, Tone};
+    use axui::surface::{Grid, Ink, Pictures, Point, Readout, Rect, Surface, Tile, Tone};
     use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 
     const AREA: Rect = Rect {
@@ -251,10 +251,10 @@ mod desktop {
             |ui| {
                 ui.picture(AREA, "Board", &mut |canvas| {
                     painted += 1;
-                    canvas.fill(AREA.inset(-50.), 0., Ink::Accent);
-                    canvas.disc(AREA.center(), 500., Ink::Good);
-                    canvas.outline(AREA, 4., 1., Ink::Faint);
-                    canvas.title(AREA.center(), &"wide ".repeat(40), Ink::Strong);
+                    canvas.fill(AREA.inset(-50.), 0., Ink::ACCENT);
+                    canvas.disc(AREA.center(), 500., Ink::GOOD);
+                    canvas.outline(AREA, 4., 1., Ink::FAINT);
+                    canvas.title(AREA.center(), &"wide ".repeat(40), Ink::STRONG);
                 });
                 // A later control is not caught in the picture's clip.
                 ui.tile(
@@ -296,6 +296,54 @@ mod desktop {
             .collect();
         assert_eq!(named.len(), 1);
         assert!(!named[0].1.supports_action(egui::accesskit::Action::Focus));
+    }
+
+    /// Each button reports through its own field, once, where it was pressed.
+    #[test]
+    fn a_target_tells_the_two_buttons_apart() {
+        for (which, enabled) in [
+            (PointerButton::Primary, true),
+            (PointerButton::Secondary, true),
+            (PointerButton::Primary, false),
+        ] {
+            let ctx = egui::Context::default();
+            let at = Pos2::new(60., 50.);
+            let press = |pressed| {
+                vec![
+                    Event::PointerMoved(at),
+                    Event::PointerButton {
+                        pos: at,
+                        button: which,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ]
+            };
+            let (mut clicks, mut others) = (Vec::new(), Vec::new());
+            for events in [Vec::new(), press(true), press(false), Vec::new()] {
+                let _ = frame(
+                    &ctx,
+                    events,
+                    |ui| {
+                        let pointer = ui.target(AREA, "Board");
+                        clicks.extend(pointer.click);
+                        others.extend(pointer.other_click);
+                    },
+                    enabled,
+                );
+            }
+            let here = vec![Point::new(60., 50.)];
+            let primary = which == PointerButton::Primary;
+            let want = |hit: bool| {
+                if hit && enabled {
+                    here.clone()
+                } else {
+                    Vec::new()
+                }
+            };
+            assert_eq!(clicks, want(primary));
+            assert_eq!(others, want(!primary));
+        }
     }
 
     #[test]

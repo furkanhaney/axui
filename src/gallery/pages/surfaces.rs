@@ -39,6 +39,7 @@ pub(super) const PAGE: Page = Page {
         "surface::Pictures",
         "surface::Canvas",
         "surface::Ink",
+        "surface::Pointer",
         "surface::Point",
     ],
     accessibility: &[
@@ -108,20 +109,20 @@ fn board(ui: &mut Ui, _state: &mut State) {
         height: 96.,
     };
     ui.picture(frame, "Example board", &mut |canvas| {
-        canvas.fill(frame, 8., Ink::Well);
-        canvas.outline(frame, 8., 1., Ink::Faint);
+        canvas.fill(frame, 8., Ink::WELL);
+        canvas.outline(frame, 8., 1., Ink::FAINT);
         let mut cell = Rect {
             x: frame.x + 24.,
             y: frame.y + 36.,
             width: 24.,
             height: 24.,
         };
-        for ink in [Ink::Accent, Ink::Accent, Ink::Strong] {
+        for ink in [Ink::ACCENT, Ink::ACCENT, Ink::STRONG] {
             canvas.fill(cell.inset(2.), 5., ink);
             cell.x += cell.width;
         }
         cell.x += 2. * cell.width;
-        canvas.disc(cell.center(), 8., Ink::Good);
+        canvas.disc(cell.center(), 8., Ink::GOOD);
     });
 }
 // end
