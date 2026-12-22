@@ -1052,6 +1052,56 @@ pub fn draw_icon(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line((12.0, 12.0), (14.2, 8.4));
             line((9.0, 16.5), (15.0, 16.5));
         }
+        Icon::Sun => {
+            // Brightness: a disc, and eight short rays standing clear of it.
+            circle((12.0, 12.0), 4.0);
+            for k in 0..8 {
+                let a = std::f32::consts::FRAC_PI_4 * k as f32;
+                let (c, s) = (a.cos(), a.sin());
+                line(
+                    (12.0 + 7.0 * c, 12.0 + 7.0 * s),
+                    (12.0 + 9.5 * c, 12.0 + 9.5 * s),
+                );
+            }
+        }
+        Icon::Moon => {
+            // A crescent: the outer arc most of the way round, closed by a smaller inner arc
+            // bulging the same way, so the bite faces the upper right.
+            arc((12.0, 12.0), 8.5, 20.0, 340.0, color);
+            arc((15.5, 8.5), 6.0, 80.0, 190.0, color);
+        }
+        Icon::Power => {
+            // The standby symbol: a ring broken at the top, the bar dropping into the gap.
+            arc((12.0, 13.0), 7.5, 300.0, 600.0, color);
+            line((12.0, 3.5), (12.0, 11.0));
+        }
+        Icon::Wifi => {
+            // Three nested arcs fanning up from a dot at the bottom.
+            for r in [4.0, 8.0, 12.0] {
+                arc((12.0, 17.0), r * 0.85, 225.0, 315.0, color);
+            }
+            p.circle_filled(pt(12.0, 16.5), sw * 0.9, color);
+        }
+        Icon::Bluetooth => {
+            // The rune: a stem, and from its ends two chevrons that cross it.
+            poly(
+                &[
+                    (7.0, 8.0),
+                    (16.5, 16.0),
+                    (12.0, 20.0),
+                    (12.0, 4.0),
+                    (16.5, 8.0),
+                    (7.0, 16.0),
+                ],
+                false,
+            );
+        }
+        Icon::LogOut => {
+            // A door frame open on its right, and an arrow walking out through the gap.
+            poly(&[(10.0, 4.0), (4.0, 4.0), (4.0, 20.0), (10.0, 20.0)], false);
+            line((9.0, 12.0), (20.0, 12.0));
+            poly(&[(16.0, 8.0), (20.0, 12.0), (16.0, 16.0)], false);
+        }
         Icon::Undescribed => {
             // A question mark: the hook's arc from upper-left round to the right and down to
             // the stem, then a detached dot. Drawn rather than typed so it sits on the same

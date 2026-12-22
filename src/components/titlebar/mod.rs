@@ -140,6 +140,15 @@ pub struct AppSwitcher<'a> {
     pub closable: bool,
 }
 
+/// A host panel behind the mark: see [`Titlebar::mark_panel`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarkPanel<'a> {
+    /// The panel is showing.
+    pub open: bool,
+    /// The mark's accessible name and hover help, in the host's language.
+    pub label: &'a str,
+}
+
 /// Everything the bar names and carries. `Default` is an unnamed window with the Rasat mark
 /// and nothing else, so a call site spells out only what it adds.
 pub struct Titlebar<'a> {
@@ -158,6 +167,11 @@ pub struct Titlebar<'a> {
     /// RUNNER fills this for every app (see `app::run`); an app contributes
     /// items, never the bar itself.
     pub app_switcher: Option<AppSwitcher<'a>>,
+    /// The host draws a panel of its own behind the mark, in place of the
+    /// switcher's list. The mark then toggles it
+    /// ([`TitlebarResponse::mark_panel_toggled`]), is drawn attached to it while
+    /// open, and reports where it hangs from ([`TitlebarResponse::mark_anchor`]).
+    pub mark_panel: Option<MarkPanel<'a>>,
     pub menus: &'a [crate::components::menu::Menu<'a>],
     /// The app's pages as segmented tabs, after the menus. The runner fills this
     /// from `KitApp::tabs`.
@@ -198,6 +212,7 @@ impl Default for Titlebar<'_> {
             mark: Mark::default(),
             mark_action: None,
             app_switcher: None,
+            mark_panel: None,
             menus: &[],
             tabs: &[],
             work_tabs: None,
@@ -236,6 +251,11 @@ pub struct TitlebarResponse {
     /// The named brand action was clicked.
     pub mark_clicked: bool,
     pub switcher_open: bool,
+    /// The mark was clicked while it fronts a host panel ([`Titlebar::mark_panel`]).
+    pub mark_panel_toggled: bool,
+    /// Where a host panel hangs from: the mark's square, down to the bar's
+    /// bottom edge. `Rect::NOTHING` without one.
+    pub mark_anchor: Rect,
     pub activate_window: Option<u64>,
     /// The switcher row whose close button was clicked this frame.
     pub close_window: Option<u64>,
@@ -266,6 +286,8 @@ impl Default for TitlebarResponse {
             menu: None,
             mark_clicked: false,
             switcher_open: false,
+            mark_panel_toggled: false,
+            mark_anchor: Rect::NOTHING,
             activate_window: None,
             close_window: None,
             tab: None,
@@ -292,6 +314,7 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
         mark_action,
         menus,
         app_switcher,
+        mark_panel,
         tabs,
         work_tabs,
         work_tab_add,
@@ -393,7 +416,42 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
                     out.mark_clicked = crate::components::tooltip(response, label).clicked();
                 }
             }
-            if let Some(switcher) = app_switcher {
+            if let Some(MarkPanel { open, label: name }) = mark_panel {
+                let hit_rect = mark_rect.expand(8.0);
+                let response = ui.interact(hit_rect, ui.id().with("mark-panel"), Sense::click());
+                crate::components::a11y_label(&response, name);
+                let response = crate::components::tooltip(response, name);
+                let hover = ctx.animate_bool(response.id.with("hover"), response.hovered() || open);
+                let anchor =
+                    Rect::from_min_max(hit_rect.min, Pos2::new(hit_rect.right(), rect.bottom()));
+                if open {
+                    ui.painter().rect_filled(
+                        anchor,
+                        egui::CornerRadius {
+                            nw: Radius::Inset.pt() as u8,
+                            ne: Radius::Inset.pt() as u8,
+                            sw: 0,
+                            se: 0,
+                        },
+                        palette.well,
+                    );
+                } else if hover > 0.0 {
+                    ui.painter().rect_filled(
+                        hit_rect,
+                        Radius::Inset,
+                        palette.accent_soft.gamma_multiply(hover),
+                    );
+                }
+                crate::components::focus_ring_at(
+                    ui.painter(),
+                    hit_rect,
+                    response.has_focus(),
+                    Radius::Inset,
+                );
+                out.mark_anchor = anchor;
+                out.mark_panel_toggled = response.clicked();
+            }
+            if let Some(switcher) = app_switcher.filter(|_| mark_panel.is_none()) {
                 let hit_rect = mark_rect.expand(8.0);
                 let response = ui.interact(hit_rect, ui.id().with("app-switcher"), Sense::click());
                 crate::components::a11y_label(&response, "Switch app");

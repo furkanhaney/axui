@@ -101,6 +101,12 @@ fn every_vector_icon_produces_paint_shapes() {
         Icon::Nonogram,
         Icon::Dots,
         Icon::Scale,
+        Icon::Sun,
+        Icon::Moon,
+        Icon::Power,
+        Icon::Wifi,
+        Icon::Bluetooth,
+        Icon::LogOut,
         Icon::Undescribed,
     ];
     let ctx = egui::Context::default();
@@ -264,6 +270,12 @@ const ALL_ICONS: &[(Icon, &str)] = &[
     (Icon::Nonogram, "Nonogram"),
     (Icon::Dots, "Dots"),
     (Icon::Scale, "Scale"),
+    (Icon::Sun, "Sun"),
+    (Icon::Moon, "Moon"),
+    (Icon::Power, "Power"),
+    (Icon::Wifi, "Wifi"),
+    (Icon::Bluetooth, "Bluetooth"),
+    (Icon::LogOut, "LogOut"),
     (Icon::Undescribed, "Undescribed"),
     (Icon::Ellipse, "Ellipse"),
     (Icon::Pen, "Pen"),
@@ -515,6 +527,12 @@ const ALL_ICONS_FOR_IDENTITY: &[(Icon, &str)] = &[
     (Icon::Nonogram, "Nonogram"),
     (Icon::Dots, "Dots"),
     (Icon::Scale, "Scale"),
+    (Icon::Sun, "Sun"),
+    (Icon::Moon, "Moon"),
+    (Icon::Power, "Power"),
+    (Icon::Wifi, "Wifi"),
+    (Icon::Bluetooth, "Bluetooth"),
+    (Icon::LogOut, "LogOut"),
     (Icon::Undescribed, "Undescribed"),
 ];
 

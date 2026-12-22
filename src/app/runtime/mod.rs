@@ -1027,6 +1027,19 @@ pub trait KitApp: eframe::App {
 
     fn on_application(&mut self, _id: u64) {}
 
+    /// A panel of the host's own behind the mark, in place of the application
+    /// list: its width and the mark's name. `None` (the default) keeps the list.
+    fn mark_panel(&self) -> Option<(f32, String)> {
+        None
+    }
+
+    /// Draw the mark's panel, opened by a click on the mark. Return `true` to
+    /// close it (the person chose something). A click outside or Escape also
+    /// closes it.
+    fn mark_panel_ui(&mut self, _ui: &mut egui::Ui) -> bool {
+        false
+    }
+
     /// The host has brought this retained page to the foreground. Restore any
     /// app-owned theme or presentation state here; construction runs only once.
     fn on_activate(&mut self, _ctx: &egui::Context) {}
@@ -1212,6 +1225,8 @@ struct Shelled {
     app_id: &'static str,
     about_open: bool,
     switcher: app_switcher::Switcher,
+    /// The host's mark panel is open (see `KitApp::mark_panel`).
+    mark_open: bool,
     fleet: crate::app::prefs::Store,
     shot_watch: Option<ShotWatch>,
 }
@@ -1228,6 +1243,43 @@ fn titlebar_fleet_store() -> crate::app::prefs::Store {
 }
 
 impl Shelled {
+    /// The host's panel, hung flush from the mark like the application list.
+    fn show_mark_panel(&mut self, ctx: &egui::Context, anchor: egui::Rect, width: f32) {
+        let palette = crate::design::palette::current();
+        let frame = crate::components::menu::popup_frame()
+            .inner_margin(16.0)
+            .stroke(egui::Stroke::NONE)
+            .fill(palette.well)
+            .corner_radius(egui::CornerRadius {
+                nw: 0,
+                ne: 8,
+                sw: 8,
+                se: 8,
+            });
+        let inner = &mut self.inner;
+        let shown = egui::Area::new(egui::Id::new("kit-mark-panel"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(anchor.left_bottom())
+            .show(ctx, |ui| {
+                frame
+                    .show(ui, |ui| {
+                        ui.set_width(width);
+                        inner.mark_panel_ui(ui)
+                    })
+                    .inner
+            });
+        let outside = ctx.input(|i| {
+            i.pointer.any_pressed()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|at| !shown.response.rect.contains(at) && !anchor.contains(at))
+        });
+        let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if shown.inner || outside || escape {
+            self.mark_open = false;
+        }
+    }
+
     fn new(spec: &AppSpec, inner: Box<dyn KitApp>, shot: Option<&PathBuf>) -> Self {
         Self {
             inner,
@@ -1237,6 +1289,7 @@ impl Shelled {
             app_id: spec.app_id,
             about_open: false,
             switcher: app_switcher::Switcher::default(),
+            mark_open: false,
             fleet: titlebar_fleet_store(),
             shot_watch: ShotWatch::new(shot),
         }
@@ -1391,6 +1444,7 @@ impl Shelled {
             .or_else(|| crate::app::preferences::language(&self.fleet))
             .unwrap_or_else(crate::text::strings::Lang::from_environment);
         crate::text::strings::set_lang(language);
+        let mark_panel = self.inner.mark_panel();
         let catalogue = self.inner.applications();
         let hosted_catalogue = catalogue.is_some();
         if !hosted_catalogue {
@@ -1429,6 +1483,12 @@ impl Shelled {
                     },
                     closable: !hosted_catalogue && crate::app::dome::inside(),
                 }),
+                mark_panel: mark_panel.as_ref().map(|(_, label)| {
+                    crate::components::titlebar::MarkPanel {
+                        open: self.mark_open,
+                        label,
+                    }
+                }),
                 menus: &menus,
                 tabs: &tabs,
                 work_tabs: work_tabs.as_deref(),
@@ -1450,6 +1510,14 @@ impl Shelled {
         drop(menus);
         drop(tabs);
         drop(work_tabs);
+        if let Some((width, _)) = mark_panel {
+            if response.mark_panel_toggled {
+                self.mark_open = !self.mark_open;
+            }
+            if self.mark_open {
+                self.show_mark_panel(ctx, response.mark_anchor, width);
+            }
+        }
         if let Some(action) = response.work_tab {
             self.inner.on_work_tab(ctx, action);
         }

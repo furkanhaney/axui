@@ -207,6 +207,18 @@ pub enum Icon {
     Dots,
     /// Drift: a bathroom scale seen from above, a dial window with its needle.
     Scale,
+    /// Brightness: a disc with eight short rays.
+    Sun,
+    /// Night light and suspend: a crescent.
+    Moon,
+    /// Power off: the standby symbol, a broken ring with a bar through its gap.
+    Power,
+    /// Wi-Fi: three nested arcs over a dot.
+    Wifi,
+    /// Bluetooth: the rune, a stem with two crossing chevrons.
+    Bluetooth,
+    /// Log out: an open door frame with an arrow leaving it.
+    LogOut,
     /// A capability this build cannot describe: a question mark. Deliberately the ONE glyph
     /// that names an absence — it labels the badge a plugin earns by requesting an authority
     /// newer than the reader's Atlas, where inventing a friendlier icon would misreport what
@@ -217,7 +229,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 96] = [
+    pub const ALL: [Self; 102] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -313,6 +325,12 @@ impl Icon {
         Self::Nonogram,
         Self::Dots,
         Self::Scale,
+        Self::Sun,
+        Self::Moon,
+        Self::Power,
+        Self::Wifi,
+        Self::Bluetooth,
+        Self::LogOut,
         Self::Undescribed,
     ];
 
@@ -415,6 +433,12 @@ impl Icon {
             Self::Nonogram => "Nonogram",
             Self::Dots => "Dots",
             Self::Scale => "Scale",
+            Self::Sun => "Sun",
+            Self::Moon => "Moon",
+            Self::Power => "Power",
+            Self::Wifi => "Wifi",
+            Self::Bluetooth => "Bluetooth",
+            Self::LogOut => "LogOut",
             Self::Undescribed => "Undescribed",
         }
     }
