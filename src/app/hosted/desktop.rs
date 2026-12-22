@@ -2,8 +2,9 @@
 //! [`super`] to a toolkit is in this file.
 use super::backend::{Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
 use super::{
-    App, Button, Captured, Charted, Context, Cursor, Edge, Entry, FieldResponse, Handled, Host,
-    Image, Input, Key, KeyMove, Notice, Place, Row, Saved, Shortcut, Span, Taken, Trace, Ui, Waker,
+    App, Button, Captured, Caret, Charted, Context, Cursor, Document, Edge, Entry, FieldResponse,
+    Handled, Held, Host, Image, Input, Key, KeyMove, Notice, Place, Row, Saved, Shortcut, Span,
+    Taken, Thing, Trace, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::HostContext;
@@ -366,6 +367,7 @@ impl Page for egui::Context {
         let m = match modifier {
             Shortcut::Command => M::COMMAND,
             Shortcut::CommandShift => M::COMMAND | M::SHIFT,
+            Shortcut::CommandAlt => M::COMMAND | M::ALT,
             Shortcut::Shift => M::SHIFT,
             Shortcut::Alt => M::ALT,
             Shortcut::Plain => M::NONE,
@@ -472,6 +474,45 @@ impl Page for egui::Context {
     }
     fn set_fullscreen(&self, on: bool) {
         self.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
+    }
+    fn add_face(&self, name: &str, bytes: Vec<u8>) -> bool {
+        if ttf_parser::Face::parse(&bytes, 0).is_err() {
+            return false;
+        }
+        use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
+        // A family of its own, holding only this face, leaves everyone else's
+        // letters alone.
+        let own = InsertFontFamily {
+            family: egui::FontFamily::Name(name.into()),
+            priority: FontPriority::Highest,
+        };
+        let data = egui::FontData::from_owned(bytes);
+        self.add_font(FontInsert::new(name, data, vec![own]));
+        self.request_repaint();
+        true
+    }
+    fn fullscreen(&self) -> bool {
+        self.input(|i| i.viewport().fullscreen.unwrap_or(false))
+    }
+    fn set_window_size(&self, width: f32, height: f32) {
+        use egui::ViewportCommand as Command;
+        self.send_viewport_cmd(Command::Fullscreen(false));
+        self.send_viewport_cmd(Command::Maximized(false));
+        self.send_viewport_cmd(Command::InnerSize(Vec2::new(width, height)));
+    }
+    fn now(&self) -> f64 {
+        self.input(|i| i.time)
+    }
+    fn held(&self) -> Held {
+        let keys = self.input(|i| i.modifiers);
+        Held {
+            shift: keys.shift,
+            command: keys.command,
+            alt: keys.alt,
+        }
+    }
+    fn wheel(&self) -> f32 {
+        self.input(|i| i.smooth_scroll_delta.y)
     }
     fn set_title(&self, title: &str) {
         let id = egui::Id::new("axui-window-title");
@@ -602,7 +643,7 @@ impl Page for egui::Context {
         current: Option<usize>,
         places: &[(&str, Icon)],
     ) -> Option<usize> {
-        Sidebar::new(app_id)
+        sidebar_of(self, app_id)
             .show(self, current, |rows| {
                 for (i, &(label, icon)) in places.iter().enumerate() {
                     rows.item(Some(i), label, icon);
@@ -610,6 +651,46 @@ impl Page for egui::Context {
             })
             .clicked
             .flatten()
+    }
+    fn sidebar_things(
+        &self,
+        app_id: &str,
+        current: Option<usize>,
+        things: &[Thing<'_>],
+        empty: &str,
+    ) -> Option<usize> {
+        sidebar_of(self, app_id)
+            .show(self, current, |rows| {
+                for (i, thing) in things.iter().enumerate() {
+                    let indent = f32::from(thing.depth) * 18.0;
+                    rows.entry(Some(i), thing.label, thing.icon, indent);
+                }
+                if things.is_empty() {
+                    rows.empty(empty);
+                }
+            })
+            .clicked
+            .flatten()
+    }
+    fn toggle_sidebar(&self, app_id: &str) -> bool {
+        self.request_repaint();
+        sidebar_of(self, app_id).toggle_hidden() != components::SidebarMode::Hidden
+    }
+    fn sidebar_file(&self, path: &std::path::Path) {
+        self.data_mut(|d| d.insert_temp(sidebar_file_id(), path.to_path_buf()));
+    }
+}
+
+fn sidebar_file_id() -> egui::Id {
+    egui::Id::new("axui.hosted.sidebar.file")
+}
+
+/// The app's sidebar, kept where [`Page::sidebar_file`] said, if it did.
+fn sidebar_of<'a>(ctx: &egui::Context, app_id: &'a str) -> Sidebar<'a> {
+    let bar = Sidebar::new(app_id);
+    match ctx.data(|d| d.get_temp::<std::path::PathBuf>(sidebar_file_id())) {
+        Some(file) => bar.file(file),
+        None => bar,
     }
 }
 
@@ -759,6 +840,7 @@ impl Parts for egui::Ui {
             Cursor::Arrow => C::Default,
             Cursor::Hand => C::PointingHand,
             Cursor::Crosshair => C::Crosshair,
+            Cursor::Cell => C::Cell,
             Cursor::Grab => C::Grab,
             Cursor::Grabbing => C::Grabbing,
             Cursor::ResizeAcross => C::ResizeHorizontal,
@@ -795,7 +877,11 @@ impl Parts for egui::Ui {
             }
             Nest::Region(width, height) => {
                 let down = Layout::top_down(Align::Min);
-                self.allocate_ui_with_layout(Vec2::new(width, height), down, |ui| draw(ui));
+                let size = Vec2::new(width, height);
+                self.allocate_ui_with_layout(size, down, |ui| {
+                    ui.set_min_size(size);
+                    draw(ui);
+                });
             }
             Nest::Stack => {
                 self.vertical(|ui| draw(ui));
@@ -995,8 +1081,8 @@ impl Parts for egui::Ui {
             Words::Title => {
                 self.label(egui::RichText::new(text).font(Token::ScreenTitle.font_id()));
             }
-            Words::Written => {
-                crate::text::controls::label(self, text, Token::Body);
+            Words::Written(style) => {
+                crate::text::controls::label(self, text, style);
             }
             Words::Warning => {
                 self.colored_label(pal.warn, text);
@@ -1017,6 +1103,18 @@ impl Parts for egui::Ui {
                     ui.add(egui::Label::new(Token::Overline.rich(text, pal)).wrap());
                 });
             }
+        }
+    }
+    fn text_in_face(&mut self, face: &str, style: Token, text: &str) {
+        let family = egui::FontFamily::Name(face.into());
+        // Laying text out in a family the toolkit does not have yet panics.
+        let there = self
+            .ctx()
+            .fonts(|f| f.definitions().families.contains_key(&family));
+        if there {
+            let font = egui::FontId::new(style.spec().size, family);
+            let text = egui::RichText::new(text).font(font);
+            self.label(text.color(palette::current().fg));
         }
     }
     fn text_at(&mut self, rect: Rect, style: Token, s: &str, ink: Ink, lines: usize, middle: bool) {
@@ -1273,7 +1371,8 @@ impl Parts for egui::Ui {
         components::settings::choice_line(self, id, label, hint, options)
     }
     fn theme_thumbnail(&mut self, rect: Rect, theme: Theme) {
-        let painter = self.painter_at(native(rect));
+        // A point more, for the soft edges of what touches its sides.
+        let painter = self.painter_at(native(rect).expand(1.));
         components::theme_thumbnail::paint(&painter, native(rect), palette::palette(theme.id()));
     }
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool {
@@ -1360,6 +1459,52 @@ impl Parts for egui::Ui {
             submitted: r.lost_focus() && self.input(|i| i.key_pressed(egui::Key::Enter)),
             left: r.lost_focus(),
         }
+    }
+    fn document(&mut self, shown: Document<'_>, text: &mut String, caret: &mut Caret) -> bool {
+        use egui::text::{CCursor, CCursorRange};
+        let id = egui::Id::new(("axui.document", shown.id));
+        if std::mem::take(&mut caret.moved) {
+            let range = CCursorRange::two(CCursor::new(caret.from), CCursor::new(caret.at));
+            let mut state =
+                egui::text_edit::TextEditState::load(self.ctx(), id).unwrap_or_default();
+            state.cursor.set_char_range(Some(range));
+            state.store(self.ctx(), id);
+            self.memory_mut(|memory| memory.request_focus(id));
+        }
+        // Enough lines that a press anywhere in the room lands in the text.
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the lines of one screen"
+        )]
+        let lines = (self.available_height() / (shown.points * 1.3)).ceil() as usize;
+        let scroll = egui::ScrollArea::new([!shown.wrap, true])
+            .id_salt(id)
+            .auto_shrink([false, false]);
+        scroll
+            .show(self, |ui| {
+                let width = if shown.wrap {
+                    ui.available_width()
+                } else {
+                    f32::INFINITY
+                };
+                let mut edited = egui::TextEdit::multiline(text)
+                    .id(id)
+                    .font(egui::FontId::monospace(shown.points))
+                    .text_color(palette::current().fg)
+                    .frame(false)
+                    .lock_focus(true)
+                    .desired_width(width)
+                    .desired_rows(lines)
+                    .margin(Vec2::new(10., 8.))
+                    .show(ui);
+                if let Some(range) = edited.cursor_range {
+                    (caret.at, caret.from) = (range.primary.index, range.secondary.index);
+                }
+                components::a11y_text_field(ui, &mut edited.response, shown.label, text);
+                edited.response.changed()
+            })
+            .inner
     }
     fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>) {
         let shown = level::capsule_in(self, native(rect), level);

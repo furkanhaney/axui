@@ -896,6 +896,20 @@ mod desktop {
     }
 
     #[test]
+    fn a_region_keeps_its_size_however_little_is_in_it() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let (mut before, mut after, mut gap) = (0., 0., 0.);
+        let draw = |ui: &mut Ui<'_>| {
+            (before, gap) = (ui.room().y, ui.row_gap());
+            ui.region(120., 90., |ui| ui.label("Short"));
+            after = ui.room().y;
+        };
+        let _ = frame(&ctx, Vec::new(), draw, true);
+        assert!((after - before - gap - 90.).abs() < 0.5, "{before} {after}");
+    }
+
+    #[test]
     fn a_tip_shows_over_a_button_and_leaves_it_working() {
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);
@@ -948,6 +962,220 @@ mod desktop {
             }
         });
         assert_eq!(taken, [false, false, true, false]);
+    }
+
+    #[test]
+    fn alt_with_the_command_key_is_a_shortcut_of_its_own() {
+        let press = |alt| {
+            let ctx = egui::Context::default();
+            let modifiers = egui::Modifiers {
+                alt,
+                ..egui::Modifiers::COMMAND
+            };
+            let input = egui::RawInput {
+                modifiers,
+                events: vec![Event::Key {
+                    key: egui::Key::Num1,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                }],
+                ..Default::default()
+            };
+            let mut taken = [false; 2];
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                taken = [
+                    axui::app::hosted::Shortcut::CommandAlt,
+                    axui::app::hosted::Shortcut::Command,
+                ]
+                .map(|with| page.consume(with, axui::app::hosted::Key::Digit(1)));
+            });
+            taken
+        };
+        assert_eq!(press(true), [true, false]);
+        assert_eq!(press(false), [false, true]);
+    }
+
+    #[test]
+    fn a_command_hides_the_sidebar_and_brings_it_back() {
+        let dir = std::env::temp_dir().join(format!("axui-sidebar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sidebar.toml");
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut shown = Vec::new();
+        let mut room = Vec::new();
+        for step in 0..12 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(900., 500.),
+                )),
+                time: Some(f64::from(step)),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.sidebar_file(&file);
+                if step == 4 || step == 8 {
+                    shown.push(page.toggle_sidebar("contract"));
+                }
+                page.sidebar("contract", 0, &[(0, "All", axui::design::icons::Icon::Tag)]);
+                room.push(ctx.available_rect().width());
+            });
+        }
+        std::fs::remove_file(&file).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(shown, [false, true]);
+        assert!(room[7] > room[3], "hidden gives its room back: {room:?}");
+        assert!((room[11] - room[3]).abs() < 0.5, "it returns: {room:?}");
+    }
+
+    #[test]
+    fn things_in_the_sidebar_may_share_an_icon_and_none_says_so() {
+        use axui::app::hosted::Thing;
+        use axui::design::icons::Icon;
+        let file = std::env::temp_dir().join(format!("axui-things-{}.toml", std::process::id()));
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let thing = |label, depth| Thing {
+            label,
+            icon: Icon::Folder,
+            depth,
+        };
+        let things = [thing("sda", 0), thing("sda1", 1)];
+        let at = Pos2::new(60., 55.);
+        let mut clicked = Vec::new();
+        for step in 0..7 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(900., 500.),
+                )),
+                events: match step {
+                    4 => button(at, true),
+                    5 => button(at, false),
+                    _ => Vec::new(),
+                },
+                ..Default::default()
+            };
+            let shown = if step == 6 { &things[..0] } else { &things[..] };
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.sidebar_file(&file);
+                clicked.extend(page.sidebar_things("things", None, shown, "None yet"));
+            });
+        }
+        assert_eq!(clicked, [1]);
+        assert!(!file.exists(), "showing it writes nothing");
+    }
+
+    #[test]
+    fn a_document_takes_typing_where_its_caret_was_put() {
+        use axui::app::hosted::{Caret, Document};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut text = "one two three".to_owned();
+        let mut caret = Caret::default();
+        let mut seen = Vec::new();
+        for step in 0..6 {
+            if step == 1 {
+                caret.select(4, 7);
+            }
+            let events = match step {
+                2 => vec![Event::Text("2".to_owned())],
+                4 => vec![Event::Text("!".to_owned())],
+                _ => Vec::new(),
+            };
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.body(false, |ui| {
+                    let shown = Document {
+                        id: "page",
+                        label: "Notes",
+                        points: 15.,
+                        wrap: step % 2 == 0,
+                    };
+                    let changed = ui.document(shown, &mut text, &mut caret);
+                    seen.push((changed, caret.selection()));
+                });
+                assert_eq!(page.typing(), step > 0, "step {step}");
+            });
+        }
+        assert_eq!(text, "one 2! three");
+        assert_eq!(seen[1], (false, (4, 7)));
+        assert_eq!(seen[2], (true, (5, 5)));
+        assert_eq!(seen[4], (true, (6, 6)));
+        assert_eq!((caret.at, caret.from), (6, 6));
+    }
+
+    #[test]
+    fn a_game_reads_its_clock_the_keys_held_and_the_wheel() {
+        let ctx = egui::Context::default();
+        let mut times = Vec::new();
+        for (time, shift, turned) in [(5., false, 0.), (5.25, true, 30.), (5.75, false, 0.)] {
+            let input = egui::RawInput {
+                time: Some(time),
+                modifiers: egui::Modifiers {
+                    shift,
+                    ..Default::default()
+                },
+                events: vec![Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0., turned),
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                times.push(page.now());
+                assert_eq!(page.held().shift, shift);
+                assert!(!page.held().command);
+                if turned > 0. {
+                    assert!(page.wheel() > 0.);
+                }
+                page.repaint_after(std::time::Duration::from_millis(250));
+            });
+        }
+        assert_eq!(times, [5., 5.25, 5.75]);
+    }
+
+    #[test]
+    fn a_face_shows_once_it_is_there_and_no_font_is_refused() {
+        let font = include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf");
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut widths = Vec::new();
+        for step in 0..3 {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                let page = Context::from(ctx);
+                if step == 0 {
+                    assert!(page.add_face("contract-mono", font.to_vec()));
+                    assert!(!page.add_face("contract-broken", b"no font".to_vec()));
+                }
+                page.body(false, |ui| {
+                    ui.row(|ui| {
+                        ui.text_in_face("contract-broken", Token::Body, "iii");
+                        let before = ui.width();
+                        ui.text_in_face("contract-mono", Token::Body, "iiii");
+                        widths.push(before - ui.width());
+                    });
+                });
+            });
+        }
+        assert!(widths[0].abs() < 0.5, "not there yet: {widths:?}");
+        assert!(widths[2] > 20., "drawn in wide letters: {widths:?}");
     }
 
     #[test]

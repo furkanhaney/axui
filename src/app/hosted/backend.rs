@@ -9,8 +9,8 @@
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
 use super::{
-    Captured, Charted, Cursor, Edge, Entry, FieldResponse, Frame, Handled, Image, Input, Key,
-    KeyMove, Notice, Place, Row, Shortcut, Span, Trace, Waker,
+    Captured, Caret, Charted, Cursor, Document, Edge, Entry, FieldResponse, Frame, Handled, Held,
+    Image, Input, Key, KeyMove, Notice, Place, Row, Shortcut, Span, Thing, Trace, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
@@ -115,6 +115,12 @@ pub trait Page {
         search: &search::Context,
     ) -> ShellEvent;
     fn set_fullscreen(&self, on: bool);
+    fn fullscreen(&self) -> bool;
+    fn add_face(&self, name: &str, bytes: Vec<u8>) -> bool;
+    fn set_window_size(&self, width: f32, height: f32);
+    fn now(&self) -> f64;
+    fn held(&self) -> Held;
+    fn wheel(&self) -> f32;
     fn set_title(&self, title: &str);
     fn dropped_files(&self) -> Vec<PathBuf>;
     fn close_question(&self, prompt: &ClosePrompt<'_>) -> Option<CloseChoice>;
@@ -131,6 +137,16 @@ pub trait Page {
         current: Option<usize>,
         places: &[(&str, Icon)],
     ) -> Option<usize>;
+    /// Answers the index of a clicked thing.
+    fn sidebar_things(
+        &self,
+        app_id: &str,
+        current: Option<usize>,
+        things: &[Thing<'_>],
+        empty: &str,
+    ) -> Option<usize>;
+    fn toggle_sidebar(&self, app_id: &str) -> bool;
+    fn sidebar_file(&self, path: &std::path::Path);
 }
 
 /// How [`Parts::nest`] lays its content out. Each is the [`super::Ui`] method
@@ -201,7 +217,7 @@ pub enum Words {
     Title,
     Warning,
     /// Shaped for any script.
-    Written,
+    Written(Token),
     Styled(Token, Option<Ink>),
     Section,
     LongSection,
@@ -337,6 +353,7 @@ pub trait Parts: Pictures {
     fn copy_text(&self, value: String);
     fn open_url(&self, url: &str);
     fn capture_input(&mut self, rect: Rect, name: &str) -> Captured;
+    fn document(&mut self, shown: Document<'_>, text: &mut String, caret: &mut Caret) -> bool;
     fn trail(&self) -> Vec<Trace>;
     fn show_cursor(&mut self, rect: Rect, cursor: Cursor);
 
@@ -358,6 +375,7 @@ pub trait Parts: Pictures {
     fn set_height(&mut self, height: f32);
 
     fn words(&mut self, kind: Words, text: &str);
+    fn text_in_face(&mut self, face: &str, style: Token, text: &str);
     fn text_at(&mut self, rect: Rect, style: Token, s: &str, ink: Ink, lines: usize, middle: bool);
     fn separator(&mut self);
     fn group_rule(&mut self);
