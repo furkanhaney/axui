@@ -5,7 +5,7 @@
 //!
 //! From the ground up:
 //!
-//! - `raster`, `list` and `text` turn shapes and words into pixels;
+//! - `raster`, `facets`, `list` and `text` turn shapes and words into pixels;
 //! - `input` and `core` hold what a window hears and remembers;
 //! - `brush`, `icons` and `flow` draw and lay out, and `scroll` shows what is
 //!   larger than its room;
@@ -13,9 +13,9 @@
 //!   was copied;
 //! - `pane` is a part of the page, `nests` and `grid` put parts inside each
 //!   other, and `controls`, `fields`, `choices`, `settings`, `cards`,
-//!   `figures`, `lists`, `table`, `sliders`, `numbers`, `swatch`, `level` and
-//!   `chart` are what is in them;
-//! - `prose` is text to read, of any length, `document` one to write, and
+//!   `figures`, `lists`, `table`, `sliders`, `numbers`, `swatch`, `level`,
+//!   `chart`, `marks` and `pictures` are what is in them;
+//! - `prose` is text to read, of any length, `passages` in any script, `document` one to write, and
 //!   `capture` a part that everything typed and pressed goes to;
 //! - `page`, `panels`, `sidebar`, `filters`, `sheet`, `menu` and `notices` are
 //!   what a window is divided into and what comes over it;
@@ -40,6 +40,7 @@ mod document;
 #[cfg(test)]
 mod document_tests;
 mod editor;
+mod facets;
 mod fields;
 mod figures;
 mod filters;
@@ -53,6 +54,7 @@ mod keys;
 mod level;
 mod list;
 mod lists;
+mod marks;
 mod menu;
 mod nests;
 mod notices;
@@ -65,6 +67,8 @@ mod panels;
 #[cfg(test)]
 mod part_tests;
 mod parts;
+mod passages;
+mod pictures;
 mod prose;
 mod raster;
 mod saved;

@@ -639,6 +639,13 @@ impl State {
         Self::front_layer(&self.last) >= layer::MENU
     }
 
+    /// Whether a sheet or a dialog is over the page.
+    pub fn modal_open(&self) -> bool {
+        let over = layer::SHEET..layer::MENU;
+        let sheet = |region: &Region| region.kind == Kind::Ground && over.contains(&region.layer);
+        self.last.iter().any(sheet)
+    }
+
     fn step_focus(&mut self, back: bool) {
         self.focus_moved = true;
         let front = Self::front_layer(&self.last);

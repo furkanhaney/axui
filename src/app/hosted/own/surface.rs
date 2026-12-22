@@ -122,6 +122,7 @@ impl Pictures for Pane<'_> {
             Grab {
                 hover: response.hover,
                 click: response.click.filter(|_| *strayed <= STRAY),
+                double_clicked: response.double && *strayed <= STRAY,
                 moved,
                 wheel,
                 zoom: response.hover.map_or(1.0, |_| s.zoom),

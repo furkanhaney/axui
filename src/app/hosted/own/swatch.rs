@@ -192,17 +192,12 @@ fn pick(pane: &mut Pane<'_>, rect: Rect, name: &str) -> Option<(f32, f32)> {
 
 fn stretch(brush: &Brush<'_>, rect: Rect, (width, height): (usize, usize), pixels: Vec<[u8; 3]>) {
     let pixels = pixels.iter().map(|&[r, g, b]| [r, g, b, 255]);
-    let picture = Picture {
-        width,
-        height,
-        pixels: colors::pixels(pixels),
-        crisp: false,
-    };
+    let picture = Picture::new(width, height, colors::pixels(pixels));
     let whole = Rect {
         x: 0.0,
         y: 0.0,
         width: 1.0,
         height: 1.0,
     };
-    brush.picture(rect, Arc::new(picture), whole);
+    brush.picture(rect, Arc::new(picture), whole, 0.0);
 }

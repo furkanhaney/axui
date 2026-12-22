@@ -258,6 +258,13 @@ pub fn shown_this_frame(ctx: &egui::Context) -> bool {
         == Some(ctx.cumulative_frame_nr())
 }
 
+/// Whether a sheet is over the page: shown in this frame, or in the last one
+/// for a page that asks before it draws its sheets.
+pub(crate) fn over_the_page(ctx: &egui::Context) -> bool {
+    let shown = ctx.data(|data| data.get_temp::<u64>(Id::new("kit-sheet-frame")));
+    shown.is_some_and(|frame| frame + 1 >= ctx.cumulative_frame_nr())
+}
+
 #[cfg(test)]
 mod visibility_tests {
     #[test]

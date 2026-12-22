@@ -6,6 +6,7 @@ use super::core::{id, Id, Kind, Response};
 use super::editor::{Edited, Editor, Style};
 use super::icons;
 use super::pane::Pane;
+use super::panels::SEARCHED;
 use super::text::Face;
 use crate::app::hosted::backend::{Field, Parts as _, Words};
 use crate::app::hosted::{Entry, FieldResponse};
@@ -47,9 +48,15 @@ pub fn field(pane: &mut Pane<'_>, field: Field<'_>, words: &mut String) -> Field
     let edited = match field {
         Field::Labelled { label, limit } => labelled(pane, label, limit, words),
         Field::Search { label, focus } => {
-            let width = pane.flow.left().width;
+            // In a narrow window it gives way to what follows it.
+            let part = id(pane.id, SEARCHED);
+            let rest = pane.core.with(|s| s.measured(part).map(|rest| rest[0]));
+            let width = pane.flow.left().width - rest.unwrap_or(0.0);
             let width = width.clamp(SEARCH_MIN_WIDTH, SEARCH_MAX_WIDTH);
-            search(pane, width, (label, label), focus, words)
+            let end = pane.flow.left().x + width;
+            let edited = search(pane, width, (label, label), focus, words);
+            pane.core.with(|s| s.kept.insert(part, end));
+            edited
         }
         Field::Plain(entry) => match (entry.lines, entry.prompt) {
             (Some(lines), _) => prose(pane, &entry, lines, words),

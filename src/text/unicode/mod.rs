@@ -59,6 +59,7 @@ pub use presentation::Presentation;
 pub(crate) mod keys;
 pub(crate) use keys::{press, Did, EditKey, EditMods};
 mod layout;
+pub(crate) use layout::Look;
 pub use layout::{FittedText, Layout, LayoutOptions, Motion, Raster, TextImage, TextSystem};
 
 /// Default UAX #14 opportunities, shared with the layout engine.

@@ -45,10 +45,10 @@ pub fn show(
         (editor, s.scale)
     });
     editor.stays = true;
-    if std::mem::take(&mut caret.moved) {
+    let moved = std::mem::take(&mut caret.moved);
+    if moved {
         editor.agree(words);
         editor.select(caret.from, caret.at);
-        core.with(|s| s.focus_on(own));
     }
     let size = editor.reach(scale).map_or([0.0; 2], |(size, _)| size);
     core.with(|s| s.fields.insert(own, editor));
@@ -71,6 +71,11 @@ pub fn show(
     };
     let response = pane.sense_as(own, view, Kind::Document, shown.label, false);
     let edited = edit(pane, own, &response, inside, &style, words);
+    if moved {
+        // Only now: the key that moved it, such as Enter in a search, is still
+        // among this frame's and must not be typed here.
+        core.with(|s| s.focus_on(own));
+    }
 
     let Some(mut editor) = core.with(|s| s.fields.remove(&own)) else {
         return edited.changed;

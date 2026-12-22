@@ -4,7 +4,7 @@ use super::core::{id, Core, Shot};
 use super::{filters, notices, sheet, sidebar};
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::hosted::backend::{Draw, Field, Page, Panel, Start};
-use crate::app::hosted::{Held, Input, Key, KeyMove, Notice, Shortcut, Thing, Waker};
+use crate::app::hosted::{Held, Image, Input, Key, KeyMove, Notice, Shortcut, Thing, Waker};
 use crate::app::runtime::Harness;
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
@@ -26,6 +26,17 @@ impl Page for Core {
     }
     fn menu_open(&self) -> bool {
         self.with(|s| s.menu_open())
+    }
+    fn modal_open(&self) -> bool {
+        self.with(|s| s.modal_open())
+    }
+    fn copy_image(&self, image: &Image) {
+        let (width, height) = image.size();
+        let pixels = image.pixels().to_vec();
+        self.with(|s| s.clipboard.copy_image(width, height, pixels));
+    }
+    fn release_keyboard(&self) {
+        self.with(|s| s.drop_focus());
     }
     fn control_focused(&self) -> bool {
         self.with(|s| s.focused() && !s.typing())

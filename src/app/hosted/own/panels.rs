@@ -16,6 +16,8 @@ use crate::surface::{Point, Rect};
 const PANEL: (f32, f32) = (Pad::Panel.pt() as f32, Pad::Panel.pt() as f32);
 const BAND: (f32, f32) = (Pad::Panel.pt() as f32, Pad::Snug.pt() as f32);
 const ACTIONS: (f32, f32) = (16.0, 10.0);
+/// Where the search of a row of actions ends, and how much follows it.
+pub const SEARCHED: &str = "searched";
 
 /// `rect` without `pad` at its sides, and above and below.
 fn within(rect: Rect, pad: (f32, f32)) -> Rect {
@@ -75,8 +77,16 @@ impl Core {
         let flow = flow.spaced((0.0, GAP.1));
         let mut pane = Pane::new(self, own, flow, true).clipped(rect);
         draw(&mut pane);
-        let height = pane.flow.used().1.max(BAND_CONTROL_H) + 2.0 * ACTIONS.1;
-        self.with(|s| s.measure(own, vec![height]));
+        let (across, down) = pane.flow.used();
+        let height = down.max(BAND_CONTROL_H) + 2.0 * ACTIONS.1;
+        self.with(|s| {
+            s.measure(own, vec![height]);
+            // The room the search left them, for the next time.
+            if let Some(end) = s.kept.remove(&id(own, SEARCHED)) {
+                let after = (rect.x + ACTIONS.0 + across - end).max(0.0);
+                s.measure(id(own, SEARCHED), vec![after]);
+            }
+        });
     }
 
     /// Fills a strip and draws the line between it and the page.
@@ -181,19 +191,27 @@ impl Core {
         });
     }
 
-    /// A part over the page, as large as its content.
-    pub fn floating(&self, own: Id, layer: u8, place: Place, draw: &mut dyn FnMut(&mut Pane<'_>)) {
+    /// A part over the page, as large as its content and inside `page`.
+    pub fn floating(
+        &self,
+        own: Id,
+        layer: u8,
+        page: Rect,
+        place: Place,
+        draw: &mut dyn FnMut(&mut Pane<'_>),
+    ) {
         let window = self.with(|s| s.window());
         let known = self.with(|s| s.measured(own).map(|m| (m[0], m[1])));
         let (width, height) = known.unwrap_or((0.0, 0.0));
         let (x, y) = match place {
-            Place::BottomRight(x, y) => (window.right() - x - width, window.bottom() - y - height),
-            Place::BottomLeft(x, y) => (x, window.bottom() - y - height),
+            Place::BottomRight(x, y) => (page.right() - x - width, page.bottom() - y - height),
+            Place::BottomLeft(x, y) => (page.x + x, page.bottom() - y - height),
+            Place::TopLeft(x, y) => (page.x + x, page.y + y),
             Place::Centred(p) => (p.x - width / 2.0, p.y - height / 2.0),
         };
         let rect = Rect {
-            x,
-            y,
+            x: x.min(page.right() - width).max(page.x),
+            y: y.min(page.bottom() - height).max(page.y),
             width,
             height,
         };
@@ -266,7 +284,8 @@ impl Core {
             }
             Panel::Floating { id: name, place } => {
                 let own = id(0, ("floating", name));
-                self.floating(own, layer::FLOATING, place, &mut |pane| draw(pane));
+                let page = self.with(|s| s.free);
+                self.floating(own, layer::FLOATING, page, place, &mut |pane| draw(pane));
             }
         }
     }

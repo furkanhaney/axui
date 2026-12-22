@@ -1,8 +1,10 @@
 //! Long texts: an edit that shapes only the paragraphs it touched, a place in
 //! a text of which only a part is shaped, and where a stretch of it is.
-use super::{cosmic_text, paragraphs, Layout, LayoutOptions, TextSystem};
+use super::{cosmic_text, paragraphs, Layout, LayoutOptions, Look, TextSystem};
 use crate::text::unicode::Presentation;
-use cosmic_text::{Attrs, AttrsList, BufferLine, Color, LineEnding, Scroll, Shaping};
+use cosmic_text::{
+    Attrs, AttrsList, BufferLine, CacheKeyFlags, Color, LineEnding, Scroll, Shaping, Weight,
+};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -10,23 +12,26 @@ pub(super) fn line(content: &str, attrs: AttrsList) -> BufferLine {
     BufferLine::new(content, LineEnding::None, attrs, Shaping::Advanced)
 }
 
-/// `attrs` for a paragraph that starts at byte `start`, in the colours of the
+/// `attrs` for a paragraph that starts at byte `start`, in the looks of the
 /// whole text.
-pub(super) fn inked(
-    attrs: &Attrs<'_>,
-    start: usize,
-    content: &str,
-    inks: &[(usize, [u8; 3])],
-) -> AttrsList {
+pub(super) fn inked(attrs: &Attrs<'_>, start: usize, content: &str, looks: &[Look]) -> AttrsList {
     let mut list = AttrsList::new(attrs);
     let mut from = 0;
-    for &(end, [r, g, b]) in inks {
-        let part = from.max(start)..end.min(start + content.len());
+    for look in looks {
+        let part = from.max(start)..look.to.min(start + content.len());
         if part.start < part.end {
-            let ink = attrs.clone().color(Color::rgb(r, g, b));
-            list.add_span(part.start - start..part.end - start, &ink);
+            let [r, g, b] = look.ink;
+            let mut own = attrs.clone().color(Color::rgb(r, g, b));
+            if look.strong {
+                own = own.weight(Weight::SEMIBOLD);
+            }
+            if look.italic {
+                // No face here slopes, so the upright one is slanted.
+                own = own.cache_key_flags(CacheKeyFlags::FAKE_ITALIC);
+            }
+            list.add_span(part.start - start..part.end - start, &own);
         }
-        from = end;
+        from = look.to;
     }
     list
 }

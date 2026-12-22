@@ -6,6 +6,8 @@
 //! over one pixel, and colours blend in sRGB as stored, which is how the
 //! design system's translucent inks were chosen.
 
+use std::sync::OnceLock;
+
 /// A straight-alpha colour: red, green, blue, opacity.
 pub type Paint = [u8; 4];
 
@@ -125,7 +127,7 @@ impl Pixels {
     pub fn area(&self) -> Area {
         Area::new(0, 0, self.width as i32, self.height as i32)
     }
-    fn row(&mut self, y: i32, left: i32, right: i32) -> &mut [u32] {
+    pub fn row(&mut self, y: i32, left: i32, right: i32) -> &mut [u32] {
         let start = y as usize * self.width;
         &mut self.data[start + left as usize..start + right as usize]
     }
@@ -320,11 +322,19 @@ impl Pixels {
         if area.is_empty() {
             return;
         }
+        let round = place.corner() > 0.0;
+        let (picture, half) = picture.shrunk(across.abs().max(down.abs()));
+        let (across, down, from) = (across * half, down * half, (from.0 * half, from.1 * half));
+        let squares = picture.crisp && across.abs() <= 1.0 && down.abs() <= 1.0;
         for y in area.top..area.bottom {
             let v = from.1 + (y as f32 + 0.5 - place.top) * down;
             for (x, pixel) in (area.left..).zip(self.row(y, area.left, area.right)) {
                 let u = from.0 + (x as f32 + 0.5 - place.left) * across;
-                blend(pixel, picture.at(u, v), u32::from(strength));
+                let mut strength = u32::from(strength);
+                if round {
+                    strength = (strength * amount(place.cover(x, y)) + 127) / 255;
+                }
+                blend(pixel, picture.at(u, v, squares), strength);
             }
         }
     }
@@ -351,15 +361,52 @@ impl Pixels {
 }
 
 /// An image, four bytes a pixel.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Picture {
     pub width: usize,
     pub height: usize,
     pub pixels: Vec<u8>,
     /// Its pixels show as squares, not blended into each other.
     pub crisp: bool,
+    /// It is shown much smaller than it is, so smaller copies are made of it
+    /// for every pixel of it to count.
+    pub reduced: bool,
+    half: OnceLock<Option<Box<Picture>>>,
 }
 impl Picture {
+    pub fn new(width: usize, height: usize, pixels: Vec<u8>) -> Self {
+        Self {
+            width,
+            height,
+            pixels,
+            ..Self::default()
+        }
+    }
+    /// The copy to show when `by` of its pixels go in one, and how large it is
+    /// beside this one.
+    pub fn shrunk(&self, by: f32) -> (&Self, f32) {
+        let (mut at, mut size) = (self, 1.0);
+        while self.reduced && by * size > 1.5 {
+            let Some(half) = at.half.get_or_init(|| at.halved()) else {
+                break;
+            };
+            (at, size) = (half, size / 2.0);
+        }
+        (at, size)
+    }
+    fn halved(&self) -> Option<Box<Self>> {
+        if self.width < 2 || self.height < 2 {
+            return None;
+        }
+        let (width, height) = (self.width.div_ceil(2), self.height.div_ceil(2));
+        let corners = (0..height).flat_map(|y| (0..width).map(move |x| (2 * x, 2 * y)));
+        // The middle of four pixels is as much of each of them.
+        let pixels = corners.flat_map(|(x, y)| self.at(x as f32 + 1.0, y as f32 + 1.0, false));
+        Some(Box::new(Self {
+            reduced: true,
+            ..Self::new(width, height, pixels.collect())
+        }))
+    }
     fn pixel(&self, x: f32, y: f32) -> Paint {
         let x = (x.max(0.0) as usize).min(self.width - 1);
         let y = (y.max(0.0) as usize).min(self.height - 1);
@@ -367,8 +414,8 @@ impl Picture {
         [0, 1, 2, 3].map(|i| self.pixels[at + i])
     }
     /// The colour at a point, in the picture's own pixels.
-    fn at(&self, x: f32, y: f32) -> Paint {
-        if self.crisp {
+    pub fn at(&self, x: f32, y: f32, squares: bool) -> Paint {
+        if squares {
             return self.pixel(x.floor(), y.floor());
         }
         let (x, y) = (x - 0.5, y - 0.5);
@@ -455,7 +502,7 @@ pub const fn pack(paint: Paint) -> u32 {
     (paint[0] as u32) << 16 | (paint[1] as u32) << 8 | paint[2] as u32
 }
 
-fn blend(pixel: &mut u32, paint: Paint, cover: u32) {
+pub fn blend(pixel: &mut u32, paint: Paint, cover: u32) {
     let alpha = (u32::from(paint[3]) * cover + 127) / 255;
     if alpha == 0 {
         return;
@@ -561,10 +608,8 @@ mod tests {
     #[test]
     fn a_picture_is_stretched_over_its_place_and_a_crisp_one_stays_square() {
         let picture = |crisp| Picture {
-            width: 2,
-            height: 1,
-            pixels: vec![255, 0, 0, 255, 0, 0, 255, 255],
             crisp,
+            ..Picture::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255])
         };
         let place = round(10.0, 10.0, 30.0, 20.0, 0.0);
         let show = |crisp| {
@@ -614,5 +659,29 @@ mod tests {
             p.fill(a, round(0., 0., 40., 30., 0.), [0, 100, 200, 128]);
         });
         assert_eq!(p.data[0], pack([100, 100, 100, 0]));
+    }
+
+    #[test]
+    fn a_picture_shown_smaller_counts_every_pixel_and_can_have_round_corners() {
+        // One bright column in eight: nothing or too much without care.
+        let row = (0..64).flat_map(|x| {
+            [if x % 8 == 0 { 255 } else { 0 }; 3]
+                .into_iter()
+                .chain([255])
+        });
+        let row: Vec<u8> = row.collect();
+        let picture = Picture {
+            reduced: true,
+            ..Picture::new(64, 64, row.repeat(64))
+        };
+        let pixels = drawn(|p, all| {
+            let place = round(10.0, 10.0, 18.0, 18.0, 4.0);
+            p.picture(all, place, &picture, [0.0, 0.0, 1.0, 1.0], 255);
+        });
+        for x in 11..17 {
+            let value = at(&pixels, x, 14) & 255;
+            assert!((20..46).contains(&value), "{x}: {value}");
+        }
+        assert_eq!(at(&pixels, 10, 10), 0, "the corner is cut");
     }
 }

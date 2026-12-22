@@ -3,7 +3,7 @@
 //! baseline goes.
 use super::raster::{Mask, Paint};
 use crate::design::typography::{FamilyRole, RealWeight, Token};
-use crate::text::unicode::{Layout, LayoutOptions, Presentation, TextSystem};
+use crate::text::unicode::{Layout, LayoutOptions, Look, Presentation, TextSystem};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -266,16 +266,11 @@ impl Text {
         }
         layout
     }
-    /// Words of several colours: each goes on to the byte beside it.
-    pub fn inked(
-        &mut self,
-        words: &str,
-        options: LayoutOptions,
-        inks: &[(usize, [u8; 3])],
-    ) -> Layout {
-        let layout = Layout::inked(&mut self.system, words, options, inks);
+    /// Words of several looks.
+    pub fn inked(&mut self, words: &str, options: LayoutOptions, looks: &[Look]) -> Layout {
+        let layout = Layout::inked(&mut self.system, words, options, looks);
         if layout.missing_glyphs() > 0 && self.search() {
-            return Layout::inked(&mut self.system, words, options, inks);
+            return Layout::inked(&mut self.system, words, options, looks);
         }
         layout
     }

@@ -41,6 +41,7 @@ pub fn notice(core: &Core, notice: &Notice<'_>) -> bool {
     core.floating(
         id(0, ("notice", notice.id)),
         layer::TIP,
+        window,
         place,
         &mut |pane| {
             let mut card = |parts: &mut dyn Parts| {
@@ -82,7 +83,8 @@ fn ground(brush: &Brush<'_>, rect: Rect, error: bool) {
 pub fn close_question(core: &Core, prompt: &ClosePrompt<'_>) -> Option<CloseChoice> {
     /// Between the question and its answers.
     const APART: f32 = 12.0;
-    let middle = core.with(|s| s.window()).center();
+    let window = core.with(|s| s.window());
+    let middle = window.center();
     let layer = core.with(|s| {
         s.sheets += 1;
         layer::SHEET + s.sheets - 1
@@ -92,6 +94,7 @@ pub fn close_question(core: &Core, prompt: &ClosePrompt<'_>) -> Option<CloseChoi
     core.floating(
         own,
         layer,
+        window,
         Place::Centred(middle),
         &mut |pane: &mut Pane<'_>| {
             pane.lay(Nest::Popup(f32::from(Pad::Dialog.pt())), &mut |parts| {

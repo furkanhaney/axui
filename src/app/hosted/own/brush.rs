@@ -2,11 +2,13 @@
 //! snapped to whole pixels.
 use super::colors;
 use super::core::Core;
+use super::facets::Facets;
 use super::list::{Item, Shape};
 use super::raster::{Area, Mask, Picture, Round};
 use super::text::{Face, Run};
 use crate::design::palette::{self, Color};
 use crate::surface::{Point, Rect};
+use crate::text::unicode::graphemes;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -133,12 +135,17 @@ impl<'a> Brush<'a> {
         });
     }
     /// `part` of a picture, as fractions of its size, stretched over `rect`.
-    pub fn picture(&self, rect: Rect, picture: Arc<Picture>, part: Rect) {
+    pub fn picture(&self, rect: Rect, picture: Arc<Picture>, part: Rect, radius: f32) {
         self.add(palette::color([255; 3]), |scale| {
-            let place = snapped(rect, 0.0, scale);
+            let place = snapped(rect, radius, scale);
             let part = [part.x, part.y, part.right(), part.bottom()];
             Shape::Picture(picture, place, part)
         });
+    }
+
+    /// Triangles with colours of their own, already in pixels.
+    pub fn facets(&self, facets: Arc<Facets>) {
+        self.add(palette::color([255; 3]), |_| Shape::Facets(facets));
     }
 
     /// Runs `draw` and puts what it draws under everything drawn since the
@@ -173,7 +180,7 @@ impl<'a> Brush<'a> {
         if let Some(run) = fit(words) {
             return (run, false);
         }
-        let ends: Vec<usize> = words.char_indices().map(|(at, _)| at).collect();
+        let ends: Vec<usize> = graphemes(words).map(|part| part.start).collect();
         let cut = |keep: usize| format!("{}\u{2026}", words[..ends[keep]].trim_end());
         // The most letters that still fit; none may not fit either.
         let (mut least, mut most) = (0, ends.len().saturating_sub(1));

@@ -96,6 +96,15 @@ impl TextSystem {
     }
 }
 
+/// How the letters up to a byte are drawn, from where the ones before ended.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Look {
+    pub to: usize,
+    pub ink: [u8; 3],
+    pub strong: bool,
+    pub italic: bool,
+}
+
 /// Physical-pixel layout bounds. Text is retained even outside the viewport.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayoutOptions {
@@ -171,13 +180,12 @@ impl Layout {
     pub fn new(system: &mut TextSystem, text: &str, options: LayoutOptions) -> Self {
         Self::inked(system, text, options, &[])
     }
-    /// [`Self::new`] whose letters have colours of their own: each goes on to
-    /// the byte beside it, from where the one before ended.
+    /// [`Self::new`] whose letters have looks of their own.
     pub(crate) fn inked(
         system: &mut TextSystem,
         text: &str,
         options: LayoutOptions,
-        inks: &[(usize, [u8; 3])],
+        looks: &[Look],
     ) -> Self {
         assert!(options.width.is_finite() && options.width > 0.0 && options.width <= 4096.0);
         assert!(options.height.is_finite() && options.height > 0.0 && options.height <= 4096.0);
@@ -214,7 +222,7 @@ impl Layout {
             starts.push(start);
             buffer.lines.push(long::line(
                 content,
-                long::inked(&attrs, start, content, inks),
+                long::inked(&attrs, start, content, looks),
             ));
         }
         buffer.shape_until_scroll(&mut system.fonts, false);

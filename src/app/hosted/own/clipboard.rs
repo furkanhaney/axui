@@ -44,6 +44,18 @@ impl Clipboard {
         }
         self.own = words;
     }
+    pub fn copy_image(&mut self, width: usize, height: usize, pixels: Vec<u8>) {
+        let image = arboard::ImageData {
+            width,
+            height,
+            bytes: pixels.into(),
+        };
+        if let Some(Err(error)) = self.system().map(|open| open.set_image(image)) {
+            complain(&error);
+        }
+        // What was copied before is no longer what is pasted.
+        self.own.clear();
+    }
     /// What was copied, here or in another app; empty when that is no text.
     pub fn paste(&mut self) -> String {
         match self.system() {

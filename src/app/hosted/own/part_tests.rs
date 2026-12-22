@@ -2,7 +2,9 @@
 //! screens are made of, used as a person uses them.
 use super::input::{Button, Event, Mods, Press};
 use super::tests::{at, key, over, Bench, DOWN, ENTER, ESC, TAB, UP};
-use crate::app::hosted::{Captured, Context, Key, KeyMove, Span, Taken, Ui};
+use crate::app::hosted::{
+    Captured, Caret, Context, Document, Key, KeyMove, Passage, Place, Shortcut, Span, Taken, Ui,
+};
 use crate::components::chart::{ChartSpec, Series};
 use crate::components::level::{Level, Step};
 use crate::components::shell::{Facet, ShellEvent, ShellState};
@@ -425,4 +427,129 @@ fn a_part_that_takes_the_input_gets_every_key_and_gives_it_back() {
     assert!(!give(&[over(&beside), DOWN, UP]).0);
     assert!(give(&[over(&screen), DOWN, UP]).0);
     assert!(!give(&[key(TAB)]).0);
+}
+
+#[test]
+fn a_box_is_ticked_and_a_heading_folds_what_is_under_it() {
+    let mut bench = Bench::new();
+    let (mut on, mut open) = (false, true);
+    let mut give = |events: &[Event]| {
+        page(&mut bench, events, |ui| {
+            ui.checkbox("Loud", &mut on);
+            ui.fold("MORE", &mut open, |ui| {
+                ui.button(100.0, "Inside");
+            });
+        });
+        let there = bench.regions().iter().any(|r| r.name == "Inside");
+        let chosen = bench.named("Loud").chosen;
+        (chosen, there, bench.named("Loud"), bench.named("MORE"))
+    };
+    let (chosen, there, loud, more) = give(&[]);
+    assert_eq!((chosen, there), (Some(false), true));
+    assert_eq!(give(&[over(&loud), DOWN, UP]).0, Some(true));
+    assert!(!give(&[over(&more), DOWN, UP]).1);
+    assert!(give(&[over(&more), DOWN, UP]).1);
+}
+
+#[test]
+fn a_search_leaves_room_for_what_follows_it() {
+    let mut bench = Bench::new();
+    let mut query = String::new();
+    go(&mut bench, &[], |ctx| {
+        ctx.action_bar("bar", |ui| {
+            ui.search(&mut query, "Find", false);
+            ui.space(8.0);
+            ui.icon_button(Icon::Plus, "Add another", "");
+        });
+    });
+    let (find, add) = (bench.named("Find").rect, bench.named("Add another").rect);
+    assert!(add.right() <= 400.0 - 15.0, "{add:?}");
+    assert!(find.right() < add.x && find.width > 150.0, "{find:?}");
+}
+
+#[test]
+fn a_page_knows_of_a_sheet_over_it_and_can_free_the_keyboard() {
+    let mut bench = Bench::new();
+    let (mut seen, mut typing, mut open) = (false, false, false);
+    let mut words = String::new();
+    let mut give = |events: &[Event], open: &mut bool, free: bool| {
+        go(&mut bench, events, |ctx| {
+            seen = ctx.modal_open();
+            if free {
+                ctx.release_keyboard();
+            }
+            typing = ctx.typing();
+            ctx.body(false, |ui| {
+                ui.enter(crate::app::hosted::Entry::new("Name", 200.0), &mut words);
+            });
+            ctx.sheet("one", "One", open, |ui| ui.label("on it"));
+        });
+        (seen, typing, over(&bench.named("Name")))
+    };
+    let (_, _, name) = give(&[], &mut open, false);
+    assert!(give(&[name, DOWN, UP], &mut open, false).1);
+    assert!(!give(&[], &mut open, true).1);
+    open = true;
+    assert!(give(&[], &mut open, false).0);
+    open = false;
+    assert!(!give(&[], &mut open, false).0);
+}
+
+#[test]
+fn a_passage_is_cut_with_an_ellipsis_and_measured_before_it_is_drawn() {
+    let mut bench = Bench::new();
+    let words = "one two three four five six seven eight nine ten";
+    page(&mut bench, &[], |ui| {
+        let all = Passage::new(words, Token::Body, Ink::STRONG);
+        let rect = ui.claim(120.0, 80.0);
+        assert!(ui.passage_at(rect, &all.lines(2).centred()));
+        assert!(!ui.passage_at(rect, &all));
+        let one = ui.text_height(Token::Body, "one", 120.0);
+        let more = ui.text_height(Token::Body, words, 120.0);
+        assert!(more > 2.5 * one, "{one} {more}");
+        let before = ui.bounds();
+        ui.passage(&all);
+        assert_eq!(ui.bounds().x, before.x);
+    });
+    assert!(bench.wrote("\u{2026}"));
+}
+
+#[test]
+fn a_part_floats_in_the_corner_of_what_the_panels_leave() {
+    let mut bench = Bench::new();
+    go(&mut bench, &[], |ctx| {
+        ctx.band("top", crate::app::hosted::Edge::Top, |ui| ui.label("band"));
+        ctx.body(false, |ui| ui.label("page"));
+        ctx.floating("tools", Place::TopLeft(6.0, 7.0), |ui| {
+            ui.button(60.0, "Tool");
+        });
+    });
+    let (band, tool) = (bench.named("band").rect, bench.named("Tool").rect);
+    assert!(tool.y >= band.bottom() + 7.0 && tool.x == 6.0, "{tool:?}");
+}
+
+#[test]
+fn a_document_moved_by_enter_does_not_have_it_typed() {
+    let mut bench = Bench::new();
+    let (mut text, mut caret) = ("one two".to_owned(), Caret::default());
+    let shown = Document {
+        id: "d",
+        label: "Text",
+        points: 14.0,
+        wrap: true,
+    };
+    let mut give = |events: &[Event], find: bool| {
+        go(&mut bench, events, |ctx| {
+            ctx.body(false, |ui| {
+                if find && ctx.consume(Shortcut::Plain, Key::F3) {
+                    caret.select(4, 7);
+                }
+                ui.document(shown, &mut text, &mut caret);
+            });
+        });
+        text.clone()
+    };
+    give(&[], false);
+    assert_eq!(give(&[key(Key::F3), key(ENTER)], true), "one two");
+    assert_eq!(give(&[Event::Text('x')], false), "one x");
 }

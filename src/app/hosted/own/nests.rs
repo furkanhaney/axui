@@ -293,7 +293,7 @@ impl Pane<'_> {
                 let room = self.flow.left();
                 let ways = Ways {
                     across: true,
-                    ..Ways::down(Bar::Plain)
+                    ..Ways::down(Bar::Full)
                 };
                 scroll::show(self, own, room, ways, &mut |pane| draw(pane));
                 self.flow.place(room.width, room.height);

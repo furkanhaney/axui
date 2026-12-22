@@ -1,6 +1,7 @@
 //! What one frame draws, in order. Keeping the list rather than drawing at
 //! once lets a frame be compared with the one before it, so only the pixels
 //! that changed are drawn again, and lets tests read what was drawn.
+use super::facets::Facets;
 use super::raster::{around, Area, Mask, Paint, Picture, Pixels, Round};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -17,6 +18,8 @@ pub enum Shape {
     /// A picture, its place, and the part of it shown: its left, top, right
     /// and bottom as fractions of its size.
     Picture(Arc<Picture>, Round, [f32; 4]),
+    /// Triangles with a colour at each corner, or wearing a picture.
+    Facets(Arc<Facets>),
     /// A mask and its top left corner. The words are for tests.
     Text(
         Rc<Mask>,
@@ -36,6 +39,7 @@ impl PartialEq for Shape {
             (Self::Picture(a, p, c), Self::Picture(b, q, d)) => {
                 Arc::ptr_eq(a, b) && p == q && c == d
             }
+            (Self::Facets(a), Self::Facets(b)) => Arc::ptr_eq(a, b),
             // Masks are cached, so the same text is the same mask.
             (Self::Text(a, p, _), Self::Text(b, q, _)) => Rc::ptr_eq(a, b) && p == q,
             _ => false,
@@ -60,6 +64,7 @@ impl Item {
             Shape::Convex(points) => around(points, 1.0),
             Shape::Triangles(corners) => around(corners.as_flattened(), 1.0),
             Shape::Picture(_, place, _) => place.bounds(),
+            Shape::Facets(facets) => facets.bounds,
             Shape::Text(mask, (x, y), _) => mask.area(*x, *y),
         };
         shape.and(self.clip)
@@ -78,6 +83,7 @@ impl Item {
             Shape::Picture(picture, place, part) => {
                 pixels.picture(clip, *place, picture, *part, paint[3]);
             }
+            Shape::Facets(facets) => facets.draw(pixels, clip, paint[3]),
             Shape::Text(mask, at, _) => pixels.mask(clip, *at, mask, paint),
         }
     }

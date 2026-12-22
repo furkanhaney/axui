@@ -1,5 +1,5 @@
 //! What a page asks of the part being drawn: [`Parts`] over [`Pane`]. Each
-//! part is drawn by the module named for it; one that is missing says so.
+//! part is drawn by the module named for it.
 use super::brush::overlap;
 use super::capture;
 use super::cards::{self, BLEED};
@@ -16,10 +16,12 @@ use super::icons;
 use super::input;
 use super::level;
 use super::lists::{self, Line};
+use super::marks;
 use super::numbers;
 use super::pane::Pane;
+use super::passages;
+use super::pictures;
 use super::prose;
-use super::raster::Picture;
 use super::settings;
 use super::sliders;
 use super::swatch;
@@ -27,7 +29,8 @@ use super::table;
 use super::text::Face;
 use crate::app::hosted::backend::{Amount, Control, Draw, Field, Nest, Parts, Spot, Words};
 use crate::app::hosted::{
-    Captured, Caret, Charted, Cursor, Document, FieldResponse, Handled, Image, Row, Span, Trace,
+    Captured, Caret, Charted, Cursor, Document, FieldResponse, Handled, Image, Mesh, Passage, Row,
+    Span, Trace,
 };
 use crate::components::chart::{ChartSpec, Mode};
 use crate::components::level::Level;
@@ -38,7 +41,6 @@ use crate::components::{theme_thumbnail, DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{palette, theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Point, Rect};
-use std::sync::Arc;
 use std::time::Duration;
 
 impl Parts for Pane<'_> {
@@ -57,6 +59,9 @@ impl Parts for Pane<'_> {
     }
     fn row_gap(&self) -> f32 {
         self.flow.gap.1
+    }
+    fn density(&self) -> f32 {
+        self.core.with(|s| s.scale)
     }
     fn now(&self) -> f64 {
         self.core.with(|s| s.now)
@@ -179,24 +184,40 @@ impl Parts for Pane<'_> {
     fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink) {
         icons::draw(&self.brush(), rect, icon, colors::of(ink));
     }
-    fn image_at(&mut self, rect: Rect, image: &Image, part: Rect) {
-        let mut kept = image.kept();
-        let known = kept.as_ref().and_then(|(version, picture)| {
-            let picture = picture.downcast_ref::<Arc<Picture>>()?;
-            (*version == image.version()).then(|| picture.clone())
-        });
-        let picture = known.unwrap_or_else(|| {
-            let (width, height) = image.size();
-            let picture = Arc::new(Picture {
-                width,
-                height,
-                pixels: image.pixels().to_vec(),
-                crisp: image.is_crisp(),
-            });
-            *kept = Some((image.version(), Box::new(picture.clone())));
-            picture
-        });
-        self.brush().picture(rect, picture, part);
+    fn image_at(&mut self, rect: Rect, image: &Image, part: Rect, radius: f32) {
+        pictures::image(self, rect, image, part, radius);
+    }
+    fn mesh(&mut self, within: Rect, mesh: &Mesh, wearing: Option<&Image>) {
+        pictures::mesh(self, within, mesh, wearing);
+    }
+    fn thumbnail(&mut self, rect: Rect, name: &str, image: Option<&Image>, initial: char) -> bool {
+        pictures::thumbnail(self, rect, name, image, initial)
+    }
+    fn reveal(&mut self, rect: Rect) {
+        self.core
+            .with(|s| (s.reveal, s.centre) = (Some(rect), true));
+    }
+    fn checkbox(&mut self, label: &str, on: &mut bool) -> bool {
+        marks::checkbox(self, label, on)
+    }
+    fn spinner(&mut self, label: &str) {
+        marks::spinner(self, label);
+    }
+    fn fold(&mut self, title: &str, open: &mut bool) -> bool {
+        marks::fold(self, title, open)
+    }
+    fn text_height(&mut self, style: Token, text: &str, width: f32) -> f32 {
+        prose::height(self, style.into(), text, width)
+    }
+    fn text_size(&mut self, points: f32, text: &str) -> (f32, f32) {
+        let run = self.brush().lay_out(Face::plain(points), text, None);
+        (run.width, run.height)
+    }
+    fn passage(&mut self, passage: &Passage<'_>) {
+        passages::passage(self, passage);
+    }
+    fn passage_at(&mut self, rect: Rect, passage: &Passage<'_>) -> bool {
+        passages::passage_at(self, rect, passage)
     }
     fn fact(&mut self, label: &str, value: &str) {
         figures::fact(self, label, value);
@@ -268,6 +289,21 @@ impl Parts for Pane<'_> {
                 };
                 controls::tool(self, &tool)
             }
+            Control::IconAct {
+                icon,
+                label,
+                tooltip,
+                kind,
+            } => {
+                let tool = Tool {
+                    icon,
+                    label: None,
+                    name: label,
+                    tooltip,
+                    kind,
+                };
+                controls::tool(self, &tool)
+            }
             Control::Over {
                 at,
                 icon,
@@ -327,8 +363,15 @@ impl Parts for Pane<'_> {
             } => settings::setting(self, (label, about), note, on),
         }
     }
-    fn handle(&mut self, height: f32, name: &str, menu: &[Item<'_>], draw: Draw<'_>) -> Handled {
-        cards::handle(self, height, name, menu, draw)
+    fn handle(
+        &mut self,
+        height: f32,
+        name: &str,
+        chosen: Option<bool>,
+        menu: &[Item<'_>],
+        draw: Draw<'_>,
+    ) -> Handled {
+        cards::handle(self, height, (name, chosen), menu, draw)
     }
     fn footer(&mut self, secondary: &str, primary: &str) -> DialogFooter {
         controls::footer(self, secondary, primary)

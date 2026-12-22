@@ -2,13 +2,13 @@
 //! decorative drawings, each over the Axui component of the same purpose.
 use super::backend::{Amount, Spot};
 use super::KeyMove;
-use super::{once, Context, Control, Field, FieldResponse, Image, Nest, Panel, Ui, Words};
+use super::{once, Context, Control, Field, FieldResponse, Image, Mesh, Nest, Panel, Ui, Words};
 use crate::components::chart::ChartSpec;
 use crate::components::level::Level;
 use crate::components::menu::Item;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
-use crate::components::ChipKind;
+use crate::components::{ChipKind, ToolbarActionKind};
 use crate::design::geometry::Radius;
 use crate::design::icons::Icon;
 use crate::design::theme::Theme;
@@ -21,10 +21,12 @@ use std::time::Duration;
 /// Where a [`Context::floating`] part sits on the page.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {
-    /// This far in from the bottom right corner.
+    /// This far in from the bottom right corner of what the panels leave.
     BottomRight(f32, f32),
-    /// This far in from the bottom left corner.
+    /// This far in from the bottom left corner of what the panels leave.
     BottomLeft(f32, f32),
+    /// This far in from the top left corner of what the panels leave.
+    TopLeft(f32, f32),
     /// Centred on a point.
     Centred(Point),
 }
@@ -104,6 +106,8 @@ pub struct Span<'a> {
     /// Neighbours with the same number are one link.
     pub link: Option<usize>,
     pub underline: bool,
+    pub strong: bool,
+    pub italic: bool,
 }
 impl<'a> Span<'a> {
     pub fn new(text: &'a str, ink: Ink) -> Self {
@@ -113,6 +117,60 @@ impl<'a> Span<'a> {
             ground: None,
             link: None,
             underline: false,
+            strong: false,
+            italic: false,
+        }
+    }
+    pub fn strong(self) -> Self {
+        Self {
+            strong: true,
+            ..self
+        }
+    }
+    pub fn italic(self) -> Self {
+        Self {
+            italic: true,
+            ..self
+        }
+    }
+}
+
+/// Text in any script, for [`Ui::passage`]: joined and ordered as its own
+/// writing asks, such as a card's words in Arabic or Hindi. Text the app wrote
+/// itself in one of Axui's languages needs only [`Ui::text`].
+#[derive(Clone, Copy, Debug)]
+pub struct Passage<'a> {
+    pub text: &'a str,
+    pub style: Token,
+    pub ink: Ink,
+    /// Times the style's usual size.
+    pub scale: f32,
+    /// It is cut with an ellipsis after this many.
+    pub lines: usize,
+    /// Which side of its room it keeps to.
+    pub side: Side,
+}
+impl<'a> Passage<'a> {
+    pub fn new(text: &'a str, style: Token, ink: Ink) -> Self {
+        Self {
+            text,
+            style,
+            ink,
+            scale: 1.,
+            lines: usize::MAX,
+            side: Side::Start,
+        }
+    }
+    pub fn scaled(self, scale: f32) -> Self {
+        Self { scale, ..self }
+    }
+    pub fn lines(self, lines: usize) -> Self {
+        Self { lines, ..self }
+    }
+    pub fn centred(self) -> Self {
+        Self {
+            side: Side::Middle,
+            ..self
         }
     }
 }
@@ -244,7 +302,7 @@ impl Caret {
         (self.at.min(self.from), self.at.max(self.from))
     }
     /// Selects between the two, with the caret at `at`, and gives the document
-    /// the keyboard when it is next drawn. The same twice puts the caret there.
+    /// the keyboard once it has been drawn. The same twice puts the caret there.
     pub fn select(&mut self, from: usize, at: usize) {
         *self = Self {
             at,
@@ -317,6 +375,11 @@ impl Context<'_> {
     /// are then that control's, so a page that uses them itself should not.
     pub fn control_focused(&self) -> bool {
         self.0.control_focused()
+    }
+    /// Takes the keyboard from whatever has it, so that the page's own keys
+    /// work again.
+    pub fn release_keyboard(&self) {
+        self.0.release_keyboard();
     }
     /// A part over the page, as large as its content. Draw it after the body.
     pub fn floating(&self, id: &str, place: Place, draw: impl FnOnce(&mut Ui<'_>)) {
@@ -431,7 +494,8 @@ impl Ui<'_> {
     pub fn width(&self) -> f32 {
         self.0.left().0
     }
-    /// The room left below.
+    /// The room left below. In a row it is the height left below the row's top,
+    /// not the row's own height, which is known only once its parts are placed.
     pub fn height(&self) -> f32 {
         self.0.left().1
     }
@@ -587,6 +651,11 @@ impl Ui<'_> {
     pub fn set_height(&mut self, height: f32) {
         self.0.set_height(height);
     }
+    /// How many of the screen's pixels a point takes, to make an [`Image`] as
+    /// large as it will show.
+    pub fn density(&self) -> f32 {
+        self.0.density()
+    }
     /// The page's clock, in seconds. Only differences mean anything.
     pub fn now(&self) -> f64 {
         self.0.now()
@@ -640,12 +709,40 @@ impl Ui<'_> {
     /// An image stretched over a place of its own. Give it a name for assistive
     /// technology with [`Pictures::part`] or by drawing it over a picture.
     pub fn image_at(&mut self, rect: Rect, image: &Image) {
-        self.0.image_at(rect, image, WHOLE);
+        self.0.image_at(rect, image, WHOLE, 0.0);
     }
     /// [`Ui::image_at`] of one part of the image, given as fractions of its
     /// width and height, for one that is zoomed or cropped.
     pub fn image_part_at(&mut self, rect: Rect, image: &Image, part: Rect) {
-        self.0.image_at(rect, image, part);
+        self.0.image_at(rect, image, part, 0.0);
+    }
+    /// [`Ui::image_part_at`] with round corners.
+    pub fn image_rounded_at(&mut self, rect: Rect, image: &Image, part: Rect, radius: f32) {
+        self.0.image_at(rect, image, part, radius);
+    }
+    /// Scrolls the page so that `rect`, a place on it, is in the middle.
+    pub fn reveal(&mut self, rect: Rect) {
+        self.0.reveal(rect);
+    }
+    /// A box to tick. Answers whether it changed.
+    pub fn checkbox(&mut self, label: &str, on: &mut bool) -> bool {
+        self.0.checkbox(label, on)
+    }
+    /// Turns while something is being waited for; `label` says what.
+    pub fn spinner(&mut self, label: &str) {
+        self.0.spinner(label);
+    }
+    /// A part under a heading that folds it away, and says whether it is open.
+    pub fn fold(&mut self, title: &str, open: &mut bool, draw: impl FnOnce(&mut Ui<'_>)) {
+        if self.0.fold(title, open) {
+            draw(self);
+        }
+    }
+    /// A mesh, as far as it is inside `within`, in its own colours or wearing
+    /// an image. Give it a name for assistive technology as with
+    /// [`Ui::image_at`].
+    pub fn mesh(&mut self, within: Rect, mesh: &Mesh, wearing: Option<&Image>) {
+        self.0.mesh(within, mesh, wearing);
     }
     /// The heading of a group of settings or figures.
     pub fn section(&mut self, title: &str) {
@@ -803,7 +900,20 @@ impl Ui<'_> {
         menu: &[Item<'_>],
         draw: impl FnOnce(&mut Ui<'_>),
     ) -> Handled {
-        self.0.handle(height, name, menu, &mut once(draw))
+        self.0.handle(height, name, None, menu, &mut once(draw))
+    }
+    /// [`Ui::handle`] for one of a choice, such as the song that is playing.
+    /// Show that it is `chosen` in the painting; this only says it aloud.
+    pub fn handle_choice(
+        &mut self,
+        height: f32,
+        name: &str,
+        chosen: bool,
+        menu: &[Item<'_>],
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) -> Handled {
+        self.0
+            .handle(height, name, Some(chosen), menu, &mut once(draw))
     }
     /// A part `height` tall that scrolls and stays at its end while more is
     /// added there, unless the person has scrolled up.
@@ -834,6 +944,26 @@ impl Ui<'_> {
             size = canvas.measure_scaled(style, scale, text);
         });
         size
+    }
+    /// A paragraph in any script, as wide as its room.
+    pub fn passage(&mut self, passage: &Passage<'_>) {
+        self.0.passage(passage);
+    }
+    /// [`Ui::passage`] inside `rect`, in the middle of its height and outside
+    /// the page's flow: the words on a painted button or in a cell. It is not
+    /// read aloud, so the button's name must say it. Answers whether it was cut.
+    pub fn passage_at(&mut self, rect: Rect, passage: &Passage<'_>) -> bool {
+        self.0.passage_at(rect, passage)
+    }
+    /// How high `text` is when it wraps to `width`, for a page that sizes a
+    /// card before it draws on it with [`Ui::text_at`].
+    pub fn text_height(&mut self, style: Token, text: &str, width: f32) -> f32 {
+        self.0.text_height(style, text, width)
+    }
+    /// The width and height one line of plain text takes at a size in points,
+    /// as [`Canvas::text`] draws it.
+    pub fn text_size(&mut self, points: f32, text: &str) -> (f32, f32) {
+        self.0.text_size(points, text)
     }
     /// A number between two ends, moved by `step` and shown beside the track
     /// as `shown` puts it. It takes the width there is. Answers whether it
@@ -952,6 +1082,23 @@ impl Ui<'_> {
     /// [`Ui::icon_button`] that stays pressed while `on`.
     pub fn icon_toggle(&mut self, icon: Icon, label: &str, tooltip: &str, on: bool) -> bool {
         self.icon(icon, label, tooltip, Some(on))
+    }
+    /// [`Ui::icon_button`] that says what its action does: one that removes
+    /// something, or the one that matters most.
+    pub fn icon_action(
+        &mut self,
+        icon: Icon,
+        label: &str,
+        tooltip: &str,
+        kind: ToolbarActionKind,
+    ) -> bool {
+        let action = Control::IconAct {
+            icon,
+            label,
+            tooltip,
+            kind,
+        };
+        self.0.press(action).clicked
     }
     /// The rule between two groups of toolbar buttons.
     pub fn group_rule(&mut self) {
@@ -1124,6 +1271,17 @@ impl Ui<'_> {
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> bool {
         self.paint_button(None, Spot::Over { rect, tooltip }, name, paint)
+    }
+    /// [`Ui::painted_over`] with a small picture on it, or a letter until there
+    /// is one, such as a file in a strip of them.
+    pub fn thumbnail(
+        &mut self,
+        rect: Rect,
+        name: &str,
+        image: Option<&Image>,
+        initial: char,
+    ) -> bool {
+        self.0.thumbnail(rect, name, image, initial)
     }
     /// [`Ui::painted`] for one of a choice, such as a colour among swatches.
     /// Show that it is `chosen` in the painting; this only says it aloud.

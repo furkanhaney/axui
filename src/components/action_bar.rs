@@ -9,6 +9,7 @@
 //!
 //! Search, when there is one, comes first and stops at [`SEARCH_MAX_WIDTH`]:
 //! it does not need the whole band, and stopping keeps bars alike across apps.
+//! In a narrow window it gives way to the actions, down to [`SEARCH_MIN_WIDTH`].
 //! Actions follow it, left to right, in the order they are added.
 
 use egui::{Pos2, Stroke};
@@ -81,7 +82,10 @@ fn body<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut ActionBarUi<'_>) -> R) -> R 
             // The bar spaces its own controls: some draw with no spacing of
             // their own, and two gaps must never stack.
             ui.spacing_mut().item_spacing.x = 0.0;
-            add(&mut ActionBarUi { ui, started: false })
+            ui.data_mut(|d| d.remove::<f32>(searched(ui.id())));
+            let added = add(&mut ActionBarUi { ui, started: false });
+            keep_rest(ui);
+            added
         })
         .inner;
     let y = ui.min_rect().bottom() + 10.0 - 0.5;
@@ -90,6 +94,41 @@ fn body<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut ActionBarUi<'_>) -> R) -> R 
         Stroke::new(1.0, pal.edge),
     );
     inner
+}
+
+/// Where the bar's search ended this frame.
+fn searched(bar: egui::Id) -> egui::Id {
+    bar.with("kit.action-bar.searched")
+}
+
+/// How wide what follows the search was when the bar was last drawn.
+fn rest(bar: egui::Id) -> egui::Id {
+    bar.with("kit.action-bar.rest")
+}
+
+/// Notes how much room the actions took, for the search to leave them.
+fn keep_rest(ui: &egui::Ui) {
+    let Some(end) = ui.data(|d| d.get_temp::<f32>(searched(ui.id()))) else {
+        return;
+    };
+    let after = (ui.min_rect().right() - end).max(0.0);
+    let before = ui.data(|d| d.get_temp::<f32>(rest(ui.id())));
+    if before.is_none_or(|before| (before - after).abs() > 0.5) {
+        ui.data_mut(|d| d.insert_temp(rest(ui.id()), after));
+        ui.ctx()
+            .request_discard("the search makes room for the actions");
+    }
+}
+
+/// How wide a search drawn here may be.
+pub(crate) fn search_width(ui: &egui::Ui) -> f32 {
+    let rest = ui.data(|d| d.get_temp::<f32>(rest(ui.id())));
+    (ui.available_width() - rest.unwrap_or(0.0)).clamp(SEARCH_MIN_WIDTH, SEARCH_MAX_WIDTH)
+}
+
+/// Says that the search drawn here ends at `right`, with the actions after it.
+pub(crate) fn search_ends(ui: &egui::Ui, right: f32) {
+    ui.data_mut(|d| d.insert_temp(searched(ui.id()), right));
 }
 
 /// What an action bar's contents are added to.
@@ -115,18 +154,17 @@ impl ActionBarUi<'_> {
     /// readers and is shown while it is empty ("Search words").
     pub fn search(&mut self, query: &mut String, label: &str) -> egui::Response {
         self.next();
-        let width = self
-            .ui
-            .available_width()
-            .clamp(SEARCH_MIN_WIDTH, SEARCH_MAX_WIDTH);
-        crate::components::search_field(
+        let width = search_width(self.ui);
+        let field = crate::components::search_field(
             self.ui,
             query,
             width,
             A11y(label),
             ClearLabel(crate::text::strings::Word::ClearSearch.text()),
             Placeholder(label),
-        )
+        );
+        search_ends(self.ui, field.rect.right());
+        field
     }
 
     /// An ordinary action.
@@ -232,5 +270,24 @@ mod tests {
             search.top() < 20.0,
             "the bar starts at the top, beside the sidebar"
         );
+    }
+
+    #[test]
+    fn a_search_gives_way_to_the_actions_in_a_narrow_window() {
+        for (width, whole) in [(1000.0, true), (560.0, false)] {
+            let mut query = String::new();
+            let mut search = 0.0;
+            let mut last = 0.0;
+            run(width, |ctx| {
+                ActionBar::new("narrow").show(ctx, |bar| {
+                    search = bar.search(&mut query, "Find").rect.width();
+                    bar.action(Icon::Plus, "New");
+                    last = bar.action(Icon::Folder, "Open").rect.right();
+                });
+            });
+            assert_eq!(search > SEARCH_MAX_WIDTH - 1.0, whole, "{search}");
+            assert!(search >= SEARCH_MIN_WIDTH - 1.0);
+            assert!(last <= width - 15.0, "{last} of {width}");
+        }
     }
 }

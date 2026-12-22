@@ -21,6 +21,7 @@ pub(crate) use desktop::{color, Painting};
 mod backend;
 mod desktop;
 mod image;
+mod mesh;
 #[cfg(all(
     feature = "own-backend",
     not(any(target_os = "android", target_arch = "wasm32"))
@@ -30,12 +31,17 @@ mod parts;
 use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
 pub use image::Image;
+pub use mesh::{Corner, Mesh};
 pub use parts::{
-    Button, Captured, Caret, Charted, Cursor, Document, Entry, Frame, Handled, Held, Notice, Place,
-    Row, Span, Taken, Thing, Trace, Waker,
+    Button, Captured, Caret, Charted, Cursor, Document, Entry, Frame, Handled, Held, Notice,
+    Passage, Place, Row, Span, Taken, Thing, Trace, Waker,
 };
 
 pub trait App {
+    /// Describes the page and acts on what its parts answer. A page may be
+    /// described several times for one frame shown, until its parts have the
+    /// sizes they were laid out for. Each press or key is answered in only one
+    /// of them, so act on an answer at once, and do not count frames.
     fn frame(&mut self, ctx: &Context<'_>);
     fn menus(&self) -> Vec<Menu<'_>> {
         Vec::new()
@@ -104,6 +110,7 @@ pub enum Edge {
 
 /// The page, while a frame is drawn.
 pub struct Context<'a>(&'a dyn Page);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shortcut {
     Command,
     CommandShift,
@@ -244,6 +251,15 @@ impl Context<'_> {
     /// Whether a menu or a list of choices is open over the page.
     pub fn menu_open(&self) -> bool {
         self.0.menu_open()
+    }
+    /// Whether a sheet, a dialog or another part the person must answer first is
+    /// over the page. The page's own keys should then keep out of it.
+    pub fn modal_open(&self) -> bool {
+        self.0.modal_open()
+    }
+    /// Puts a picture on the clipboard. Some systems lose its opacity.
+    pub fn copy_image(&self, image: &Image) {
+        self.0.copy_image(image);
     }
     /// A strip across the page, as tall as its content. Draw bands before the
     /// body, which takes the room they leave.

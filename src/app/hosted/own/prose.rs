@@ -13,7 +13,7 @@ use crate::components::lerp_color;
 use crate::design::palette::{self, Color};
 use crate::design::typography::{veil, Token};
 use crate::surface::{Ink, Point, Rect};
-use crate::text::unicode::{word_segments, Layout, LayoutOptions, Presentation};
+use crate::text::unicode::{word_segments, Layout, LayoutOptions, Look, Presentation};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -28,6 +28,8 @@ pub struct Piece<'a> {
     pub ground: Option<Color>,
     pub link: Option<usize>,
     pub underline: bool,
+    pub strong: bool,
+    pub italic: bool,
 }
 impl<'a> Piece<'a> {
     pub fn plain(text: &'a str, ink: Color) -> Self {
@@ -37,6 +39,8 @@ impl<'a> Piece<'a> {
             ground: None,
             link: None,
             underline: false,
+            strong: false,
+            italic: false,
         }
     }
 }
@@ -52,8 +56,7 @@ pub struct Passage {
 #[derive(PartialEq)]
 struct Made {
     words: String,
-    /// The colour of the letters up to each byte.
-    inks: Vec<(usize, [u8; 3])>,
+    looks: Vec<Look>,
     options: LayoutOptions,
     fonts: u64,
     light: bool,
@@ -61,7 +64,7 @@ struct Made {
 
 impl Passage {
     fn new(text: &mut Text, mut made: Made) -> Self {
-        let mut layout = text.inked(&made.words, made.options, &made.inks);
+        let mut layout = text.inked(&made.words, made.options, &made.looks);
         made.fonts = text.fonts();
         layout.align_left(text.system());
         Self::laid_out(text, made, layout)
@@ -150,6 +153,8 @@ fn pieces<'a>(spans: &[Span<'a>]) -> Vec<Piece<'a>> {
             ground: span.ground.map(super::colors::of),
             link: span.link,
             underline: span.underline || span.link.is_some(),
+            strong: span.strong,
+            italic: span.italic,
         })
         .collect()
 }
@@ -159,13 +164,18 @@ pub fn show(pane: &mut Pane<'_>, face: Face, pieces: &[Piece<'_>], reveal: bool)
     let core = pane.core;
     let own = pane.next_id();
     let mut words = String::new();
-    let mut inks = Vec::new();
+    let mut looks = Vec::new();
     let mut ranges = Vec::new();
     for piece in pieces {
         let from = words.len();
         words += &veil(piece.text.to_owned());
         let [r, g, b, _] = super::colors::paint(piece.ink);
-        inks.push((words.len(), [r, g, b]));
+        looks.push(Look {
+            to: words.len(),
+            ink: [r, g, b],
+            strong: piece.strong,
+            italic: piece.italic,
+        });
         ranges.push(from..words.len());
     }
     let brush = pane.brush();
@@ -177,7 +187,7 @@ pub fn show(pane: &mut Pane<'_>, face: Face, pieces: &[Piece<'_>], reveal: bool)
     let (mut passage, scale) = core.with(|s| {
         let made = Made {
             words,
-            inks,
+            looks,
             options: options(s, face, wrap),
             fonts: s.text.fonts(),
             light,
@@ -231,6 +241,20 @@ pub fn show(pane: &mut Pane<'_>, face: Face, pieces: &[Piece<'_>], reveal: bool)
     let followed = links(pane, own, pieces, &ranges, &passage, &place);
     core.with(|s| s.passages.insert(own, passage));
     followed
+}
+
+/// How high words are when they wrap to `width`, however many there are.
+pub fn height(pane: &Pane<'_>, face: Face, words: &str, width: f32) -> f32 {
+    let run = pane.brush().lay_out(face, words, Some(width));
+    if !run.cut {
+        return run.height;
+    }
+    pane.core.with(|s| {
+        let made = options(s, face, Some(width));
+        let words = veil(words.to_owned());
+        let mut layout = s.text.editable(&words, made);
+        layout.total_size(s.text.system())[1] / s.scale
+    })
 }
 
 fn options(s: &State, face: Face, wrap: Option<f32>) -> LayoutOptions {

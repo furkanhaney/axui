@@ -363,6 +363,9 @@ pub struct Grab {
     pub hover: Option<Point>,
     /// Where the primary button clicked, if it was not a drag.
     pub click: Option<Point>,
+    /// The click was the second of two in quick succession. The first was also
+    /// a click of its own.
+    pub double_clicked: bool,
     /// How far a drag that began here moved since the last frame, across and
     /// then down.
     pub moved: (f32, f32),
