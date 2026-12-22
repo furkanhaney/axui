@@ -1,6 +1,8 @@
 //! Hosted apps over egui and eframe. Everything that ties
 //! [`super`] to a toolkit is in this file.
-use super::backend::{Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
+use super::backend::{
+    Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Quantity, Spot, Start, Words,
+};
 use super::{
     App, Button, Captured, Caret, Charted, Colours, Context, Cursor, Document, Edge, Entry,
     FieldResponse, Handled, Held, Host, Image, Input, Key, KeyMove, Mesh, Notice, OpenTab, Passage,
@@ -55,6 +57,10 @@ impl<'a> From<&'a mut dyn eframe::Storage> for Saved<'a> {
 impl Start for HostContext<'_, '_> {
     fn saved(&self, key: &str) -> Option<String> {
         self.storage.and_then(|s| s.get_string(key))
+    }
+    #[cfg(feature = "wgpu")]
+    fn gpu(&self) -> Option<super::Gpu> {
+        self.creation.wgpu_render_state.as_ref().map(Into::into)
     }
     fn set_theme(&self, theme: Theme) {
         theme.apply(&self.creation.egui_ctx);
@@ -1617,6 +1623,21 @@ impl Parts for egui::Ui {
     }
     fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool {
         components::color::opaque_color_field(self, rgb, A11y(label)).changed()
+    }
+    fn color_and_opacity(&mut self, label: &str, rgba: &mut [u8; 4]) -> bool {
+        components::color::color_field(self, rgba, A11y(label)).changed()
+    }
+    fn quantity(&mut self, quantity: Quantity<'_>, value: &mut f64) -> bool {
+        components::inputs::number_field(value, A11y(quantity.label))
+            .unit(quantity.unit)
+            .speed(quantity.step)
+            .range(quantity.least..=quantity.most)
+            .show(self)
+            .changed()
+    }
+    #[cfg(feature = "wgpu")]
+    fn gpu_image_at(&mut self, rect: Rect, image: &super::GpuImage) {
+        image.paint(self.painter(), native(rect));
     }
     fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
         components::stepped_slider(self, label, stops, chosen)

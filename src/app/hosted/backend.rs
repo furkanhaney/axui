@@ -38,6 +38,10 @@ pub type Draw<'d> = &'d mut dyn FnMut(&mut dyn Parts);
 /// What a starting app may ask, before there is a page.
 pub trait Start {
     fn saved(&self, key: &str) -> Option<String>;
+    #[cfg(feature = "wgpu")]
+    fn gpu(&self) -> Option<super::Gpu> {
+        None
+    }
     fn set_theme(&self, theme: Theme);
 }
 
@@ -334,6 +338,16 @@ pub enum Control<'a> {
     },
 }
 
+/// A field for a measured number.
+pub struct Quantity<'a> {
+    pub label: &'a str,
+    pub least: f64,
+    pub most: f64,
+    /// How far an arrow key, or a point of dragging, moves it.
+    pub step: f64,
+    pub unit: &'a str,
+}
+
 /// A slider that shows its value, as wide as its room.
 pub struct Amount<'a> {
     pub label: &'a str,
@@ -486,6 +500,10 @@ pub trait Parts: Pictures {
     ) -> bool;
     fn number(&mut self, label: &str, value: &mut i32, ends: (i32, i32), unit: &str) -> bool;
     fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool;
+    fn color_and_opacity(&mut self, label: &str, rgba: &mut [u8; 4]) -> bool;
+    fn quantity(&mut self, quantity: Quantity<'_>, value: &mut f64) -> bool;
+    #[cfg(feature = "wgpu")]
+    fn gpu_image_at(&mut self, rect: Rect, image: &super::GpuImage);
     fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize>;
     fn field(&mut self, field: Field<'_>, text: &mut String) -> FieldResponse;
     fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>);

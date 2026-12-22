@@ -1,6 +1,6 @@
 //! The parts a page is laid out from: rows, columns, cards, lists, tables and
 //! decorative drawings, each over the Axui component of the same purpose.
-use super::backend::{Amount, Spot};
+use super::backend::{Amount, Quantity, Spot};
 use super::KeyMove;
 use super::{once, Context, Control, Field, FieldResponse, Image, Mesh, Nest, Panel, Ui, Words};
 use crate::components::chart::ChartSpec;
@@ -820,6 +820,11 @@ impl Ui<'_> {
     pub fn image_rounded_at(&mut self, rect: Rect, image: &Image, part: Rect, radius: f32) {
         self.0.image_at(rect, image, part, radius);
     }
+    /// Shows what the app drew on the graphics device, filling `rect`.
+    #[cfg(feature = "wgpu")]
+    pub fn gpu_image_at(&mut self, rect: Rect, image: &super::GpuImage) {
+        self.0.gpu_image_at(rect, image);
+    }
     /// Scrolls the page so that `rect`, a place on it, is in the middle.
     pub fn reveal(&mut self, rect: Rect) {
         self.0.reveal(rect);
@@ -1000,6 +1005,30 @@ impl Ui<'_> {
     /// A swatch that opens a colour picker. Answers whether the colour changed.
     pub fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool {
         self.0.color(label, rgb)
+    }
+    /// [`Ui::color`] for one that may be seen through: the fourth byte is how
+    /// little.
+    pub fn color_and_opacity(&mut self, label: &str, rgba: &mut [u8; 4]) -> bool {
+        self.0.color_and_opacity(label, rgba)
+    }
+    /// A measured number in a field, dragged or moved with the arrows by
+    /// `step`. Answers whether it changed.
+    pub fn quantity(
+        &mut self,
+        label: &str,
+        value: &mut f64,
+        ends: RangeInclusive<f64>,
+        step: f64,
+        unit: &str,
+    ) -> bool {
+        let quantity = Quantity {
+            label,
+            least: *ends.start(),
+            most: *ends.end(),
+            step,
+            unit,
+        };
+        self.0.quantity(quantity, value)
     }
     /// A part that everything the person does goes to, such as the screen of
     /// another computer. A press on it takes hold; a press elsewhere, an open
@@ -1291,6 +1320,15 @@ impl Ui<'_> {
             selected,
         };
         self.0.press(row)
+    }
+    /// [`Ui::list_row`] with a picture of what kind of thing it is.
+    pub fn list_row_with(&mut self, icon: Icon, label: &str, selected: bool) -> Row {
+        self.0.press(Control::ListRow {
+            icon: Some(icon),
+            label,
+            note: "",
+            selected,
+        })
     }
     /// One of the page's main places, in a [`Context::nav_panel`].
     pub fn nav_item(&mut self, icon: Icon, label: &str, selected: bool) -> bool {

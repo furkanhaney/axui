@@ -20,11 +20,15 @@ use std::time::Duration;
 pub(crate) use desktop::color;
 mod backend;
 mod desktop;
+#[cfg(feature = "wgpu")]
+mod gpu;
 mod image;
 mod mesh;
 mod parts;
 use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
+#[cfg(feature = "wgpu")]
+pub use gpu::{Gpu, GpuImage};
 pub use image::Image;
 pub use mesh::{Corner, Mesh};
 pub use parts::{
@@ -94,6 +98,12 @@ impl Host<'_> {
     /// The value this app last saved under `key`.
     pub fn saved(&self, key: &str) -> Option<String> {
         self.0.saved(key)
+    }
+    /// The graphics device, if the window is drawn with one: for an app whose
+    /// `AppSpec::renderer` asks for it.
+    #[cfg(feature = "wgpu")]
+    pub fn gpu(&self) -> Option<Gpu> {
+        self.0.gpu()
     }
     /// Applies a theme before the first frame.
     pub fn set_theme(&self, theme: Theme) {
