@@ -244,7 +244,7 @@ impl Caret {
         (self.at.min(self.from), self.at.max(self.from))
     }
     /// Selects between the two, with the caret at `at`, and gives the document
-    /// the keyboard when it is next drawn. The same twice puts the caret there.
+    /// the keyboard once it has been drawn. The same twice puts the caret there.
     pub fn select(&mut self, from: usize, at: usize) {
         *self = Self {
             at,
@@ -431,7 +431,8 @@ impl Ui<'_> {
     pub fn width(&self) -> f32 {
         self.0.left().0
     }
-    /// The room left below.
+    /// The room left below. In a row it is the height left below the row's top,
+    /// not the row's own height, which is known only once its parts are placed.
     pub fn height(&self) -> f32 {
         self.0.left().1
     }

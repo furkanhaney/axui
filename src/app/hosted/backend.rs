@@ -28,7 +28,8 @@ use crate::surface::{Canvas, Ink, Pictures, Point, Rect};
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// Draws the content of a part. A backend calls it at most once a frame.
+/// Draws the content of a part. A backend calls it at most once each time the
+/// page is described.
 pub type Draw<'d> = &'d mut dyn FnMut(&mut dyn Parts);
 
 /// What a starting app may ask, before there is a page.
@@ -59,12 +60,12 @@ pub enum Panel<'a> {
         id: &'a str,
         width: f32,
     },
-    /// A narrow strip of tools on the left.
     /// Places to go, beside everything else.
     Nav {
         id: &'a str,
         width: f32,
     },
+    /// A narrow strip of tools on the left.
     Rail {
         id: &'a str,
         width: f32,

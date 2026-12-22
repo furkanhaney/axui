@@ -1429,9 +1429,7 @@ impl Parts for egui::Ui {
             }
             Field::Plain(entry) => plain_field(self, entry, text),
             Field::Search { label, focus } => {
-                let narrowest = components::action_bar::SEARCH_MIN_WIDTH;
-                let widest = components::action_bar::SEARCH_MAX_WIDTH;
-                let width = self.available_width().clamp(narrowest, widest);
+                let width = components::action_bar::search_width(self);
                 let (name, clear) = (
                     A11y(label),
                     ClearLabel(crate::text::strings::Word::ClearSearch.text()),
@@ -1441,6 +1439,7 @@ impl Parts for egui::Ui {
                 // The editor inside can leave the cursor short of the field's edge.
                 let short = r.rect.right() - self.cursor().min.x;
                 self.add_space(short.max(0.));
+                components::action_bar::search_ends(self, r.rect.right());
                 if focus {
                     r.request_focus();
                 }
@@ -1456,14 +1455,48 @@ impl Parts for egui::Ui {
     fn document(&mut self, shown: Document<'_>, text: &mut String, caret: &mut Caret) -> bool {
         use egui::text::{CCursor, CCursorRange};
         let id = egui::Id::new(("axui.document", shown.id));
-        if std::mem::take(&mut caret.moved) {
+        let moved = std::mem::take(&mut caret.moved);
+        if moved {
             let range = CCursorRange::two(CCursor::new(caret.from), CCursor::new(caret.at));
             let mut state =
                 egui::text_edit::TextEditState::load(self.ctx(), id).unwrap_or_default();
             state.cursor.set_char_range(Some(range));
             state.store(self.ctx(), id);
-            self.memory_mut(|memory| memory.request_focus(id));
         }
+        // The toolkit shows a selection only while the text has the keyboard;
+        // one found from a search field has to show too.
+        let quiet = (!self.memory(|m| m.has_focus(id))).then(|| caret.selection());
+        let ground = self.visuals().selection.bg_fill;
+        let mut lay_out = |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| {
+            let text = text.as_str();
+            let byte = |at| {
+                text.char_indices()
+                    .nth(at)
+                    .map_or(text.len(), |(byte, _)| byte)
+            };
+            let (start, end) = quiet.map_or((0, 0), |(start, end)| (byte(start), byte(end)));
+            let font = egui::FontId::monospace(shown.points);
+            let plain = egui::TextFormat::simple(font, palette::current().fg);
+            let found = egui::TextFormat {
+                background: ground,
+                ..plain.clone()
+            };
+            let mut job = egui::text::LayoutJob::default();
+            job.wrap.max_width = wrap;
+            for (part, format) in [
+                (&text[..start], &plain),
+                (&text[start..end], &found),
+                (&text[end..], &plain),
+            ] {
+                if !part.is_empty() {
+                    job.append(part, 0., format.clone());
+                }
+            }
+            if job.is_empty() {
+                job.append("", 0., plain);
+            }
+            ui.fonts_mut(|f| f.layout_job(job))
+        };
         // Enough lines that a press anywhere in the room lands in the text.
         #[allow(
             clippy::cast_possible_truncation,
@@ -1484,7 +1517,7 @@ impl Parts for egui::Ui {
                 let mut edited = egui::TextEdit::multiline(text)
                     .id(id)
                     .font(egui::FontId::monospace(shown.points))
-                    .text_color(palette::current().fg)
+                    .layouter(&mut lay_out)
                     .frame(false)
                     .lock_focus(true)
                     .desired_width(width)
@@ -1493,6 +1526,13 @@ impl Parts for egui::Ui {
                     .show(ui);
                 if let Some(range) = edited.cursor_range {
                     (caret.at, caret.from) = (range.primary.index, range.secondary.index);
+                }
+                if moved {
+                    let at = edited.galley.pos_from_cursor(CCursor::new(caret.at));
+                    ui.scroll_to_rect(at.translate(edited.galley_pos.to_vec2()), None);
+                    // Only now: the key that moved it (Enter in a search) is
+                    // still among this frame's, and must not be typed here.
+                    edited.response.request_focus();
                 }
                 components::a11y_text_field(ui, &mut edited.response, shown.label, text);
                 edited.response.changed()

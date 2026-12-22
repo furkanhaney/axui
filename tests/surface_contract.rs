@@ -1085,6 +1085,8 @@ mod desktop {
                 caret.select(4, 7);
             }
             let events = match step {
+                // Pressed as the caret is put there: meant for something else.
+                1 => vec![Event::Text("lost".to_owned())],
                 2 => vec![Event::Text("2".to_owned())],
                 4 => vec![Event::Text("!".to_owned())],
                 _ => Vec::new(),
@@ -1117,6 +1119,59 @@ mod desktop {
         assert_eq!(seen[2], (true, (5, 5)));
         assert_eq!(seen[4], (true, (6, 6)));
         assert_eq!((caret.at, caret.from), (6, 6));
+    }
+
+    /// Finding from a search field: the match shows although the keyboard is
+    /// elsewhere, and is brought into the room.
+    #[test]
+    fn a_document_shows_and_reaches_a_selection_without_the_keyboard() {
+        use axui::app::hosted::{Caret, Document};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut text = "line\n".repeat(200) + "found it";
+        let mut query = String::new();
+        let mut caret = Caret::default();
+        let mut found = Vec::new();
+        for step in 0..8 {
+            if step == 2 {
+                caret.select(1000, 1005);
+            }
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                time: Some(f64::from(step)),
+                ..Default::default()
+            };
+            let ground = ctx.style().visuals.selection.bg_fill;
+            let drawn = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.action_bar("find", |ui| {
+                    ui.search(&mut query, "Find", step == 3);
+                });
+                page.body(false, |ui| {
+                    let shown = Document {
+                        id: "page",
+                        label: "Notes",
+                        points: 15.,
+                        wrap: true,
+                    };
+                    ui.document(shown, &mut text, &mut caret);
+                });
+            });
+            found.push(drawn.shapes.iter().any(|s| match &s.shape {
+                egui::Shape::Text(t) => {
+                    let marked = |s: &egui::text::LayoutSection| s.format.background == ground;
+                    let end = t.pos.y + t.galley.size().y;
+                    t.galley.job.sections.iter().any(marked) && end < 310.
+                }
+                _ => false,
+            }));
+            assert_eq!(caret.selection().1, if step < 2 { 0 } else { 1005 });
+        }
+        assert!(!found[1]);
+        assert!(found[7], "{found:?}");
     }
 
     #[test]

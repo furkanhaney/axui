@@ -31,6 +31,10 @@ pub use parts::{
 };
 
 pub trait App {
+    /// Describes the page and acts on what its parts answer. A page may be
+    /// described several times for one frame shown, until its parts have the
+    /// sizes they were laid out for. Each press or key is answered in only one
+    /// of them, so act on an answer at once, and do not count frames.
     fn frame(&mut self, ctx: &Context<'_>);
     fn menus(&self) -> Vec<Menu<'_>> {
         Vec::new()
@@ -99,6 +103,7 @@ pub enum Edge {
 
 /// The page, while a frame is drawn.
 pub struct Context<'a>(&'a dyn Page);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shortcut {
     Command,
     CommandShift,
