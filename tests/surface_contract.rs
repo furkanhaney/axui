@@ -35,6 +35,7 @@ fn the_hosted_interface_names_no_toolkit() {
         ("backend.rs", include_str!("../src/app/hosted/backend.rs")),
         ("parts.rs", include_str!("../src/app/hosted/parts.rs")),
         ("image.rs", include_str!("../src/app/hosted/image.rs")),
+        ("mesh.rs", include_str!("../src/app/hosted/mesh.rs")),
         ("drawing.rs", include_str!("../src/design/icons/drawing.rs")),
     ] {
         let mut found = leaks(source);
@@ -1234,6 +1235,36 @@ mod desktop {
     }
 
     #[test]
+    fn a_mesh_is_prepared_once_and_wears_an_image() {
+        use axui::app::hosted::{Corner, Image, Mesh};
+        let corners = |x: f32| {
+            [(0., 0.), (50., 0.), (0., 50.)].map(|(dx, dy)| Corner {
+                on: Point::new(dx / 50., dy / 50.),
+                ..Corner::new(Point::new(x + dx, 40. + dy), Ink::ACCENT)
+            })
+        };
+        assert!(Mesh::new(corners(0.).to_vec(), vec![[0, 1, 3]]).is_none());
+        let mesh = Mesh::new(corners(10.).to_vec(), vec![[0, 1, 2]]).unwrap();
+        let image = Image::new(1, 1, vec![255; 4]).unwrap().reduced();
+        let ctx = egui::Context::default();
+        let mut drawn = Vec::new();
+        for wearing in [None, None, Some(&image)] {
+            let shown = ctx.run(egui::RawInput::default(), |ctx| {
+                Context::from(ctx).body(false, |ui| ui.mesh(AREA, &mesh, wearing));
+            });
+            drawn.extend(shown.shapes.into_iter().filter_map(|s| match s.shape {
+                egui::Shape::Mesh(mesh) => Some(mesh),
+                _ => None,
+            }));
+        }
+        assert_eq!(drawn.len(), 3);
+        assert!(std::sync::Arc::ptr_eq(&drawn[0], &drawn[1]));
+        assert_ne!(drawn[0].texture_id, drawn[2].texture_id);
+        assert_eq!(drawn[2].vertices[1].uv, egui::pos2(1., 0.));
+        assert_eq!(drawn[2].indices, [0, 1, 2]);
+    }
+
+    #[test]
     fn the_unsaved_question_answers_with_what_was_pressed() {
         use axui::app::close_guard::{CloseChoice, ClosePrompt};
         let ctx = egui::Context::default();
@@ -1435,7 +1466,7 @@ mod desktop {
             width: 120.,
             height: 60.,
         };
-        let mut shown = |lines| {
+        let shown = |lines| {
             let draw = |ui: &mut Ui<'_>| {
                 ui.text_at(place, Token::Body, text, Ink::STRONG, lines, false);
             };

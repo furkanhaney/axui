@@ -3,8 +3,8 @@
 use super::backend::{Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
 use super::{
     App, Button, Captured, Caret, Charted, Context, Cursor, Document, Edge, Entry, FieldResponse,
-    Handled, Held, Host, Image, Input, Key, KeyMove, Notice, Place, Row, Saved, Shortcut, Span,
-    Taken, Thing, Trace, Ui, Waker,
+    Handled, Held, Host, Image, Input, Key, KeyMove, Mesh, Notice, Place, Row, Saved, Shortcut,
+    Span, Taken, Thing, Trace, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::HostContext;
@@ -674,6 +674,42 @@ impl Page for egui::Context {
     }
 }
 
+/// The toolkit's own copy of an image, made or renewed if need be.
+fn texture_of(ctx: &egui::Context, image: &Image) -> egui::TextureHandle {
+    let mut kept = image.kept();
+    let texture = kept
+        .as_ref()
+        .and_then(|(version, texture)| {
+            let texture = texture.downcast_ref::<egui::TextureHandle>()?;
+            Some((*version, texture.clone()))
+        })
+        .filter(|(version, _)| *version == image.version());
+    match texture {
+        Some((_, texture)) => texture,
+        None => {
+            let (width, height) = image.size();
+            let pixels = egui::ColorImage::from_rgba_unmultiplied([width, height], image.pixels());
+            let options = if image.is_crisp() {
+                egui::TextureOptions::NEAREST
+            } else if image.is_reduced() {
+                egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear))
+            } else {
+                egui::TextureOptions::LINEAR
+            };
+            let old = kept.take().map(|(_, old)| old.downcast());
+            let texture = if let Some(Ok(old)) = old {
+                let mut old: egui::TextureHandle = *old;
+                old.set(pixels, options);
+                old
+            } else {
+                ctx.load_texture("axui-image", pixels, options)
+            };
+            *kept = Some((image.version(), Box::new(texture.clone())));
+            texture
+        }
+    }
+}
+
 fn sidebar_file_id() -> egui::Id {
     egui::Id::new("axui.hosted.sidebar.file")
 }
@@ -1149,40 +1185,44 @@ impl Parts for egui::Ui {
         icons::draw_icon(self.painter(), native(rect), icon, color(ink));
     }
     fn image_at(&mut self, rect: Rect, image: &Image, part: Rect) {
-        let mut kept = image.kept();
-        let texture = kept
-            .as_ref()
-            .and_then(|(version, texture)| {
-                let texture = texture.downcast_ref::<egui::TextureHandle>()?;
-                Some((*version, texture.clone()))
-            })
-            .filter(|(version, _)| *version == image.version());
-        let texture = match texture {
-            Some((_, texture)) => texture,
-            None => {
-                let (width, height) = image.size();
-                let pixels =
-                    egui::ColorImage::from_rgba_unmultiplied([width, height], image.pixels());
-                let options = if image.is_crisp() {
-                    egui::TextureOptions::NEAREST
-                } else {
-                    egui::TextureOptions::LINEAR
-                };
-                let old = kept.take().map(|(_, old)| old.downcast());
-                let texture = if let Some(Ok(old)) = old {
-                    let mut old: egui::TextureHandle = *old;
-                    old.set(pixels, options);
-                    old
-                } else {
-                    self.ctx().load_texture("axui-image", pixels, options)
-                };
-                *kept = Some((image.version(), Box::new(texture.clone())));
-                texture
-            }
-        };
+        let texture = texture_of(self.ctx(), image);
         let tint = egui::Color32::WHITE;
         self.painter()
             .image(texture.id(), native(rect), native(part), tint);
+    }
+    fn mesh(&mut self, within: Rect, mesh: &Mesh, wearing: Option<&Image>) {
+        type Ready = (u8, egui::TextureId, Arc<egui::Mesh>);
+        let texture = wearing.map_or_else(egui::TextureId::default, |image| {
+            texture_of(self.ctx(), image).id()
+        });
+        let theme = palette::current_theme();
+        let mut kept = mesh.kept();
+        let ready = kept
+            .as_ref()
+            .and_then(|kept| kept.downcast_ref::<Ready>())
+            .filter(|ready| (ready.0, ready.1) == (theme, texture))
+            .map(|ready| Arc::clone(&ready.2));
+        let ready = ready.unwrap_or_else(|| {
+            let mut made = egui::Mesh::with_texture(texture);
+            made.indices = mesh.triangles().concat();
+            made.vertices = mesh
+                .corners()
+                .iter()
+                .map(|corner| egui::epaint::Vertex {
+                    pos: at(corner.at),
+                    uv: match wearing {
+                        Some(_) => at(corner.on),
+                        None => egui::epaint::WHITE_UV,
+                    },
+                    color: color(corner.ink),
+                })
+                .collect();
+            let made = Arc::new(made);
+            *kept = Some(Box::new((theme, texture, Arc::clone(&made))));
+            made
+        });
+        self.painter_at(native(within))
+            .add(egui::Shape::Mesh(ready));
     }
     fn fact(&mut self, label: &str, value: &str) {
         components::label_value_row(self, label, value);

@@ -2,7 +2,7 @@
 //! decorative drawings, each over the Axui component of the same purpose.
 use super::backend::{Amount, Spot};
 use super::KeyMove;
-use super::{once, Context, Control, Field, FieldResponse, Image, Nest, Panel, Ui, Words};
+use super::{once, Context, Control, Field, FieldResponse, Image, Mesh, Nest, Panel, Ui, Words};
 use crate::components::chart::ChartSpec;
 use crate::components::level::Level;
 use crate::components::menu::Item;
@@ -647,6 +647,12 @@ impl Ui<'_> {
     /// width and height, for one that is zoomed or cropped.
     pub fn image_part_at(&mut self, rect: Rect, image: &Image, part: Rect) {
         self.0.image_at(rect, image, part);
+    }
+    /// A mesh, as far as it is inside `within`, in its own colours or wearing
+    /// an image. Give it a name for assistive technology as with
+    /// [`Ui::image_at`].
+    pub fn mesh(&mut self, within: Rect, mesh: &Mesh, wearing: Option<&Image>) {
+        self.0.mesh(within, mesh, wearing);
     }
     /// The heading of a group of settings or figures.
     pub fn section(&mut self, title: &str) {

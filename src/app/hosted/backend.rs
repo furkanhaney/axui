@@ -10,7 +10,7 @@
 //! [`Host`]: super::Host
 use super::{
     Captured, Caret, Charted, Cursor, Document, Edge, Entry, FieldResponse, Frame, Handled, Held,
-    Image, Input, Key, KeyMove, Notice, Place, Row, Shortcut, Span, Thing, Trace, Waker,
+    Image, Input, Key, KeyMove, Mesh, Notice, Place, Row, Shortcut, Span, Thing, Trace, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
@@ -389,6 +389,7 @@ pub trait Parts: Pictures {
     /// `part` of the image, as fractions of its size, stretched over `rect`.
     fn image_at(&mut self, rect: Rect, image: &Image, part: Rect);
     /// What something is called, then what it is.
+    fn mesh(&mut self, within: Rect, mesh: &Mesh, wearing: Option<&Image>);
     fn fact(&mut self, label: &str, value: &str);
     fn chart(&mut self, height: f32, stacked: bool, chart: &ChartSpec<'_>) -> Charted;
     fn stats(&mut self, stats: &[Stat<'_>]);

@@ -21,10 +21,12 @@ pub(crate) use desktop::color;
 mod backend;
 mod desktop;
 mod image;
+mod mesh;
 mod parts;
 use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
 pub use image::Image;
+pub use mesh::{Corner, Mesh};
 pub use parts::{
     Button, Captured, Caret, Charted, Cursor, Document, Entry, Frame, Handled, Held, Notice, Place,
     Row, Span, Taken, Thing, Trace, Waker,

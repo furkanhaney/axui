@@ -14,6 +14,7 @@ pub struct Image {
     height: usize,
     pixels: Vec<u8>,
     crisp: bool,
+    reduced: bool,
     version: u64,
     kept: Mutex<Kept>,
 }
@@ -27,6 +28,7 @@ impl Image {
             height,
             pixels,
             crisp: false,
+            reduced: false,
             version: 0,
             kept: Mutex::new(None),
         })
@@ -36,6 +38,15 @@ impl Image {
     pub fn crisp(self) -> Self {
         Self {
             crisp: true,
+            ..self
+        }
+    }
+    /// Stays clean when shown much smaller than it is, such as a flag drawn once
+    /// for a whole country and also for an island.
+    #[must_use]
+    pub fn reduced(self) -> Self {
+        Self {
+            reduced: true,
             ..self
         }
     }
@@ -58,6 +69,9 @@ impl Image {
     }
     pub(super) fn is_crisp(&self) -> bool {
         self.crisp
+    }
+    pub(super) fn is_reduced(&self) -> bool {
+        self.reduced
     }
     pub(super) fn version(&self) -> u64 {
         self.version
