@@ -21,9 +21,9 @@ use std::time::Duration;
 /// Where a [`Context::floating`] part sits on the page.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {
-    /// This far in from the bottom right corner.
+    /// This far in from the bottom right corner of what the panels leave.
     BottomRight(f32, f32),
-    /// This far in from the bottom left corner.
+    /// This far in from the bottom left corner of what the panels leave.
     BottomLeft(f32, f32),
     /// Centred on a point.
     Centred(Point),
@@ -587,6 +587,11 @@ impl Ui<'_> {
     /// Makes the part being drawn this tall.
     pub fn set_height(&mut self, height: f32) {
         self.0.set_height(height);
+    }
+    /// How many of the screen's pixels a point takes, to make an [`Image`] as
+    /// large as it will show.
+    pub fn density(&self) -> f32 {
+        self.0.density()
     }
     /// The page's clock, in seconds. Only differences mean anything.
     pub fn now(&self) -> f64 {

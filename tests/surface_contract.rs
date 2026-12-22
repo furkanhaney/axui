@@ -1609,6 +1609,37 @@ mod desktop {
         assert_eq!(clicks, 1);
     }
 
+    #[test]
+    fn a_floating_part_keeps_clear_of_the_panels() {
+        let ctx = egui::Context::default();
+        let (mut at, mut density) = (Vec::new(), 0.);
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.side_panel("facts", 150., |ui| density = ui.density());
+                for place in [Place::BottomRight(10., 20.), Place::BottomLeft(10., 20.)] {
+                    page.floating(&format!("{place:?}"), place, |ui| {
+                        at.push(ui.claim(40., 30.));
+                    });
+                }
+            });
+        }
+        let [right, left] = at[at.len() - 2..] else {
+            panic!("two parts")
+        };
+        assert!((230. - right.right()).abs() < 20., "{right:?}");
+        assert!((left.x - 10.).abs() < 1., "{left:?}");
+        assert!((right.bottom() - 280.).abs() < 1., "{right:?}");
+        assert!((density - ctx.pixels_per_point()).abs() < f32::EPSILON);
+    }
+
     /// What a grab target reports for each batch of events, and what
     /// `hovering` says of the same place.
     fn grabs(batches: Vec<Vec<Event>>) -> Vec<(Grab, Option<Point>)> {

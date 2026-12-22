@@ -606,7 +606,9 @@ impl Page for egui::Context {
                     });
             }
             Panel::Floating { id, place } => {
-                let area = egui::Area::new(egui::Id::new(id)).order(egui::Order::Foreground);
+                let area = egui::Area::new(egui::Id::new(id))
+                    .order(egui::Order::Foreground)
+                    .constrain_to(self.available_rect());
                 let area = match place {
                     Place::BottomRight(x, y) => area.anchor(egui::Align2::RIGHT_BOTTOM, [-x, -y]),
                     Place::BottomLeft(x, y) => area.anchor(egui::Align2::LEFT_BOTTOM, [x, -y]),
@@ -795,6 +797,9 @@ impl Parts for egui::Ui {
     }
     fn row_gap(&self) -> f32 {
         self.spacing().item_spacing.y
+    }
+    fn density(&self) -> f32 {
+        self.pixels_per_point()
     }
     fn now(&self) -> f64 {
         self.input(|i| i.time)

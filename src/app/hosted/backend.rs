@@ -349,6 +349,7 @@ pub trait Parts: Pictures {
     fn visible(&self) -> Rect;
     fn gap(&self) -> f32;
     fn row_gap(&self) -> f32;
+    fn density(&self) -> f32;
     fn now(&self) -> f64;
     fn repaint_after(&self, delay: Duration);
     fn copy_text(&self, value: String);
