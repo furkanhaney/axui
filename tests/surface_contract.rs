@@ -60,7 +60,8 @@ mod desktop {
     use axui::app::hosted::Ui;
     #[cfg(feature = "accesskit")]
     use axui::app::hosted::{Context, Place};
-    use axui::surface::{Grid, Ink, Pictures, Point, Readout, Rect, Role, Surface, Tile, Tone};
+    use axui::surface::{Grab, Grid, Ink, Pictures, Point, Readout, Rect, Role, Side, Style};
+    use axui::surface::{Surface, Tile, Tone};
     use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 
     const AREA: Rect = Rect {
@@ -522,6 +523,190 @@ mod desktop {
         assert!(walked.contains(&"Over"), "Tab goes in: {focus:?}");
         assert!(walked.contains(&"Under"), "and out: {focus:?}");
         assert_eq!(clicks, 1);
+    }
+
+    /// What a grab target reports for each batch of events, and what
+    /// `hovering` says of the same place.
+    fn grabs(batches: Vec<Vec<Event>>) -> Vec<(Grab, Option<Point>)> {
+        let ctx = egui::Context::default();
+        let mut seen = Vec::new();
+        for events in [vec![Vec::new()], batches].concat() {
+            let draw = |ui: &mut Ui<'_>| {
+                seen.push((ui.grab_target(AREA, "Map"), ui.hovering(AREA)));
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        seen
+    }
+
+    #[test]
+    fn a_grab_is_a_drag_or_a_click_and_never_both() {
+        let (from, to) = (Pos2::new(60., 50.), Pos2::new(100., 40.));
+        let still = grabs(vec![button(from, true), button(from, false), Vec::new()]);
+        let clicks: Vec<Point> = still.iter().filter_map(|(g, _)| g.click).collect();
+        assert_eq!(clicks, [Point::new(60., 50.)]);
+        assert!(still.iter().all(|(g, _)| g.moved == (0., 0.)));
+
+        let drag = grabs(vec![
+            button(from, true),
+            vec![Event::PointerMoved(to)],
+            button(to, false),
+            Vec::new(),
+        ]);
+        let across: f32 = drag.iter().map(|(g, _)| g.moved.0).sum();
+        let down: f32 = drag.iter().map(|(g, _)| g.moved.1).sum();
+        assert_eq!((across, down), (40., -10.));
+        assert!(drag.iter().all(|(g, _)| g.click.is_none()));
+    }
+
+    #[test]
+    fn a_wheel_counts_only_over_the_target() {
+        let turn = |at: Pos2| {
+            let wheel = Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0., -30.),
+                modifiers: Modifiers::NONE,
+            };
+            let seen = grabs(vec![vec![Event::PointerMoved(at)], vec![wheel]]);
+            *seen.last().unwrap()
+        };
+        let (over, hovering) = turn(Pos2::new(60., 50.));
+        assert_eq!((over.wheel, over.zoom), (-30., 1.));
+        assert_eq!(over.hover, Some(Point::new(60., 50.)));
+        assert_eq!(hovering, over.hover);
+        let (off, hovering) = turn(Pos2::new(60., 200.));
+        assert_eq!((off.wheel, off.hover, hovering), (0., None, None));
+    }
+
+    #[test]
+    fn text_lies_on_its_point_by_the_sides_asked_for() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let at = Point::new(120., 50.);
+        for (side, part) in [(Side::Start, 0.), (Side::Middle, 0.5), (Side::End, 1.)] {
+            let mut size = (0., 0.);
+            let draw = |ui: &mut Ui<'_>| {
+                ui.paint(AREA, &mut |canvas| {
+                    size = canvas.measure(Style::Caption, "Lima");
+                    canvas.write(at, (side, side), Style::Caption, 1., "Lima", Ink::STRONG);
+                });
+            };
+            let output = frame(&ctx, Vec::new(), draw, true);
+            let line = texts(&output)[0].1;
+            assert!((line.width() - size.0).abs() < 1., "{line:?} {size:?}");
+            assert!((line.height() - size.1).abs() < 1., "{line:?} {size:?}");
+            let lies = line.min + line.size() * part;
+            assert!((lies.x - at.x).abs() < 1., "{side:?}: {line:?}");
+            assert!((lies.y - at.y).abs() < 1., "{side:?}: {line:?}");
+        }
+    }
+
+    /// Smoothed one by one, neighbouring triangles would show a line between.
+    #[test]
+    fn triangles_are_one_flat_mesh() {
+        let ctx = egui::Context::default();
+        let corner = |x, y| Point::new(x, y);
+        let (a, b) = (corner(30., 35.), corner(90., 65.));
+        let own = Ink::of(Role::Own(1, 2, 3)).at(128);
+        let draw = |ui: &mut Ui<'_>| {
+            ui.paint(AREA, &mut |canvas| {
+                let halves = [[a, corner(90., 35.), b], [a, b, corner(30., 65.)]];
+                canvas.triangles(&halves, own);
+            });
+        };
+        let output = frame(&ctx, Vec::new(), draw, true);
+        let meshes: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Mesh(mesh) => Some(mesh.indices.len()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(meshes, [6]);
+    }
+
+    #[test]
+    fn a_long_list_draws_only_the_rows_in_view() {
+        let ctx = egui::Context::default();
+        let mut drawn = Vec::new();
+        for _ in 0..2 {
+            drawn.clear();
+            let draw = |ui: &mut Ui<'_>| {
+                ui.rows(20., 5., 10_000, |ui, i| {
+                    drawn.push(i);
+                    ui.label("row");
+                });
+            };
+            let _ = frame(&ctx, Vec::new(), draw, true);
+        }
+        assert_eq!(drawn[0], 0);
+        assert!(drawn.windows(2).all(|w| w[1] == w[0] + 1), "{drawn:?}");
+        // 300 points hold twelve rows of 25.
+        assert!((10..=16).contains(&drawn.len()), "{}", drawn.len());
+    }
+
+    #[test]
+    fn a_painted_button_says_when_it_is_pointed_at_and_pressed() {
+        let ctx = egui::Context::default();
+        let at = Pos2::new(40., 20.);
+        let (mut clicks, mut hovers) = (0, Vec::new());
+        for events in [
+            Vec::new(),
+            button(at, true),
+            button(at, false),
+            vec![Event::PointerMoved(Pos2::new(390., 290.))],
+        ] {
+            let mut over = false;
+            let draw = |ui: &mut Ui<'_>| {
+                let hit = ui.painted(100., 40., "Ada", |_, _, row| over = row.pointed);
+                clicks += usize::from(hit);
+            };
+            let _ = frame(&ctx, events, draw, true);
+            hovers.push(over);
+        }
+        assert_eq!(clicks, 1);
+        assert_eq!((hovers[0], hovers[2], hovers[3]), (false, true, false));
+    }
+
+    #[cfg(feature = "accesskit")]
+    #[test]
+    fn a_dialog_is_left_by_escape_and_holds_the_page_back() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let under = Pos2::new(30., 280.);
+        let (mut left, mut clicks) = (Vec::new(), 0);
+        for events in [
+            Vec::new(),
+            Vec::new(),
+            key(Key::Escape, true),
+            button(under, true),
+            button(under, false),
+        ] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.body(false, |ui| {
+                    let low = Rect {
+                        y: 265.,
+                        x: 10.,
+                        ..AREA
+                    };
+                    clicks += usize::from(ui.tile(low, tile("Under")));
+                });
+                left.push(page.dialog("ask", 200., |ui| ui.label("Sure?")));
+            });
+        }
+        assert_eq!(left[..3], [false, false, true]);
+        assert!(left[3..].contains(&true), "a press outside: {left:?}");
+        assert_eq!(clicks, 0);
     }
 
     #[test]

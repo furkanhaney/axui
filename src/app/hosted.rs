@@ -3,10 +3,12 @@
 //! traits, and `desktop` is the one that implements them today.
 use crate::app::runtime::Harness;
 use crate::components::menu::Menu;
-use crate::components::DialogFooter;
+use crate::components::{DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
-use crate::surface::{Canvas, Pictures, Pointer, Readout, Rect, Stroke, Surface, Tile};
+use crate::surface::{
+    Canvas, Grab, Pictures, Point, Pointer, Readout, Rect, Stroke, Surface, Tile,
+};
 use crate::text::strings::Lang;
 use std::time::Duration;
 
@@ -14,8 +16,8 @@ mod backend;
 mod desktop;
 mod parts;
 use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
-pub use desktop::{host, run, run_with_host};
-pub use parts::{Place, Row, Waker};
+pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
+pub use parts::{Entry, Place, Row, Waker};
 
 pub trait App {
     fn frame(&mut self, ctx: &Context<'_>);
@@ -38,6 +40,14 @@ pub trait App {
     fn language(&self) -> Option<Lang> {
         None
     }
+    /// The window was asked to close. Answer false to keep it open, and show
+    /// why. Only a window of the app's own asks; a host uses [`App::dirty`].
+    fn may_close(&mut self) -> bool {
+        true
+    }
+    /// Work that goes on while the page is hidden behind another tab. Draw
+    /// nothing here.
+    fn background(&mut self, _ctx: &Context<'_>) {}
     /// The host is writing what the app wants kept between runs.
     fn save(&self, _saved: &mut Saved<'_>) {}
 }
@@ -165,6 +175,10 @@ impl Context<'_> {
     pub fn set_theme(&self, theme: Theme) {
         self.0.set_theme(theme);
     }
+    /// Whether a menu or a list of choices is open over the page.
+    pub fn menu_open(&self) -> bool {
+        self.0.menu_open()
+    }
     /// A strip across the page, as tall as its content. Draw bands before the
     /// body, which takes the room they leave.
     pub fn band(&self, id: &str, edge: Edge, draw: impl FnOnce(&mut Ui<'_>)) {
@@ -193,6 +207,11 @@ impl Context<'_> {
     pub fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: impl FnOnce(&mut Ui<'_>)) {
         self.0.sheet(id, title, open, &mut once(draw));
     }
+    /// A question the page waits on, `width` wide. Answers whether the person
+    /// asked to leave it, with Escape or a press outside.
+    pub fn dialog(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) -> bool {
+        self.0.dialog(id, width, &mut once(draw))
+    }
     pub fn capture(&self, h: &mut Harness) -> bool {
         self.0.capture(h, true)
     }
@@ -206,6 +225,7 @@ impl Context<'_> {
 pub struct Ui<'a>(&'a mut dyn Parts);
 pub struct FieldResponse {
     pub changed: bool,
+    /// Enter was pressed in it.
     pub submitted: bool,
 }
 impl Ui<'_> {
@@ -254,12 +274,33 @@ impl Ui<'_> {
     }
     /// A toolbar button. `label` is also its accessible name.
     pub fn tool_button(&mut self, icon: Icon, label: &str, tooltip: &str) -> bool {
+        self.tool(icon, label, tooltip, ToolbarActionKind::Neutral)
+    }
+    /// [`Ui::tool_button`] that stands out: the main action, or a dangerous one.
+    pub fn tool(
+        &mut self,
+        icon: Icon,
+        label: &str,
+        tooltip: &str,
+        kind: ToolbarActionKind,
+    ) -> bool {
         let tool = Control::Tool {
             icon,
             label,
             tooltip,
+            kind,
         };
         self.0.press(tool).clicked
+    }
+    /// [`Ui::tool_button`] that stays pressed while `on`.
+    pub fn tool_toggle(&mut self, icon: Icon, label: &str, tooltip: &str, on: bool) -> bool {
+        let toggle = Control::ToolToggle {
+            icon,
+            label,
+            tooltip,
+            on,
+        };
+        self.0.press(toggle).clicked
     }
     pub fn button(&mut self, width: f32, label: &str) -> bool {
         let primary = false;
@@ -284,6 +325,10 @@ impl Ui<'_> {
     pub fn copy_text(&self, value: String) {
         self.0.copy_text(value);
     }
+    /// Opens an address in whatever program the person uses for it.
+    pub fn open_url(&self, url: &str) {
+        self.0.open_url(url);
+    }
     pub fn field(&mut self, label: &str, text: &mut String, limit: usize) -> FieldResponse {
         self.0.field(Field::Labelled { label, limit }, text)
     }
@@ -304,11 +349,17 @@ impl Pictures for Ui<'_> {
     fn picture(&mut self, rect: Rect, name: &str, paint: &mut dyn FnMut(&mut dyn Canvas)) {
         self.0.picture(rect, name, paint);
     }
+    fn hovering(&self, rect: Rect) -> Option<Point> {
+        self.0.hovering(rect)
+    }
     fn target(&mut self, rect: Rect, name: &str) -> Pointer {
         self.0.target(rect, name)
     }
     fn stroke_target(&mut self, rect: Rect, name: &str) -> Stroke {
         self.0.stroke_target(rect, name)
+    }
+    fn grab_target(&mut self, rect: Rect, name: &str) -> Grab {
+        self.0.grab_target(rect, name)
     }
     fn part(&mut self, rect: Rect, name: &str) {
         self.0.part(rect, name);

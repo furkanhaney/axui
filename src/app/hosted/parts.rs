@@ -15,8 +15,56 @@ use std::time::Duration;
 pub enum Place {
     /// This far in from the bottom right corner.
     BottomRight(f32, f32),
+    /// This far in from the bottom left corner.
+    BottomLeft(f32, f32),
     /// Centred on a point.
     Centred(Point),
+}
+
+/// A text field for [`Ui::enter`]. Nothing draws its label, so the words beside
+/// it must say what it is for.
+#[derive(Clone, Copy, Debug)]
+pub struct Entry<'a> {
+    pub label: &'a str,
+    pub width: f32,
+    pub hint: &'a str,
+    /// What is typed is hidden, as for a password.
+    pub secret: bool,
+    /// More than one line of prose, this many of them in view.
+    pub lines: Option<usize>,
+    /// Takes the keyboard, if it does not have it yet.
+    pub focus: bool,
+}
+impl<'a> Entry<'a> {
+    pub fn new(label: &'a str, width: f32) -> Self {
+        Self {
+            label,
+            width,
+            hint: "",
+            secret: false,
+            lines: None,
+            focus: false,
+        }
+    }
+    /// Shown while the field is empty.
+    pub fn hint(self, hint: &'a str) -> Self {
+        Self { hint, ..self }
+    }
+    pub fn secret(self) -> Self {
+        Self {
+            secret: true,
+            ..self
+        }
+    }
+    pub fn lines(self, lines: usize) -> Self {
+        Self {
+            lines: Some(lines),
+            ..self
+        }
+    }
+    pub fn focus(self, focus: bool) -> Self {
+        Self { focus, ..self }
+    }
 }
 
 /// Wakes a sleeping page from another thread, when work it waits for is done.
@@ -79,6 +127,22 @@ impl Context<'_> {
     /// A panel of fixed width down the right side.
     pub fn side_panel(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
         self.panel(Panel::Side { id, width }, draw);
+    }
+    /// The things a page is about, in a scrolling panel down the left side that
+    /// the person can drag between two widths.
+    pub fn list_panel(
+        &self,
+        id: &str,
+        width: f32,
+        between: (f32, f32),
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) {
+        self.panel(Panel::List { id, width, between }, draw);
+    }
+    /// What is chosen on the page, in a scrolling panel of fixed width down
+    /// the right side.
+    pub fn detail_panel(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.panel(Panel::Detail { id, width }, draw);
     }
     /// [`Context::side_panel`]'s place on a page too narrow for one.
     pub fn bottom_panel(&self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
@@ -190,7 +254,30 @@ impl Ui<'_> {
     }
     /// A part that scrolls when its content is taller than `height`.
     pub fn scroll(&mut self, id: &str, height: f32, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.nest(Nest::Scroll { id, height }, draw);
+        let shrink = false;
+        self.nest(Nest::Scroll { id, height, shrink }, draw);
+    }
+    /// [`Ui::scroll`] that is no taller than its content.
+    pub fn scroll_up_to(&mut self, id: &str, height: f32, draw: impl FnOnce(&mut Ui<'_>)) {
+        let shrink = true;
+        self.nest(Nest::Scroll { id, height, shrink }, draw);
+    }
+    /// One of several alike parts that may come and go, such as a form's
+    /// repeated fields: what is typed in it stays with its `key`.
+    pub fn keyed(&mut self, key: &str, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.nest(Nest::Keyed(key), draw);
+    }
+    /// `count` rows of one height, `gap` apart, in a part that scrolls. Only
+    /// the ones in view are drawn, so the list may be as long as it likes.
+    pub fn rows(
+        &mut self,
+        height: f32,
+        gap: f32,
+        count: usize,
+        mut draw: impl FnMut(&mut Ui<'_>, usize),
+    ) {
+        self.0
+            .rows(height, gap, count, &mut |parts, i| draw(&mut Ui(parts), i));
     }
     /// Makes the part being drawn this tall.
     pub fn set_height(&mut self, height: f32) {
@@ -266,7 +353,45 @@ impl Ui<'_> {
         label: &str,
         hint: &str,
     ) -> FieldResponse {
-        self.0.field(Field::Hinted { width, label, hint }, text)
+        self.enter(Entry::new(label, width).hint(hint), text)
+    }
+    /// [`Ui::entry`] with everything a text field can be.
+    pub fn enter(&mut self, entry: Entry<'_>, text: &mut String) -> FieldResponse {
+        self.0.field(Field::Plain(entry), text)
+    }
+    /// A search for the page's content, first in an action bar. `focus` gives
+    /// it the keyboard.
+    pub fn search(&mut self, text: &mut String, label: &str, focus: bool) -> FieldResponse {
+        self.0.field(Field::Search { label, focus }, text)
+    }
+    /// A choice from a list too long for [`Ui::segments`]. `missing` stands in
+    /// while none is chosen. Answers the index of a newly chosen one.
+    pub fn choice(
+        &mut self,
+        label: &str,
+        options: &[&str],
+        chosen: Option<usize>,
+        missing: &str,
+    ) -> Option<usize> {
+        self.0.choice(label, options, chosen, missing)
+    }
+    /// One of a row of views, of which one is in effect.
+    pub fn tab(&mut self, label: &str, selected: bool) -> bool {
+        self.0.press(Control::Tab { label, selected }).clicked
+    }
+    /// Words that open an address, as [`Context::open_url`] does.
+    pub fn link(&mut self, label: &str, url: &str) {
+        self.0.press(Control::Link { label, url });
+    }
+    /// An icon button over a picture, its top left corner at `at`.
+    pub fn button_over(&mut self, at: Point, icon: Icon, label: &str, tooltip: &str) -> bool {
+        let over = Control::Over {
+            at,
+            icon,
+            label,
+            tooltip,
+        };
+        self.0.press(over).clicked
     }
     /// The page's main action.
     pub fn primary(&mut self, width: f32, label: &str) -> bool {
@@ -310,7 +435,23 @@ impl Ui<'_> {
     /// [`Ui::list_item`] that also says when it is pointed at, for a page that
     /// previews what the row would do.
     pub fn list_row(&mut self, label: &str, selected: bool) -> Row {
-        self.0.press(Control::ListRow { label, selected })
+        let icon = None;
+        let row = Control::ListRow {
+            icon,
+            label,
+            selected,
+        };
+        self.0.press(row)
+    }
+    /// [`Ui::list_item`] with a picture of what kind of thing it is.
+    pub fn list_item_with(&mut self, icon: Icon, label: &str, selected: bool) -> bool {
+        let icon = Some(icon);
+        let row = Control::ListRow {
+            icon,
+            label,
+            selected,
+        };
+        self.0.press(row).clicked
     }
     pub fn stats(&mut self, stats: &[Stat<'_>]) {
         self.0.stats(stats);
@@ -363,6 +504,23 @@ impl Ui<'_> {
     /// words beside it must say what it shows.
     pub fn drawing(&mut self, width: f32, height: f32, paint: impl FnOnce(&mut dyn Canvas, Rect)) {
         self.draw((width, height), None, paint);
+    }
+    /// A button that is a drawing, such as a list's own kind of row. `paint`
+    /// gets its room and whether it is pointed at. The host adds the focus ring.
+    pub fn painted(
+        &mut self,
+        width: f32,
+        height: f32,
+        name: &str,
+        paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
+    ) -> bool {
+        let mut paint = Some(paint);
+        let mut once = |canvas: &mut dyn Canvas, room: Rect, row: Row| {
+            if let Some(paint) = paint.take() {
+                paint(canvas, room, row);
+            }
+        };
+        self.0.painted((width, height), name, &mut once).clicked
     }
     /// A selectable card with a picture over its title and explanation.
     /// `paint` gets the picture's room and the ink that shows selection.

@@ -8,15 +8,15 @@
 //! [`Ui`]: super::Ui
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
-use super::{Edge, FieldResponse, Input, Key, Place, Row, Shortcut, Waker};
+use super::{Edge, Entry, FieldResponse, Input, Key, Place, Row, Shortcut, Waker};
 use crate::app::runtime::Harness;
 use crate::components::level::Level;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
-use crate::components::DialogFooter;
+use crate::components::{DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
-use crate::surface::{Canvas, Ink, Pictures, Rect};
+use crate::surface::{Canvas, Ink, Pictures, Point, Rect};
 use std::time::Duration;
 
 /// Draws the content of a part. A backend calls it at most once a frame.
@@ -53,6 +53,17 @@ pub enum Panel<'a> {
     Bottom {
         id: &'a str,
     },
+    /// Scrolls. The person can drag its edge between the two widths.
+    List {
+        id: &'a str,
+        width: f32,
+        between: (f32, f32),
+    },
+    /// Scrolls.
+    Detail {
+        id: &'a str,
+        width: f32,
+    },
     Floating {
         id: &'a str,
         place: Place,
@@ -63,6 +74,7 @@ pub enum Panel<'a> {
 pub trait Page {
     fn width(&self) -> f32;
     fn focused(&self) -> bool;
+    fn menu_open(&self) -> bool;
     /// Whether a text field is taking what is typed.
     fn typing(&self) -> bool;
     fn consume(&self, modifier: Shortcut, key: Key) -> bool;
@@ -74,6 +86,8 @@ pub trait Page {
     fn capture(&self, harness: &mut Harness, ready: bool) -> bool;
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>);
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>);
+    /// Answers whether the person asked to leave.
+    fn dialog(&self, id: &str, width: f32, draw: Draw<'_>) -> bool;
     fn search_bar(&self, id: &str, query: &mut String, label: &str);
     /// Answers the index of a clicked place.
     fn sidebar(
@@ -111,7 +125,11 @@ pub enum Nest<'a> {
     Scroll {
         id: &'a str,
         height: f32,
+        /// Shorter content takes only what it needs.
+        shrink: bool,
     },
+    /// Keeps the state of what is inside apart from its neighbours'.
+    Keyed(&'a str),
     Grid {
         id: &'a str,
         columns: usize,
@@ -138,6 +156,28 @@ pub enum Control<'a> {
         icon: Icon,
         label: &'a str,
         tooltip: &'a str,
+        kind: ToolbarActionKind,
+    },
+    ToolToggle {
+        icon: Icon,
+        label: &'a str,
+        tooltip: &'a str,
+        on: bool,
+    },
+    /// A round icon button over a picture, its top left corner at `at`.
+    Over {
+        at: Point,
+        icon: Icon,
+        label: &'a str,
+        tooltip: &'a str,
+    },
+    Tab {
+        label: &'a str,
+        selected: bool,
+    },
+    Link {
+        label: &'a str,
+        url: &'a str,
     },
     /// `on` is None for a button that does not stay pressed.
     Icon {
@@ -161,6 +201,7 @@ pub enum Control<'a> {
         on: bool,
     },
     ListRow {
+        icon: Option<Icon>,
         label: &'a str,
         selected: bool,
     },
@@ -170,12 +211,10 @@ pub enum Control<'a> {
 pub enum Field<'a> {
     /// Its label is drawn before it.
     Labelled { label: &'a str, limit: usize },
-    /// It shows `hint` while empty; `label` is only its accessible name.
-    Hinted {
-        width: f32,
-        label: &'a str,
-        hint: &'a str,
-    },
+    /// It shows its hint while empty; its label is only its accessible name.
+    Plain(Entry<'a>),
+    /// A search, as wide as an action bar gives one.
+    Search { label: &'a str, focus: bool },
 }
 
 /// The part of a page being drawn.
@@ -188,10 +227,20 @@ pub trait Parts: Pictures {
     fn now(&self) -> f64;
     fn repaint_after(&self, delay: Duration);
     fn copy_text(&self, value: String);
+    fn open_url(&self, url: &str);
 
     fn nest(&mut self, how: Nest<'_>, draw: Draw<'_>);
     /// `draw` gets each column's index.
     fn columns(&mut self, count: usize, draw: &mut dyn FnMut(&mut dyn Parts, usize));
+    /// `count` rows of one height, `gap` apart. Only the ones in view are
+    /// drawn, but all of them take their room.
+    fn rows(
+        &mut self,
+        height: f32,
+        gap: f32,
+        count: usize,
+        draw: &mut dyn FnMut(&mut dyn Parts, usize),
+    );
     fn next_row(&mut self);
     fn space(&mut self, points: f32);
     fn fill_width(&mut self);
@@ -208,6 +257,15 @@ pub trait Parts: Pictures {
     fn press(&mut self, control: Control<'_>) -> Row;
     fn footer(&mut self, secondary: &str, primary: &str) -> DialogFooter;
     fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize>;
+    /// A closed list of `options`; `missing` stands in while none is chosen.
+    /// Answers the index of a newly chosen one.
+    fn choice(
+        &mut self,
+        label: &str,
+        options: &[&str],
+        chosen: Option<usize>,
+        missing: &str,
+    ) -> Option<usize>;
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool;
     fn field(&mut self, field: Field<'_>, text: &mut String) -> FieldResponse;
     fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>);
@@ -229,6 +287,14 @@ pub trait Parts: Pictures {
         name: Option<&str>,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect),
     );
+    /// A button drawn by the page, focus ring aside. `paint` gets its room and
+    /// what is happening to it.
+    fn painted(
+        &mut self,
+        size: (f32, f32),
+        name: &str,
+        paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
+    ) -> Row;
     /// `paint` gets the picture's room.
     fn picture_card(
         &mut self,
