@@ -26,7 +26,8 @@ use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
 pub use image::Image;
 pub use parts::{
-    Button, Captured, Charted, Cursor, Entry, Handled, Notice, Place, Row, Span, Taken, Waker,
+    Button, Captured, Charted, Cursor, Entry, Handled, Notice, Place, Row, Span, Taken, Trace,
+    Waker,
 };
 
 pub trait App {
@@ -324,6 +325,9 @@ pub struct FieldResponse {
     pub changed: bool,
     /// Enter was pressed in it.
     pub submitted: bool,
+    /// The keyboard went elsewhere this frame, by Enter, Tab or a click: the
+    /// moment to check or keep what was typed.
+    pub left: bool,
 }
 impl Ui<'_> {
     fn nest(&mut self, how: Nest<'_>, draw: impl FnOnce(&mut Ui<'_>)) {

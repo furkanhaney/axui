@@ -10,7 +10,7 @@
 //! [`Host`]: super::Host
 use super::{
     Captured, Charted, Cursor, Edge, Entry, FieldResponse, Handled, Image, Input, Key, KeyMove,
-    Notice, Place, Row, Shortcut, Span, Waker,
+    Notice, Place, Row, Shortcut, Span, Trace, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
@@ -174,6 +174,8 @@ pub enum Nest<'a> {
         id: &'a str,
         columns: usize,
         gap: (f32, f32),
+        /// Every other row lies on a ground of its own.
+        striped: bool,
     },
 }
 
@@ -305,7 +307,7 @@ pub trait Parts: Pictures {
     fn copy_text(&self, value: String);
     fn open_url(&self, url: &str);
     fn capture_input(&mut self, rect: Rect, name: &str) -> Captured;
-    fn trail(&self) -> Vec<Point>;
+    fn trail(&self) -> Vec<Trace>;
     fn show_cursor(&mut self, rect: Rect, cursor: Cursor);
 
     fn nest(&mut self, how: Nest<'_>, draw: Draw<'_>);

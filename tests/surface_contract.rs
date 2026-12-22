@@ -61,7 +61,7 @@ fn the_scan_catches_a_leak() {
 mod desktop {
     #[cfg(feature = "accesskit")]
     use axui::app::hosted::Place;
-    use axui::app::hosted::{Context, Image, Span, Ui};
+    use axui::app::hosted::{Button, Context, Image, Span, Trace, Ui};
     use axui::design::typography::Token;
     use axui::surface::{Grab, Grid, Ink, Pictures, Point, Readout, Rect, Role, Side, Style};
     use axui::surface::{Surface, Tile, Tone};
@@ -739,7 +739,117 @@ mod desktop {
         let events = moves.map(|(x, y)| Event::PointerMoved(Pos2::new(x, y)));
         let mut trail = Vec::new();
         let _ = frame(&ctx, events.to_vec(), |ui| trail = ui.trail(), true);
-        assert_eq!(trail, moves.map(|(x, y)| Point::new(x, y)));
+        assert_eq!(trail, moves.map(|(x, y)| Trace::Moved(Point::new(x, y))));
+        let on = Pos2::new(60., 50.);
+        let mut events = button(on, true);
+        events.push(Event::PointerMoved(Pos2::new(90., 60.)));
+        events.extend(button(Pos2::new(90., 60.), false));
+        events.push(Event::PointerGone);
+        let _ = frame(&ctx, events, |ui| trail = ui.trail(), true);
+        trail.retain(|t| !matches!(t, Trace::Moved(_)));
+        let (down, up) = (Point::new(60., 50.), Point::new(90., 60.));
+        let (down, up) = (
+            Trace::Pressed(down, Button::Primary),
+            Trace::Released(up, Button::Primary),
+        );
+        assert_eq!(trail, [down, up, Trace::Gone]);
+    }
+
+    /// Both ends of a quick click can fall between two frames, with the
+    /// pointer already elsewhere by the second.
+    #[test]
+    fn a_press_says_where_it_was_and_with_which_button() {
+        let ctx = egui::Context::default();
+        let _ = frame(
+            &ctx,
+            Vec::new(),
+            |ui| _ = ui.stroke_target(AREA, "Grid"),
+            true,
+        );
+        for (which, other) in [
+            (PointerButton::Primary, false),
+            (PointerButton::Secondary, true),
+        ] {
+            let at = |pos, pressed| Event::PointerButton {
+                pos,
+                button: which,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            let (on, off) = (Pos2::new(60., 50.), Pos2::new(300., 200.));
+            let events = vec![
+                Event::PointerMoved(on),
+                at(on, true),
+                at(on, false),
+                Event::PointerMoved(off),
+            ];
+            let mut stroke = axui::surface::Stroke::default();
+            let draw = |ui: &mut Ui<'_>| stroke = ui.stroke_target(AREA, "Grid");
+            let _ = frame(&ctx, events, draw, true);
+            let press = stroke.pressed.expect("it was on the grid");
+            assert_eq!((press.at, press.other), (Point::new(60., 50.), other));
+            assert_eq!(stroke.held, None);
+        }
+    }
+
+    #[test]
+    fn a_field_says_when_the_keyboard_leaves_it() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let (mut first, mut second) = (String::new(), String::new());
+        let mut left = Vec::new();
+        for events in [
+            Vec::new(),
+            key(Key::Tab, true),
+            vec![Event::Text("7".to_owned())],
+            key(Key::Tab, true),
+            Vec::new(),
+            key(Key::Enter, true),
+            Vec::new(),
+        ] {
+            let draw = |ui: &mut Ui<'_>| {
+                let a = ui.entry(90., &mut first, "First", "");
+                let b = ui.entry(90., &mut second, "Second", "");
+                left.push((a.left, a.submitted, b.left, b.submitted));
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        let count = |f: fn(&(bool, bool, bool, bool)) -> bool| left.iter().filter(|l| f(l)).count();
+        assert_eq!(first, "7");
+        assert_eq!([count(|l| l.0), count(|l| l.1)], [1, 0], "{left:?}");
+        assert_eq!([count(|l| l.2), count(|l| l.3)], [1, 1], "{left:?}");
+    }
+
+    #[test]
+    fn a_tip_shows_over_a_button_and_leaves_it_working() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        ctx.style_mut(|s| {
+            s.interaction.tooltip_delay = 0.;
+            s.interaction.show_tooltips_only_when_still = false;
+        });
+        let on = Pos2::new(24., 20.);
+        let (mut shown, mut clicks) = (false, 0);
+        for events in [
+            Vec::new(),
+            vec![Event::PointerMoved(on)],
+            Vec::new(),
+            Vec::new(),
+            button(on, true),
+            button(on, false),
+        ] {
+            let draw = |ui: &mut Ui<'_>| {
+                ui.tip("What it does", |ui| {
+                    clicks += usize::from(ui.chip("Do it", false))
+                });
+            };
+            let output = frame(&ctx, events, draw, true);
+            shown |= output.shapes.iter().any(
+                |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "What it does"),
+            );
+        }
+        assert!(shown, "the tip");
+        assert_eq!(clicks, 1);
     }
 
     #[test]
@@ -886,7 +996,7 @@ mod desktop {
     /// Arrows and Escape go to it like any key; Tab still lets go.
     #[test]
     fn a_part_that_captures_input_holds_it_until_let_go() {
-        use axui::app::hosted::{Button, Key as K, Taken};
+        use axui::app::hosted::{Key as K, Taken};
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);
         let on = Pos2::new(60., 50.);

@@ -3,7 +3,7 @@
 use super::backend::{Amount, Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
 use super::{
     App, Button, Captured, Charted, Context, Cursor, Edge, Entry, FieldResponse, Handled, Host,
-    Image, Input, Key, KeyMove, Notice, Place, Row, Saved, Shortcut, Span, Taken, Ui, Waker,
+    Image, Input, Key, KeyMove, Notice, Place, Row, Saved, Shortcut, Span, Taken, Trace, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::HostContext;
@@ -721,14 +721,19 @@ impl Parts for egui::Ui {
             }
         })
     }
-    fn trail(&self) -> Vec<Point> {
-        let place = |e: &egui::Event| match e {
-            egui::Event::PointerMoved(p) | egui::Event::PointerButton { pos: p, .. } => {
-                Some(Point::new(p.x, p.y))
-            }
-            _ => None,
+    fn trail(&self) -> Vec<Trace> {
+        let trace = |e: &egui::Event| match e {
+            egui::Event::PointerMoved(p) => Some(Trace::Moved(Point::new(p.x, p.y))),
+            egui::Event::PointerGone | egui::Event::WindowFocused(false) => Some(Trace::Gone),
+            event => match taken_as_is(event) {
+                Some(Taken::Button { at, button, down }) if down => {
+                    Some(Trace::Pressed(at, button))
+                }
+                Some(Taken::Button { at, button, .. }) => Some(Trace::Released(at, button)),
+                _ => None,
+            },
         };
-        self.input(|i| i.events.iter().filter_map(place).collect())
+        self.input(|i| i.events.iter().filter_map(trace).collect())
     }
     fn show_cursor(&mut self, rect: Rect, cursor: Cursor) {
         use egui::CursorIcon as C;
@@ -828,7 +833,10 @@ impl Parts for egui::Ui {
                     .show(self, |ui| draw(ui));
             }
             Nest::Tip(tip) => {
-                self.scope(|ui| draw(ui)).response.on_hover_text(tip);
+                let shown = self.scope(|ui| draw(ui)).response;
+                // Over the content, or a button in it would keep the pointer to itself.
+                self.interact(shown.rect, shown.id.with("tip"), Sense::hover())
+                    .on_hover_text(tip);
             }
             Nest::Sliding(id) => {
                 egui::ScrollArea::horizontal()
@@ -875,11 +883,20 @@ impl Parts for egui::Ui {
                     .auto_shrink([false, false])
                     .show(self, |ui| draw(ui));
             }
-            Nest::Grid { id, columns, gap } => {
-                egui::Grid::new(id)
-                    .num_columns(columns)
-                    .spacing(gap)
-                    .show(self, |ui| draw(ui));
+            Nest::Grid {
+                id,
+                columns,
+                gap,
+                striped,
+            } => {
+                self.scope(|ui| {
+                    ui.visuals_mut().faint_bg_color = palette::current().panel;
+                    egui::Grid::new(id)
+                        .num_columns(columns)
+                        .spacing(gap)
+                        .striped(striped)
+                        .show(ui, |ui| draw(ui));
+                });
             }
         }
     }
@@ -1271,6 +1288,7 @@ impl Parts for egui::Ui {
         FieldResponse {
             changed: r.changed(),
             submitted: r.lost_focus() && self.input(|i| i.key_pressed(egui::Key::Enter)),
+            left: r.lost_focus(),
         }
     }
     fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>) {
@@ -1499,21 +1517,31 @@ impl Pictures for egui::Ui {
         let on = self.is_enabled();
         let resp = self.allocate_rect(native(r), egui::Sense::click_and_drag());
         resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
-        let (pressed, down, primary, pos) = self.input(|i| {
-            let p = &i.pointer;
-            let primary = p.button_down(egui::PointerButton::Primary);
-            (p.any_pressed(), p.any_down(), primary, p.interact_pos())
+        let (down, pos, presses) = self.input(|i| {
+            let press = |e: &egui::Event| match *e {
+                egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: true,
+                    ..
+                } => Some((pos, button)),
+                _ => None,
+            };
+            let presses: Vec<_> = i.events.iter().filter_map(press).collect();
+            (i.pointer.any_down(), i.pointer.interact_pos(), presses)
         });
         let point = |p: egui::Pos2| Point::new(p.x, p.y);
         let here = pos.map(point).filter(|_| on);
+        let layer = Some(self.layer_id());
+        let pressed = presses.into_iter().find(|&(at, _)| {
+            on && resp.interact_rect.contains(at) && self.ctx().layer_id_at(at) == layer
+        });
         Stroke {
             hover: resp.hover_pos().map(point),
-            pressed: here
-                .filter(|_| pressed && resp.contains_pointer())
-                .map(|at| Press {
-                    at,
-                    other: !primary,
-                }),
+            pressed: pressed.map(|(at, button)| Press {
+                at: point(at),
+                other: button != egui::PointerButton::Primary,
+            }),
             held: here.filter(|_| down),
             wheel: if resp.hovered() {
                 self.input(|i| i.smooth_scroll_delta.y)
