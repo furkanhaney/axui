@@ -34,6 +34,8 @@ fn the_hosted_interface_names_no_toolkit() {
         ("hosted.rs", include_str!("../src/app/hosted.rs")),
         ("backend.rs", include_str!("../src/app/hosted/backend.rs")),
         ("parts.rs", include_str!("../src/app/hosted/parts.rs")),
+        ("image.rs", include_str!("../src/app/hosted/image.rs")),
+        ("drawing.rs", include_str!("../src/design/icons/drawing.rs")),
     ] {
         let mut found = leaks(source);
         found.retain(|(_, word)| !["std", "crate", "super"].contains(&word.as_str()));
@@ -59,7 +61,7 @@ fn the_scan_catches_a_leak() {
 mod desktop {
     #[cfg(feature = "accesskit")]
     use axui::app::hosted::Place;
-    use axui::app::hosted::{Context, Span, Ui};
+    use axui::app::hosted::{Context, Image, Span, Ui};
     use axui::design::typography::Token;
     use axui::surface::{Grab, Grid, Ink, Pictures, Point, Readout, Rect, Role, Side, Style};
     use axui::surface::{Surface, Tile, Tone};
@@ -703,6 +705,35 @@ mod desktop {
         let enter = || vec![key(Key::Enter, true), key(Key::Enter, false), Vec::new()];
         assert_eq!(run([tab(), enter()].concat()), (1, 0));
         assert_eq!(run([tab(), tab(), enter()].concat()), (0, 1));
+    }
+
+    #[test]
+    fn an_image_is_prepared_once_and_again_when_it_changes() {
+        let ctx = egui::Context::default();
+        let red = [255, 0, 0, 255].repeat(2);
+        assert!(Image::new(2, 2, red.clone()).is_none(), "too few pixels");
+        assert!(Image::new(0, 0, Vec::new()).is_none());
+        let mut image = Image::new(2, 1, red.clone()).unwrap();
+        let mut sent = Vec::new();
+        for n in 0..4 {
+            if n == 2 {
+                assert!(!image.set(3, 1, red.clone()), "refused");
+                assert!(image.set(1, 2, red.clone()));
+            }
+            let output = frame(&ctx, Vec::new(), |ui| ui.image_at(AREA, &image), true);
+            let ours = |id: &egui::TextureId| *id != egui::TextureId::default();
+            let new = output.textures_delta.set.iter().filter(|(id, _)| ours(id));
+            sent.push(new.map(|(_, d)| d.image.size()).collect::<Vec<_>>());
+            assert_eq!(output.textures_delta.free, []);
+        }
+        assert_eq!(sent, [vec![[2, 1]], vec![], vec![[1, 2]], vec![]]);
+        drop(image);
+        let output = frame(&ctx, Vec::new(), |_| {}, true);
+        assert_eq!(
+            output.textures_delta.free.len(),
+            1,
+            "nothing is left behind"
+        );
     }
 
     /// Focus on a button is not typing: the page's own keys still work.

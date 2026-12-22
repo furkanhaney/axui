@@ -658,15 +658,13 @@ impl Harness {
     /// driven by `seek`, so its frames are timeline positions rather than one
     /// moment to wait for, and there is no readiness question to ask.
     pub fn capture_when(&mut self, ctx: &egui::Context, settled: bool) -> bool {
-        // Before the early return, not after: the watch's question is whether the app
-        // REACHED a capture call, which it did even on a frame with no shot to take.
-        CAPTURE_REACHED.with(|reached| reached.set(true));
+        let due = self.shot_due(settled);
         let Some(path) = self.shot.clone() else {
             return false;
         };
-        self.tick(ctx);
+        self.fit_window(ctx);
         if !self.shot_requested {
-            if !shot_is_due(self.frames, settled, self.waited(settled)) {
+            if !due {
                 ctx.request_repaint();
                 return false;
             }
@@ -681,6 +679,20 @@ impl Harness {
         eprintln!("wrote {}", path.display());
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         true
+    }
+
+    /// Counts one frame towards the shot that was asked for, and answers
+    /// whether it is time to take it. For a host that takes the picture itself;
+    /// it needs the answer once a frame, until it is true.
+    pub fn shot_due(&mut self, settled: bool) -> bool {
+        // Before the early return, not after: the watch's question is whether the app
+        // REACHED a capture call, which it did even on a frame with no shot to take.
+        CAPTURE_REACHED.with(|reached| reached.set(true));
+        if self.shot.is_none() {
+            return false;
+        }
+        self.frames = self.frames.saturating_add(1);
+        shot_is_due(self.frames, settled, self.waited(settled))
     }
 
     /// How long this run has been waiting on an app that says it is not ready.
@@ -743,6 +755,11 @@ impl Harness {
     /// always honoured, a resize request is (Melody's finding).
     fn tick(&mut self, ctx: &egui::Context) {
         self.frames = self.frames.saturating_add(1);
+        self.fit_window(ctx);
+    }
+
+    /// Gives the window the size and zoom asked for.
+    fn fit_window(&self, ctx: &egui::Context) {
         if self.frames == 1 {
             if let Some([w, h]) = self.size {
                 let ppp = ctx.pixels_per_point();

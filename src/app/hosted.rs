@@ -15,9 +15,11 @@ use std::time::Duration;
 
 mod backend;
 mod desktop;
+mod image;
 mod parts;
 use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
+pub use image::Image;
 pub use parts::{Entry, Place, Row, Span, Waker};
 
 pub trait App {
@@ -26,7 +28,9 @@ pub trait App {
         Vec::new()
     }
     fn on_menu(&mut self, _id: &str) {}
-    /// The page came to the front, perhaps after a long time hidden.
+    /// The page came to the front, perhaps after a long time hidden: its tab
+    /// was chosen, or its window got the keyboard back. Take up what may have
+    /// changed meanwhile, such as the theme. It may come when nothing has.
     fn on_activate(&mut self, _ctx: &Context<'_>) {}
     /// The picture beside the menus; None is Rasat's own mark.
     fn mark(&self) -> Option<Icon> {

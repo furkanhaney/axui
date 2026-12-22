@@ -1097,44 +1097,11 @@ fn window_control(
 /// opening. The crescent is Turkish-inspired without turning the application into a flag
 /// badge. Drawn in `ink` on a `cutout` of the surface it sits on; fills the square in `rect`.
 pub fn draw_rasat_mark(painter: &Painter, rect: Rect, ink: Color32, cutout: Color32) {
-    let side = rect.width().min(rect.height());
-    let scale = side / 24.0;
-    let origin = rect.center() - Vec2::splat(12.0 * scale);
-    let point = |x: f32, y: f32| Pos2::new(origin.x + x * scale, origin.y + y * scale);
-    let mut eye = Vec::with_capacity(34);
-    for step in 0..=16 {
-        let t = step as f32 / 16.0;
-        eye.push(cubic(
-            point(3.7, 12.0),
-            point(7.4, 5.5),
-            point(16.6, 5.5),
-            point(20.3, 12.0),
-            t,
-        ));
-    }
-    for step in 1..=16 {
-        let t = step as f32 / 16.0;
-        eye.push(cubic(
-            point(20.3, 12.0),
-            point(16.6, 18.5),
-            point(7.4, 18.5),
-            point(3.7, 12.0),
-            t,
-        ));
-    }
-    painter.add(egui::Shape::line(eye, Stroke::new(1.65 * scale, ink)));
-    painter.circle_filled(point(11.4, 12.0), 3.75 * scale, ink);
-    painter.circle_filled(point(13.25, 10.85), 3.45 * scale, cutout);
-    painter.circle_filled(point(14.45, 12.9), 0.95 * scale, ink);
-}
-
-fn cubic(a: Pos2, b: Pos2, c: Pos2, d: Pos2, t: f32) -> Pos2 {
-    let u = 1.0 - t;
-    let weights = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
-    Pos2::new(
-        a.x * weights[0] + b.x * weights[1] + c.x * weights[2] + d.x * weights[3],
-        a.y * weights[0] + b.y * weights[1] + c.y * weights[2] + d.y * weights[3],
-    )
+    let (ink, cutout) = (
+        crate::design::icons::PainterPen(painter, ink),
+        crate::design::icons::PainterPen(painter, cutout),
+    );
+    crate::design::icons::trace_mark(&ink, &cutout, crate::design::icons::logical(rect));
 }
 
 #[cfg(test)]

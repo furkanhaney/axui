@@ -1,7 +1,7 @@
 //! The parts a page is laid out from: rows, columns, cards, lists, tables and
 //! decorative drawings, each over the Axui component of the same purpose.
 use super::backend::Spot;
-use super::{Context, Control, Field, FieldResponse, Nest, Panel, Ui, Words};
+use super::{Context, Control, Field, FieldResponse, Image, Nest, Panel, Ui, Words};
 use crate::components::level::Level;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
@@ -67,6 +67,14 @@ impl<'a> Entry<'a> {
         Self { focus, ..self }
     }
 }
+
+/// All of an image, for [`Ui::image_part_at`].
+const WHOLE: Rect = Rect {
+    x: 0.0,
+    y: 0.0,
+    width: 1.0,
+    height: 1.0,
+};
 
 /// A stretch of [`Ui::prose`].
 #[derive(Clone, Copy, Debug)]
@@ -352,6 +360,16 @@ impl Ui<'_> {
     /// beside it must say what it means.
     pub fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink) {
         self.0.icon_at(rect, icon, ink);
+    }
+    /// An image stretched over a place of its own. Give it a name for assistive
+    /// technology with [`Pictures::part`] or by drawing it over a picture.
+    pub fn image_at(&mut self, rect: Rect, image: &Image) {
+        self.0.image_at(rect, image, WHOLE);
+    }
+    /// [`Ui::image_at`] of one part of the image, given as fractions of its
+    /// width and height, for one that is zoomed or cropped.
+    pub fn image_part_at(&mut self, rect: Rect, image: &Image, part: Rect) {
+        self.0.image_at(rect, image, part);
     }
     /// The heading of a group of settings or figures.
     pub fn section(&mut self, title: &str) {

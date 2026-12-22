@@ -5,6 +5,12 @@
 
 use super::*;
 
+fn cubic(a: Pos2, b: Pos2, c: Pos2, d: Pos2, t: f32) -> Pos2 {
+    let [a, b, c, d] = [a, b, c, d].map(|p| crate::surface::Point::new(p.x, p.y));
+    let p = crate::design::icons::cubic(a, b, c, d, t);
+    Pos2::new(p.x, p.y)
+}
+
 const W: f32 = 900.0;
 const H: f32 = 120.0;
 

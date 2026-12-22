@@ -8,7 +8,7 @@
 //! [`Ui`]: super::Ui
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
-use super::{Edge, Entry, FieldResponse, Input, Key, Place, Row, Shortcut, Span, Waker};
+use super::{Edge, Entry, FieldResponse, Image, Input, Key, Place, Row, Shortcut, Span, Waker};
 use crate::app::runtime::Harness;
 use crate::components::level::Level;
 use crate::components::stat::Stat;
@@ -280,6 +280,8 @@ pub trait Parts: Pictures {
     /// Wrapping text of several inks. Answers the link clicked.
     fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize>;
     fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink);
+    /// `part` of the image, as fractions of its size, stretched over `rect`.
+    fn image_at(&mut self, rect: Rect, image: &Image, part: Rect);
     /// What something is called, then what it is.
     fn fact(&mut self, label: &str, value: &str);
     fn stats(&mut self, stats: &[Stat<'_>]);

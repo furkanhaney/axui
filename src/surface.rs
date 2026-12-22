@@ -19,12 +19,19 @@
 //!   a page must choose labels that fit.
 //! - **Activation.** [`Surface::tile`] answers `true` in one frame per press,
 //!   on release of the primary button. A disabled page never activates.
+//! - **Clicks.** A press is a click if it is let go on what it began on. The
+//!   host may call it off when the pointer strayed or the press was very long,
+//!   so a page must not count on either limit.
+//! - **Frames.** A frame follows every input, and another follows that one, so
+//!   what a page changes late in a frame shows without its asking. A page asks
+//!   for frames only to show time passing.
 //! - **Focus.** Where the host has keyboard focus, tiles take it in the order
 //!   they are drawn, show it, and activate on Enter or Space. A readout never
 //!   takes focus.
 //! - **Pictures.** A picture is one named thing, however much is painted in
 //!   it, and nothing painted leaves its rectangle. A picture takes no focus
-//!   and no clicks; a target takes both, and its moves need keys as well.
+//!   and no clicks: like a readout or a named part, it leaves them to what is
+//!   under it. A target takes both, and its moves need keys as well.
 //! - **Accessibility.** Where the host has an accessibility tree, a tile is a
 //!   button named by its label, and a readout exposes its name and value.
 

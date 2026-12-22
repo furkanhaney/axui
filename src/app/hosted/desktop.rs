@@ -2,8 +2,8 @@
 //! [`super`] to a toolkit is in this file.
 use super::backend::{Control, Draw, Field, Nest, Page, Panel, Parts, Spot, Start, Words};
 use super::{
-    App, Context, Edge, Entry, FieldResponse, Host, Input, Key, Place, Row, Saved, Shortcut, Span,
-    Ui, Waker,
+    App, Context, Edge, Entry, FieldResponse, Host, Image, Input, Key, Place, Row, Saved, Shortcut,
+    Span, Ui, Waker,
 };
 use crate::app::runtime::hosting::HostContext;
 use crate::app::runtime::{self, Harness, KitApp};
@@ -67,6 +67,10 @@ impl<'a> From<&'a egui::Context> for Host<'a> {
 pub struct Hosted<A>(pub A);
 impl<A: App> eframe::App for Hosted<A> {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let back = |e: &egui::Event| matches!(e, egui::Event::WindowFocused(true));
+        if ctx.input(|i| i.events.iter().any(back)) {
+            self.0.on_activate(&Context(ctx));
+        }
         self.0.frame(&Context(ctx));
         if ctx.input(|i| i.viewport().close_requested()) && !self.0.may_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -670,6 +674,42 @@ impl Parts for egui::Ui {
     }
     fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink) {
         icons::draw_icon(self.painter(), native(rect), icon, color(ink));
+    }
+    fn image_at(&mut self, rect: Rect, image: &Image, part: Rect) {
+        let mut kept = image.kept();
+        let texture = kept
+            .as_ref()
+            .and_then(|(version, texture)| {
+                let texture = texture.downcast_ref::<egui::TextureHandle>()?;
+                Some((*version, texture.clone()))
+            })
+            .filter(|(version, _)| *version == image.version());
+        let texture = match texture {
+            Some((_, texture)) => texture,
+            None => {
+                let (width, height) = image.size();
+                let pixels =
+                    egui::ColorImage::from_rgba_unmultiplied([width, height], image.pixels());
+                let options = if image.is_crisp() {
+                    egui::TextureOptions::NEAREST
+                } else {
+                    egui::TextureOptions::LINEAR
+                };
+                let old = kept.take().map(|(_, old)| old.downcast());
+                let texture = if let Some(Ok(old)) = old {
+                    let mut old: egui::TextureHandle = *old;
+                    old.set(pixels, options);
+                    old
+                } else {
+                    self.ctx().load_texture("axui-image", pixels, options)
+                };
+                *kept = Some((image.version(), Box::new(texture.clone())));
+                texture
+            }
+        };
+        let tint = egui::Color32::WHITE;
+        self.painter()
+            .image(texture.id(), native(rect), native(part), tint);
     }
     fn fact(&mut self, label: &str, value: &str) {
         components::label_value_row(self, label, value);
