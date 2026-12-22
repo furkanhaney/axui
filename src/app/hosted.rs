@@ -26,8 +26,8 @@ use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
 pub use image::Image;
 pub use parts::{
-    Button, Captured, Charted, Cursor, Entry, Handled, Notice, Place, Row, Span, Taken, Trace,
-    Waker,
+    Button, Captured, Charted, Cursor, Entry, Frame, Handled, Notice, Place, Row, Span, Taken,
+    Trace, Waker,
 };
 
 pub trait App {

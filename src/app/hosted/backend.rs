@@ -9,8 +9,8 @@
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
 use super::{
-    Captured, Charted, Cursor, Edge, Entry, FieldResponse, Handled, Image, Input, Key, KeyMove,
-    Notice, Place, Row, Shortcut, Span, Trace, Waker,
+    Captured, Charted, Cursor, Edge, Entry, FieldResponse, Frame, Handled, Image, Input, Key,
+    KeyMove, Notice, Place, Row, Shortcut, Span, Trace, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
@@ -21,7 +21,7 @@ use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
-use crate::components::{DialogFooter, ToolbarActionKind};
+use crate::components::{ChipKind, DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Pictures, Point, Rect};
@@ -157,6 +157,14 @@ pub enum Nest<'a> {
     /// the pointer is on it, and a hairline closes it.
     Ruled(f32, f32),
     Card,
+    /// A raised card under a title.
+    Section {
+        icon: Option<Icon>,
+        title: &'a str,
+    },
+    /// Drawn in the theme with this palette id, not the page's.
+    Themed(u8),
+    Framed(Frame),
     Popup(f32),
     Tip(&'a str),
     Sliding(&'a str),
@@ -251,6 +259,17 @@ pub enum Control<'a> {
         label: &'a str,
         tooltip: &'a str,
         on: bool,
+    },
+    /// A settings line with a switch at its end.
+    SwitchLine {
+        label: &'a str,
+        hint: Option<&'a str>,
+        on: bool,
+    },
+    /// A small button that says how grave it is.
+    Act {
+        label: &'a str,
+        kind: ChipKind,
     },
     /// A place in a [`Panel::Nav`].
     Place {
@@ -370,6 +389,14 @@ pub trait Parts: Pictures {
         chosen: Option<usize>,
         missing: &str,
     ) -> Option<usize>;
+    fn choice_line(
+        &mut self,
+        id: &str,
+        label: &str,
+        hint: Option<&str>,
+        options: &[(&str, bool)],
+    ) -> Option<usize>;
+    fn theme_thumbnail(&mut self, rect: Rect, theme: Theme);
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool;
     fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool;
     /// A slider over the fractions from 0 to `most`, as wide as its room. An

@@ -8,8 +8,10 @@ use crate::components::level::Level;
 use crate::components::menu::Item;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
+use crate::components::ChipKind;
 use crate::design::geometry::Radius;
 use crate::design::icons::Icon;
+use crate::design::theme::Theme;
 use crate::design::typography::Token;
 use crate::surface::{Canvas, Ink, Pictures, Point, Rect, Side, Style};
 use std::ops::RangeInclusive;
@@ -230,8 +232,19 @@ impl Waker {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     pub clicked: bool,
+    /// Clicked twice in a row. The first click is also a click of its own.
+    pub double_clicked: bool,
     /// The pointer or the keyboard's focus is on it.
     pub pointed: bool,
+}
+
+/// The ground of a [`Ui::framed`] part.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub ground: Ink,
+    pub edge: Option<Ink>,
+    pub radius: f32,
+    pub padding: f32,
 }
 
 impl Context<'_> {
@@ -598,6 +611,55 @@ impl Ui<'_> {
             on,
         };
         self.0.press(setting).clicked
+    }
+    /// One line of a settings card: a switch at the end, and an explanation
+    /// under the label. Answers a click, so the page can refuse the change.
+    pub fn switch_line(&mut self, label: &str, hint: Option<&str>, on: bool) -> bool {
+        let line = Control::SwitchLine { label, hint, on };
+        self.0.press(line).clicked
+    }
+    /// One line of a settings card with its options side by side, or in a menu
+    /// where they do not fit. Each option says whether it is chosen. Answers
+    /// the index of the one clicked.
+    pub fn choice_line(
+        &mut self,
+        id: &str,
+        label: &str,
+        hint: Option<&str>,
+        options: &[(&str, bool)],
+    ) -> Option<usize> {
+        self.0.choice_line(id, label, hint, options)
+    }
+    /// A small button that says how grave its action is.
+    pub fn action_chip(&mut self, label: &str, kind: ChipKind) -> bool {
+        self.0.press(Control::Act { label, kind }).clicked
+    }
+    /// A raised card as wide as its room, under a title. It must not hold
+    /// another card.
+    pub fn section_card(
+        &mut self,
+        icon: Option<Icon>,
+        title: &str,
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) {
+        self.nest(Nest::Section { icon, title }, draw);
+    }
+    /// A part on a ground of its own, as wide as its room.
+    pub fn framed(&mut self, frame: Frame, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.nest(Nest::Framed(frame), draw);
+    }
+    /// A part drawn in another theme than the page's, to show what it looks
+    /// like. `theme` is a [`Theme::id`], or one of the draft ids an editor
+    /// shows its unsaved work under. The ground is still the page's: draw on a
+    /// [`Ui::framed`] one.
+    pub fn themed(&mut self, theme: u8, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.nest(Nest::Themed(theme), draw);
+    }
+    /// `theme` as a tiny window, for a picker of themes. It is as high as
+    /// [`theme_thumbnail::ASPECT`](crate::components::theme_thumbnail::ASPECT)
+    /// times its width.
+    pub fn theme_thumbnail(&mut self, rect: Rect, theme: Theme) {
+        self.0.theme_thumbnail(rect, theme);
     }
     /// A place on a line of `last` + 1 steps. Answers whether it moved.
     pub fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool {
@@ -977,8 +1039,8 @@ impl Ui<'_> {
         name: &str,
         chosen: bool,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
-    ) -> bool {
-        self.paint_button(Some(chosen), Spot::Next(width, height), name, paint)
+    ) -> Row {
+        self.paint_row(Some(chosen), Spot::Next(width, height), name, paint)
     }
     fn paint_button(
         &mut self,
@@ -987,13 +1049,22 @@ impl Ui<'_> {
         name: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> bool {
+        self.paint_row(chosen, spot, name, paint).clicked
+    }
+    fn paint_row(
+        &mut self,
+        chosen: Option<bool>,
+        spot: Spot<'_>,
+        name: &str,
+        paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
+    ) -> Row {
         let mut paint = Some(paint);
         let mut once = |canvas: &mut dyn Canvas, room: Rect, row: Row| {
             if let Some(paint) = paint.take() {
                 paint(canvas, room, row);
             }
         };
-        self.0.painted(spot, name, chosen, &mut once).clicked
+        self.0.painted(spot, name, chosen, &mut once)
     }
     /// A selectable card with a picture over its title and explanation.
     /// `paint` gets the picture's room and the ink that shows selection.

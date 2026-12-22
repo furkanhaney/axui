@@ -632,6 +632,7 @@ fn bleeding(p: &egui::Painter, rect: egui::Rect, paint: impl FnOnce(&mut dyn Can
 fn answer(r: &egui::Response) -> Row {
     Row {
         clicked: r.clicked(),
+        double_clicked: r.double_clicked(),
         pointed: r.hovered() || r.has_focus(),
     }
 }
@@ -829,6 +830,33 @@ impl Parts for egui::Ui {
             }
             Nest::Card => {
                 components::panel::raised_surface(self, |ui| draw(ui));
+            }
+            Nest::Section { icon, title } => {
+                let mut budget = components::PanelBudget::new();
+                components::settings::section_card(self, &mut budget, icon, title, |ui| draw(ui));
+            }
+            Nest::Themed(theme) => {
+                let outer = palette::current_theme();
+                palette::set_current_theme(theme);
+                self.scope(|ui| {
+                    *ui.visuals_mut() = palette::visuals(theme);
+                    draw(ui);
+                });
+                palette::set_current_theme(outer);
+            }
+            Nest::Framed(frame) => {
+                let edge = frame.edge.map_or(egui::Stroke::NONE, |edge| {
+                    egui::Stroke::new(1., color(edge))
+                });
+                egui::Frame::NONE
+                    .fill(color(frame.ground))
+                    .stroke(edge)
+                    .corner_radius(frame.radius)
+                    .inner_margin(margin(frame.padding, frame.padding))
+                    .show(self, |ui| {
+                        ui.set_width(ui.available_width());
+                        draw(ui);
+                    });
             }
             Nest::Popup(padding) => {
                 let pal = palette::current();
@@ -1127,7 +1155,7 @@ impl Parts for egui::Ui {
             Control::Tab { label, selected } => {
                 return Row {
                     clicked: components::segmented_tab(self, label, selected),
-                    pointed: false,
+                    ..Row::default()
                 }
             }
             Control::Icon {
@@ -1146,6 +1174,13 @@ impl Parts for egui::Ui {
                 label,
                 primary: false,
             } => components::button_secondary(self, width, label),
+            Control::SwitchLine { label, hint, on } => {
+                return Row {
+                    clicked: components::settings::switch_line(self, label, hint, on),
+                    ..Row::default()
+                };
+            }
+            Control::Act { label, kind } => components::chip(self, label, kind),
             Control::Place {
                 icon,
                 label,
@@ -1181,13 +1216,13 @@ impl Parts for egui::Ui {
             } => {
                 return Row {
                     clicked: components::switch_row(self, on, label, Desc(about), note),
-                    pointed: false,
+                    ..Row::default()
                 }
             }
             Control::Chip { label, selected } => {
                 return Row {
                     clicked: components::band_chip(self, label, selected),
-                    pointed: false,
+                    ..Row::default()
                 }
             }
             Control::Switch {
@@ -1220,6 +1255,19 @@ impl Parts for egui::Ui {
         let (id, name, missing) = (Id(label), A11y(label), Placeholder(missing));
         components::inputs::choice_field(self, id, &mut now, name, missing, named);
         now.filter(|_| now != chosen)
+    }
+    fn choice_line(
+        &mut self,
+        id: &str,
+        label: &str,
+        hint: Option<&str>,
+        options: &[(&str, bool)],
+    ) -> Option<usize> {
+        components::settings::choice_line(self, id, label, hint, options)
+    }
+    fn theme_thumbnail(&mut self, rect: Rect, theme: Theme) {
+        let painter = self.painter_at(native(rect));
+        components::theme_thumbnail::paint(&painter, native(rect), palette::palette(theme.id()));
     }
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool {
         let slider = egui::Slider::new(at, 0..=last)
@@ -1260,10 +1308,7 @@ impl Parts for egui::Ui {
             .changed()
     }
     fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool {
-        let on = self.is_enabled();
-        let r = self.color_edit_button_srgb(rgb);
-        r.widget_info(|| WidgetInfo::labeled(WidgetType::ColorButton, on, label));
-        r.on_hover_text(label).changed()
+        components::color::opaque_color_field(self, rgb, A11y(label)).changed()
     }
     fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
         components::stepped_slider(self, label, stops, chosen)

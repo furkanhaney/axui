@@ -821,6 +821,81 @@ mod desktop {
     }
 
     #[test]
+    fn a_part_in_another_theme_leaves_the_page_in_its_own() {
+        use axui::app::hosted::Frame;
+        use axui::design::{palette, theme::Theme};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        palette::set_current_theme(Theme::DARK.id());
+        let mut inks = Vec::new();
+        let draw = |ui: &mut Ui<'_>| {
+            let frame = Frame {
+                ground: Ink::PAGE,
+                edge: None,
+                radius: 4.,
+                padding: 8.,
+            };
+            ui.themed(Theme::LIGHT.id(), |ui| {
+                inks.push(palette::current_theme());
+                ui.framed(frame, |ui| ui.label("Light"));
+            });
+            inks.push(palette::current_theme());
+        };
+        let shapes = frame(&ctx, Vec::new(), draw, true).shapes;
+        assert_eq!(inks, [Theme::LIGHT.id(), Theme::DARK.id()]);
+        let light = palette::palette(Theme::LIGHT.id()).bg;
+        assert!(shapes
+            .iter()
+            .any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == light)));
+    }
+
+    #[test]
+    fn a_painted_choice_tells_one_click_from_two() {
+        let ctx = egui::Context::default();
+        let on = Pos2::new(20., 20.);
+        let (mut one, mut two) = (0, 0);
+        let mut events = vec![Vec::new()];
+        for _ in 0..2 {
+            events.push(button(on, true));
+            events.push(button(on, false));
+        }
+        for events in events {
+            let draw = |ui: &mut Ui<'_>| {
+                let row = ui.painted_choice(60., 40., "Forest", false, |_, _, _| {});
+                one += usize::from(row.clicked);
+                two += usize::from(row.double_clicked);
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        assert_eq!((one, two), (2, 1));
+    }
+
+    #[test]
+    fn a_settings_card_answers_its_lines() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let (mut switched, mut picked) = (0, Vec::new());
+        for events in [
+            Vec::new(),
+            key(Key::Tab, true),
+            key(Key::Space, true),
+            key(Key::Tab, true),
+            key(Key::Tab, true),
+            key(Key::Space, true),
+        ] {
+            let draw = |ui: &mut Ui<'_>| {
+                ui.section_card(None, "Look", |ui| {
+                    switched += usize::from(ui.switch_line("Compact", None, false));
+                    let modes = [("Light", true), ("Dark", false)];
+                    picked.extend(ui.choice_line("mode", "Mode", None, &modes));
+                });
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        assert_eq!((switched, picked), (1, vec![1]));
+    }
+
+    #[test]
     fn a_tip_shows_over_a_button_and_leaves_it_working() {
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);
