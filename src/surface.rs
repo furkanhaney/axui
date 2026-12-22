@@ -19,12 +19,19 @@
 //!   a page must choose labels that fit.
 //! - **Activation.** [`Surface::tile`] answers `true` in one frame per press,
 //!   on release of the primary button. A disabled page never activates.
+//! - **Clicks.** A press is a click if it is let go on what it began on. The
+//!   host may call it off when the pointer strayed or the press was very long,
+//!   so a page must not count on either limit.
+//! - **Frames.** A frame follows every input, and another follows that one, so
+//!   what a page changes late in a frame shows without its asking. A page asks
+//!   for frames only to show time passing.
 //! - **Focus.** Where the host has keyboard focus, tiles take it in the order
 //!   they are drawn, show it, and activate on Enter or Space. A readout never
 //!   takes focus.
 //! - **Pictures.** A picture is one named thing, however much is painted in
 //!   it, and nothing painted leaves its rectangle. A picture takes no focus
-//!   and no clicks; a target takes both, and its moves need keys as well.
+//!   and no clicks: like a readout or a named part, it leaves them to what is
+//!   under it. A target takes both, and its moves need keys as well.
 //! - **Accessibility.** Where the host has an accessibility tree, a tile is a
 //!   button named by its label, and a readout exposes its name and value.
 
@@ -118,9 +125,16 @@ pub enum Role {
     Danger,
     /// A ground that says something went wrong here.
     DangerSoft,
+    /// The ground of the thing the pointer is on.
+    HoverGround,
+    /// The ground of the chosen one among several, such as a list's row.
+    ChosenGround,
     /// A colour that belongs to the thing drawn, such as a gem or a flag:
     /// red, green and blue, the same in every theme.
     Own(u8, u8, u8),
+    /// One of the colours that tell a chart's series apart, by its place in
+    /// their fixed order. Places past the eighth are one neutral grey.
+    Series(u8),
 }
 
 /// A role and how opaque it is, from 0 to 255.
@@ -144,6 +158,8 @@ impl Ink {
     pub const GOOD: Ink = Ink::of(Role::Good);
     pub const DANGER: Ink = Ink::of(Role::Danger);
     pub const DANGER_SOFT: Ink = Ink::of(Role::DangerSoft);
+    pub const HOVER_GROUND: Ink = Ink::of(Role::HoverGround);
+    pub const CHOSEN_GROUND: Ink = Ink::of(Role::ChosenGround);
 
     pub const fn of(role: Role) -> Ink {
         Ink { role, alpha: 255 }
@@ -236,9 +252,27 @@ pub enum Style {
     Title,
     /// A short heading inside a picture.
     Heading,
+    /// Small spaced capitals, for a tag or the name over a group.
+    Overline,
+    /// The words on a button.
+    Control,
+    /// Ordinary reading text.
+    Body,
+    /// Fixed-width text, for codes and columns of figures.
+    Code,
     Note,
     /// The smallest text, such as an axis label or a pencil mark.
     Caption,
+}
+
+/// Which part of a text lies on the point given for it, one way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// Its left or top edge.
+    Start,
+    Middle,
+    /// Its right or bottom edge.
+    End,
 }
 
 /// Paints one picture. Coordinates are the page's own, as in [`Surface`].
@@ -263,6 +297,29 @@ pub trait Canvas {
     /// One line in one of the host's styles, `scale` times its usual size,
     /// centred on a point.
     fn styled(&mut self, center: Point, style: Style, scale: f32, text: &str, ink: Ink);
+    /// [`Canvas::styled`] with a chosen part of the text on `at`: `sides` says
+    /// which, across and then down.
+    fn write(
+        &mut self,
+        at: Point,
+        sides: (Side, Side),
+        style: Style,
+        scale: f32,
+        text: &str,
+        ink: Ink,
+    );
+    /// The width and height one line takes in a style at its usual size.
+    fn measure(&mut self, style: Style, text: &str) -> (f32, f32) {
+        self.measure_scaled(style, 1.0, text)
+    }
+    /// [`Canvas::measure`] at `scale` times the usual size. Letters are fitted
+    /// to pixels, so this is not quite `scale` times the usual measure.
+    fn measure_scaled(&mut self, style: Style, scale: f32, text: &str) -> (f32, f32);
+    /// A line through `points` in order, `width` thick and bending without gaps.
+    fn path(&mut self, points: &[Point], width: f32, ink: Ink);
+    /// Filled triangles, for any area that is not a [`Canvas::shape`]. Ones
+    /// that share an edge show no seam, even in a translucent ink.
+    fn triangles(&mut self, corners: &[[Point; 3]], ink: Ink);
     /// One line of text in the host's title style, centred on a point.
     fn title(&mut self, center: Point, text: &str, ink: Ink);
 }
@@ -289,6 +346,8 @@ pub struct Stroke {
     /// Where the pointer is while a button is held, wherever it was pressed
     /// and even once it has left the target. None ends the stroke.
     pub held: Option<Point>,
+    /// How far the wheel turned over the target, in points: down is negative.
+    pub wheel: f32,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Press {
@@ -297,11 +356,30 @@ pub struct Press {
     pub other: bool,
 }
 
+/// What the pointer does over a [`Pictures::grab_target`] this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grab {
+    pub hover: Option<Point>,
+    /// Where the primary button clicked, if it was not a drag.
+    pub click: Option<Point>,
+    /// How far a drag that began here moved since the last frame, across and
+    /// then down.
+    pub moved: (f32, f32),
+    /// How far the wheel turned over the target, in points: down is negative.
+    pub wheel: f32,
+    /// The factor a pinch, or the wheel with Ctrl, asks to zoom by; 1 is none.
+    pub zoom: f32,
+}
+
 /// A host that can show pictures as well as controls.
 pub trait Pictures: Surface {
     /// Shows a picture named `name` for assistive technology, clipped to
     /// `rect`. `paint` is called once.
     fn picture(&mut self, rect: Rect, name: &str, paint: &mut dyn FnMut(&mut dyn Canvas));
+    /// Where the pointer rests over `rect`, if nothing covers it. This claims
+    /// nothing: use it for a picture that says more where it is pointed at,
+    /// such as a chart, and only for what is also said elsewhere.
+    fn hovering(&self, rect: Rect) -> Option<Point>;
     /// A picture that takes clicks, such as a game board. This claims its
     /// place and name and draws nothing, so the page can act on a click and
     /// then [`Pictures::paint`] the outcome in the same frame. The page must
@@ -310,6 +388,9 @@ pub trait Pictures: Surface {
     /// A [`Pictures::target`] for strokes that begin on the press and follow
     /// the pointer, such as filling squares in a grid.
     fn stroke_target(&mut self, rect: Rect, name: &str) -> Stroke;
+    /// A [`Pictures::target`] for a picture larger than its room, such as a
+    /// map, that is dragged and zoomed.
+    fn grab_target(&mut self, rect: Rect, name: &str) -> Grab;
     /// Names one part of a picture, such as a board's cell, for assistive
     /// technology and for whoever rests the pointer on it. It draws nothing
     /// and leaves clicks to the target it lies on.

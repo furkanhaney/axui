@@ -1,24 +1,56 @@
 //! Keys as the windowing library names them, to the ones a page knows.
-use super::input::{Code, Side};
-use crate::app::hosted::Key;
-use winit::event::KeyEvent;
-use winit::keyboard::{Key as Logical, KeyCode, NamedKey, PhysicalKey};
+use super::input::{Mods, Side};
+use crate::app::hosted::{Cursor, Key, KeyMove};
+use winit::event::{ElementState, KeyEvent};
+use winit::keyboard::{Key as Logical, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::window::{CursorIcon, ResizeDirection};
 
-/// What was typed, or where the key sits when that is no letter a page
-/// listens for: Ctrl+N must work on a Greek or Hebrew layout too.
-pub fn code(event: &KeyEvent) -> Code {
+/// What was typed, or where the key sits when that is nothing a page listens
+/// for: Ctrl+N must work on a Greek or Hebrew layout too.
+pub fn key(event: &KeyEvent) -> Key {
     let named = match &event.logical_key {
-        Logical::Named(NamedKey::Tab) => return Code::Tab,
         Logical::Named(named) => name(*named),
         Logical::Character(text) => text.chars().next().and_then(character),
         _ => None,
     };
-    let placed = || match event.physical_key {
+    named.unwrap_or_else(|| place_of(event))
+}
+
+/// The key at this place on a US keyboard.
+fn place_of(event: &KeyEvent) -> Key {
+    let place = match event.physical_key {
         PhysicalKey::Code(code) => place(code),
         PhysicalKey::Unidentified(_) => None,
     };
-    Code::Of(named.or_else(placed).unwrap_or(Key::Other))
+    place.unwrap_or(Key::Other)
+}
+
+/// The key going down or coming up, for a page that plays the keyboard.
+pub fn moved(event: &KeyEvent, held: ModifiersState) -> KeyMove {
+    let mods = mods(held);
+    KeyMove {
+        place: place_of(event),
+        key: key(event),
+        down: event.state == ElementState::Pressed,
+        repeat: event.repeat,
+        shift: mods.shift,
+        alt: mods.alt,
+        command: mods.command,
+        ctrl: held.control_key(),
+        meta: cfg!(target_os = "macos") && held.super_key(),
+    }
+}
+
+pub fn mods(held: ModifiersState) -> Mods {
+    Mods {
+        command: if cfg!(target_os = "macos") {
+            held.super_key()
+        } else {
+            held.control_key()
+        },
+        shift: held.shift_key(),
+        alt: held.alt_key(),
+    }
 }
 
 fn name(key: NamedKey) -> Option<Key> {
@@ -28,7 +60,22 @@ fn name(key: NamedKey) -> Option<Key> {
         NamedKey::Escape => Key::Escape,
         NamedKey::Delete => Key::Delete,
         NamedKey::Space => Key::Space,
+        NamedKey::Tab => Key::Tab,
+        NamedKey::Insert => Key::Insert,
+        NamedKey::PageUp => Key::PageUp,
+        NamedKey::PageDown => Key::PageDown,
         NamedKey::F1 => Key::F1,
+        NamedKey::F2 => Key::F2,
+        NamedKey::F3 => Key::F3,
+        NamedKey::F4 => Key::F4,
+        NamedKey::F5 => Key::F5,
+        NamedKey::F6 => Key::F6,
+        NamedKey::F7 => Key::F7,
+        NamedKey::F8 => Key::F8,
+        NamedKey::F9 => Key::F9,
+        NamedKey::F10 => Key::F10,
+        NamedKey::F11 => Key::F11,
+        NamedKey::F12 => Key::F12,
         NamedKey::ArrowUp => Key::ArrowUp,
         NamedKey::ArrowDown => Key::ArrowDown,
         NamedKey::ArrowLeft => Key::ArrowLeft,
@@ -80,6 +127,12 @@ fn character(c: char) -> Option<Key> {
         '/' => Key::Slash,
         ' ' => Key::Space,
         '?' => Key::Question,
+        ';' => Key::Semicolon,
+        '\'' => Key::Quote,
+        '[' => Key::OpenBracket,
+        ']' => Key::CloseBracket,
+        '\\' => Key::Backslash,
+        '`' => Key::Backtick,
         _ => return None,
     })
 }
@@ -87,8 +140,52 @@ fn character(c: char) -> Option<Key> {
 fn place(code: KeyCode) -> Option<Key> {
     // The code of a letter or digit is named for it: `KeyN`, `Digit4`.
     let name = format!("{code:?}");
-    let last = name.strip_prefix("Key").or(name.strip_prefix("Digit"))?;
-    last.chars().next().and_then(character)
+    if let Some(last) = name.strip_prefix("Key").or(name.strip_prefix("Digit")) {
+        return last.chars().next().and_then(character);
+    }
+    Some(match code {
+        KeyCode::Enter | KeyCode::NumpadEnter => Key::Enter,
+        KeyCode::Backspace => Key::Backspace,
+        KeyCode::Escape => Key::Escape,
+        KeyCode::Delete => Key::Delete,
+        KeyCode::Insert => Key::Insert,
+        KeyCode::Space => Key::Space,
+        KeyCode::Tab => Key::Tab,
+        KeyCode::Equal => Key::Equals,
+        KeyCode::Minus => Key::Minus,
+        KeyCode::Period => Key::Period,
+        KeyCode::Comma => Key::Comma,
+        KeyCode::Slash => Key::Slash,
+        KeyCode::Semicolon => Key::Semicolon,
+        KeyCode::Quote => Key::Quote,
+        KeyCode::BracketLeft => Key::OpenBracket,
+        KeyCode::BracketRight => Key::CloseBracket,
+        KeyCode::Backslash => Key::Backslash,
+        KeyCode::Backquote => Key::Backtick,
+        KeyCode::ArrowUp => Key::ArrowUp,
+        KeyCode::ArrowDown => Key::ArrowDown,
+        KeyCode::ArrowLeft => Key::ArrowLeft,
+        KeyCode::ArrowRight => Key::ArrowRight,
+        KeyCode::Home => Key::Home,
+        KeyCode::End => Key::End,
+        KeyCode::PageUp => Key::PageUp,
+        KeyCode::PageDown => Key::PageDown,
+        _ => return None,
+    })
+}
+
+/// The system's pointer for one a page asked for; None hides it.
+pub fn pointer(cursor: Cursor) -> Option<CursorIcon> {
+    Some(match cursor {
+        Cursor::Arrow => CursorIcon::Default,
+        Cursor::Hand => CursorIcon::Pointer,
+        Cursor::Crosshair => CursorIcon::Crosshair,
+        Cursor::Grab => CursorIcon::Grab,
+        Cursor::Grabbing => CursorIcon::Grabbing,
+        Cursor::ResizeAcross => CursorIcon::EwResize,
+        Cursor::ResizeDown => CursorIcon::NsResize,
+        Cursor::Hidden => return None,
+    })
 }
 
 fn sides(side: Side) -> (ResizeDirection, CursorIcon) {
@@ -122,6 +219,7 @@ mod tests {
         assert!(character('ñ').is_none());
         assert!(place(KeyCode::KeyN) == Some(Key::N));
         assert!(place(KeyCode::Digit4) == Some(Key::Digit(4)));
-        assert!(place(KeyCode::ArrowUp).is_none());
+        assert!(place(KeyCode::Quote) == Some(Key::Quote));
+        assert!(place(KeyCode::ShiftLeft).is_none());
     }
 }

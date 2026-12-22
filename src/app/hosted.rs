@@ -1,17 +1,26 @@
 //! The app interface Axui owns, for pages in a window. Nothing here or in
 //! `parts` names the toolkit underneath: every call goes through `backend`'s
 //! traits, and `desktop` is the one that implements them today.
+use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
 use crate::components::menu::Menu;
-use crate::components::DialogFooter;
+use crate::components::search;
+use crate::components::shell::{Facet, ShellEvent, ShellState};
+use crate::components::{DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
-use crate::surface::{Canvas, Pictures, Pointer, Readout, Rect, Stroke, Surface, Tile};
+use crate::surface::{
+    Canvas, Grab, Pictures, Point, Pointer, Readout, Rect, Stroke, Surface, Tile,
+};
 use crate::text::strings::Lang;
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::time::Duration;
 
+pub(crate) use desktop::color;
 mod backend;
 mod desktop;
+mod image;
 #[cfg(all(
     feature = "own-backend",
     not(any(target_os = "android", target_arch = "wasm32"))
@@ -19,8 +28,11 @@ mod desktop;
 mod own;
 mod parts;
 use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
-pub use desktop::{host, run, run_with_host};
-pub use parts::{Place, Row, Waker};
+pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
+pub use image::Image;
+pub use parts::{
+    Button, Captured, Charted, Cursor, Entry, Handled, Notice, Place, Row, Span, Taken, Waker,
+};
 
 pub trait App {
     fn frame(&mut self, ctx: &Context<'_>);
@@ -28,7 +40,9 @@ pub trait App {
         Vec::new()
     }
     fn on_menu(&mut self, _id: &str) {}
-    /// The page came to the front, perhaps after a long time hidden.
+    /// The page came to the front, perhaps after a long time hidden: its tab
+    /// was chosen, or its window got the keyboard back. Take up what may have
+    /// changed meanwhile, such as the theme. It may come when nothing has.
     fn on_activate(&mut self, _ctx: &Context<'_>) {}
     /// The picture beside the menus; None is Rasat's own mark.
     fn mark(&self) -> Option<Icon> {
@@ -43,6 +57,16 @@ pub trait App {
     fn language(&self) -> Option<Lang> {
         None
     }
+    /// The window was asked to close. Answer false to keep it open, and show
+    /// why, as with [`Context::close_question`]. Only a window of the app's own asks; a host uses [`App::dirty`].
+    fn may_close(&mut self) -> bool {
+        true
+    }
+    /// Another app opened this one on these things, such as documents.
+    fn open_args(&mut self, _args: Vec<OsString>) {}
+    /// Work that goes on while the page is hidden behind another tab. Draw
+    /// nothing here.
+    fn background(&mut self, _ctx: &Context<'_>) {}
     /// The host is writing what the app wants kept between runs.
     fn save(&self, _saved: &mut Saved<'_>) {}
 }
@@ -86,7 +110,7 @@ pub enum Shortcut {
     Alt,
     Plain,
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Enter,
     Backspace,
@@ -102,12 +126,33 @@ pub enum Key {
     Space,
     Question,
     F1,
+    F5,
     ArrowUp,
     ArrowDown,
     ArrowLeft,
     ArrowRight,
     Home,
     End,
+    Tab,
+    Insert,
+    PageUp,
+    PageDown,
+    F2,
+    F3,
+    F4,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+    Semicolon,
+    Quote,
+    OpenBracket,
+    CloseBracket,
+    Backslash,
+    Backtick,
     Other,
     A,
     B,
@@ -140,6 +185,26 @@ pub enum Input {
     Character(char),
     Press(Key),
 }
+/// A key that went down or came up, for a page that plays the keyboard rather
+/// than types on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyMove {
+    /// The key at this place on a US keyboard, whatever the person's own
+    /// layout prints on it.
+    pub place: Key,
+    /// What the person's layout makes of it.
+    pub key: Key,
+    pub down: bool,
+    /// The system pressed it again because it is being held.
+    pub repeat: bool,
+    pub shift: bool,
+    pub alt: bool,
+    /// Ctrl, or Command on a Mac.
+    pub command: bool,
+    pub ctrl: bool,
+    /// Command on a Mac. Other desktops keep this key to themselves.
+    pub meta: bool,
+}
 
 /// A backend may call what it draws with more than once; the app's own
 /// closures run once.
@@ -156,6 +221,8 @@ impl Context<'_> {
     fn panel(&self, panel: Panel<'_>, draw: impl FnOnce(&mut Ui<'_>)) {
         self.0.panel(panel, &mut once(draw));
     }
+    /// Whether this shortcut was pressed; it is then nobody else's.
+    /// [`Shortcut::Command`] with C or X is also the system's Copy or Cut.
     pub fn consume(&self, modifier: Shortcut, key: Key) -> bool {
         self.0.consume(modifier, key)
     }
@@ -170,6 +237,10 @@ impl Context<'_> {
     pub fn set_theme(&self, theme: Theme) {
         self.0.set_theme(theme);
     }
+    /// Whether a menu or a list of choices is open over the page.
+    pub fn menu_open(&self) -> bool {
+        self.0.menu_open()
+    }
     /// A strip across the page, as tall as its content. Draw bands before the
     /// body, which takes the room they leave.
     pub fn band(&self, id: &str, edge: Edge, draw: impl FnOnce(&mut Ui<'_>)) {
@@ -178,8 +249,48 @@ impl Context<'_> {
     pub fn close(&self) {
         self.0.close();
     }
+    /// Gives the app's own window the whole screen, or takes it back.
+    pub fn set_fullscreen(&self, on: bool) {
+        self.0.set_fullscreen(on);
+    }
+    /// Names the app's own window, as the desktop lists it. A host keeps its
+    /// own name.
+    pub fn set_title(&self, title: &str) {
+        self.0.set_title(title);
+    }
+    /// Files the person dropped on the page this frame.
+    pub fn dropped_files(&self) -> Vec<PathBuf> {
+        self.0.dropped_files()
+    }
+    /// A message over the page's corner that does not stop the person. Draw it
+    /// each frame while it lasts. Answers whether they sent it away.
+    pub fn notice(&self, notice: &Notice<'_>) -> bool {
+        self.0.notice(notice)
+    }
+    /// A band with a search and a sheet of filters, for a page of data.
+    /// `facets` are the filters, `state` what is typed and picked, `search`
+    /// what the search is about.
+    pub fn filter_band(
+        &self,
+        mark: Icon,
+        facets: &[Facet],
+        state: &mut ShellState,
+        search: &search::Context,
+    ) -> ShellEvent {
+        self.0.filter_band(mark, facets, state, search)
+    }
+    /// The card that asks what to do with unsaved work, over the page. Draw it
+    /// each frame until it answers, then keep, discard or stay.
+    pub fn close_question(&self, prompt: &ClosePrompt<'_>) -> Option<CloseChoice> {
+        self.0.close_question(prompt)
+    }
     pub fn input(&self) -> Vec<Input> {
         self.0.input()
+    }
+    /// The keys that went down or came up this frame, in order. A key let go
+    /// while the window is not focused may never be reported up.
+    pub fn key_moves(&self) -> Vec<KeyMove> {
+        self.0.key_moves()
     }
     pub fn body(&self, disabled: bool, draw: impl FnOnce(&mut Ui<'_>)) {
         self.panel(Panel::Body { disabled }, draw);
@@ -198,6 +309,11 @@ impl Context<'_> {
     pub fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: impl FnOnce(&mut Ui<'_>)) {
         self.0.sheet(id, title, open, &mut once(draw));
     }
+    /// A question the page waits on, `width` wide. Answers whether the person
+    /// asked to leave it, with Escape or a press outside.
+    pub fn dialog(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) -> bool {
+        self.0.dialog(id, width, &mut once(draw))
+    }
     pub fn capture(&self, h: &mut Harness) -> bool {
         self.0.capture(h, true)
     }
@@ -211,6 +327,7 @@ impl Context<'_> {
 pub struct Ui<'a>(&'a mut dyn Parts);
 pub struct FieldResponse {
     pub changed: bool,
+    /// Enter was pressed in it.
     pub submitted: bool,
 }
 impl Ui<'_> {
@@ -259,12 +376,60 @@ impl Ui<'_> {
     }
     /// A toolbar button. `label` is also its accessible name.
     pub fn tool_button(&mut self, icon: Icon, label: &str, tooltip: &str) -> bool {
+        self.tool(icon, label, tooltip, ToolbarActionKind::Neutral)
+    }
+    /// [`Ui::tool_button`] that stands out: the main action, or a dangerous one.
+    pub fn tool(
+        &mut self,
+        icon: Icon,
+        label: &str,
+        tooltip: &str,
+        kind: ToolbarActionKind,
+    ) -> bool {
+        self.tool_named(icon, label, label, tooltip, kind)
+    }
+    /// [`Ui::tool`] whose accessible `name` says more than its label, such as
+    /// what an "Edit" beside each of many things edits. The label must be part
+    /// of the name, so that it can be spoken to press the button.
+    pub fn tool_named(
+        &mut self,
+        icon: Icon,
+        label: &str,
+        name: &str,
+        tooltip: &str,
+        kind: ToolbarActionKind,
+    ) -> bool {
         let tool = Control::Tool {
             icon,
             label,
+            name,
             tooltip,
+            kind,
         };
         self.0.press(tool).clicked
+    }
+    /// [`Ui::tool_button`] that stays pressed while `on`.
+    pub fn tool_toggle(&mut self, icon: Icon, label: &str, tooltip: &str, on: bool) -> bool {
+        self.tool_toggle_named(icon, label, label, tooltip, on)
+    }
+    /// [`Ui::tool_toggle`] with a longer accessible name, as in
+    /// [`Ui::tool_named`].
+    pub fn tool_toggle_named(
+        &mut self,
+        icon: Icon,
+        label: &str,
+        name: &str,
+        tooltip: &str,
+        on: bool,
+    ) -> bool {
+        let toggle = Control::ToolToggle {
+            icon,
+            label,
+            name,
+            tooltip,
+            on,
+        };
+        self.0.press(toggle).clicked
     }
     pub fn button(&mut self, width: f32, label: &str) -> bool {
         let primary = false;
@@ -289,6 +454,10 @@ impl Ui<'_> {
     pub fn copy_text(&self, value: String) {
         self.0.copy_text(value);
     }
+    /// Opens an address in whatever program the person uses for it.
+    pub fn open_url(&self, url: &str) {
+        self.0.open_url(url);
+    }
     pub fn field(&mut self, label: &str, text: &mut String, limit: usize) -> FieldResponse {
         self.0.field(Field::Labelled { label, limit }, text)
     }
@@ -309,11 +478,17 @@ impl Pictures for Ui<'_> {
     fn picture(&mut self, rect: Rect, name: &str, paint: &mut dyn FnMut(&mut dyn Canvas)) {
         self.0.picture(rect, name, paint);
     }
+    fn hovering(&self, rect: Rect) -> Option<Point> {
+        self.0.hovering(rect)
+    }
     fn target(&mut self, rect: Rect, name: &str) -> Pointer {
         self.0.target(rect, name)
     }
     fn stroke_target(&mut self, rect: Rect, name: &str) -> Stroke {
         self.0.stroke_target(rect, name)
+    }
+    fn grab_target(&mut self, rect: Rect, name: &str) -> Grab {
+        self.0.grab_target(rect, name)
     }
     fn part(&mut self, rect: Rect, name: &str) {
         self.0.part(rect, name);

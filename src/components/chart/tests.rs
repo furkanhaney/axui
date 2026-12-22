@@ -207,10 +207,17 @@ fn the_palette_has_eight_distinct_slots_and_grey_past_them() {
 
 #[test]
 fn a_series_colour_overrides_its_slot() {
+    let slot = Ink::of(crate::surface::Role::Series(3));
+    let third = Series {
+        id: "bronze",
+        samples: &[],
+        color: Some(slot),
+    };
+    assert_eq!(color_of(&third, 0), categorical(3));
     let s = Series {
         id: "gold",
         samples: &[],
-        color: Some(Color32::from_rgb(1, 2, 3)),
+        color: Some(Ink::of(crate::surface::Role::Own(1, 2, 3))),
     };
     assert_eq!(color_of(&s, 0), Color32::from_rgb(1, 2, 3));
     let plain = Series {

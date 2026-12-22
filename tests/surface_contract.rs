@@ -34,6 +34,8 @@ fn the_hosted_interface_names_no_toolkit() {
         ("hosted.rs", include_str!("../src/app/hosted.rs")),
         ("backend.rs", include_str!("../src/app/hosted/backend.rs")),
         ("parts.rs", include_str!("../src/app/hosted/parts.rs")),
+        ("image.rs", include_str!("../src/app/hosted/image.rs")),
+        ("drawing.rs", include_str!("../src/design/icons/drawing.rs")),
     ] {
         let mut found = leaks(source);
         found.retain(|(_, word)| !["std", "crate", "super"].contains(&word.as_str()));
@@ -57,10 +59,12 @@ fn the_scan_catches_a_leak() {
 
 #[cfg(feature = "app")]
 mod desktop {
-    use axui::app::hosted::Ui;
     #[cfg(feature = "accesskit")]
-    use axui::app::hosted::{Context, Place};
-    use axui::surface::{Grid, Ink, Pictures, Point, Readout, Rect, Role, Surface, Tile, Tone};
+    use axui::app::hosted::Place;
+    use axui::app::hosted::{Context, Image, Span, Ui};
+    use axui::design::typography::Token;
+    use axui::surface::{Grab, Grid, Ink, Pictures, Point, Readout, Rect, Role, Side, Style};
+    use axui::surface::{Surface, Tile, Tone};
     use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 
     const AREA: Rect = Rect {
@@ -418,6 +422,517 @@ mod desktop {
     }
 
     #[test]
+    fn a_stroke_target_feels_the_wheel_only_under_the_pointer() {
+        for (y, turned) in [(50., true), (200., false)] {
+            let ctx = egui::Context::default();
+            let wheel = Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0., -40.),
+                modifiers: Modifiers::NONE,
+            };
+            let moved = Event::PointerMoved(Pos2::new(60., y));
+            let mut sum = 0.;
+            for events in [vec![moved.clone()], vec![moved], vec![wheel]] {
+                let draw = |ui: &mut Ui<'_>| sum += ui.stroke_target(AREA, "Grid").wheel;
+                let _ = frame(&ctx, events, draw, true);
+            }
+            assert_eq!(sum < 0., turned, "at {y}: {sum}");
+        }
+    }
+
+    #[test]
+    fn keys_are_told_by_their_place_and_when_they_come_up() {
+        let event = |pressed, repeat| Event::Key {
+            key: Key::O,
+            physical_key: Some(Key::Semicolon),
+            pressed,
+            repeat,
+            modifiers: Modifiers::SHIFT,
+        };
+        let ctx = egui::Context::default();
+        let mut seen = Vec::new();
+        for events in [
+            vec![event(true, false)],
+            vec![event(true, true)],
+            vec![event(false, false)],
+        ] {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                seen.extend(axui::app::hosted::Context::from(ctx).key_moves());
+            });
+        }
+        assert!(seen
+            .iter()
+            .all(|k| k.place == axui::app::hosted::Key::Semicolon && k.shift && !k.command));
+        let downs: Vec<_> = seen.iter().map(|k| (k.down, k.repeat)).collect();
+        assert_eq!(downs, [(true, false), (true, true), (false, false)]);
+    }
+
+    /// Both ends, the keyboard and a press on the track keep to the steps.
+    #[test]
+    fn an_amount_moves_by_its_step_and_reads_in_the_callers_words() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut value = 40;
+        let mut all = Vec::new();
+        let tab = || key(Key::Tab, true);
+        let batches = [
+            Vec::new(),
+            tab(),
+            key(Key::ArrowRight, true),
+            button(Pos2::new(120., 24.), true),
+            button(Pos2::new(120., 24.), false),
+            key(Key::End, true),
+        ];
+        let mut read = Vec::new();
+        for events in batches {
+            let draw = |ui: &mut Ui<'_>| {
+                ui.amount("Volume", &mut value, 0..=100, 5, |v| format!("%{v}"));
+            };
+            let output = frame(&ctx, events, draw, true);
+            read = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect();
+            all.push(value);
+        }
+        assert_eq!(all[..3], [40, 40, 45]);
+        assert!(all[4] != 45 && all[4] % 5 == 0, "{all:?}");
+        assert_eq!(all[5], 100);
+        assert_eq!(read, ["%100"]);
+    }
+
+    #[test]
+    fn a_ruled_line_lights_up_even_under_its_own_button() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut lights = Vec::new();
+        for x in [30., 390.] {
+            for _ in 0..2 {
+                let moved = vec![Event::PointerMoved(Pos2::new(x, 26.))];
+                let draw = |ui: &mut Ui<'_>| {
+                    ui.region(200., 60., |ui| {
+                        ui.ruled(8., 6., |ui| {
+                            ui.tool_named(
+                                axui::design::icons::Icon::Pen,
+                                "Edit",
+                                "Edit this item",
+                                "",
+                                axui::components::ToolbarActionKind::Neutral,
+                            );
+                        });
+                    });
+                };
+                let output = frame(&ctx, moved, draw, true);
+                let lit = output.shapes.iter().any(|s| match &s.shape {
+                    egui::Shape::Rect(r) => r.rect.width() == 200. && r.fill.a() > 0,
+                    _ => false,
+                });
+                lights.push(lit);
+            }
+        }
+        assert_eq!([lights[1], lights[3]], [true, false]);
+    }
+
+    /// A press on the button belongs to the button, anywhere else to the row.
+    #[test]
+    fn a_handle_is_pressed_except_on_its_own_buttons() {
+        use axui::components::menu::Item;
+        let menu = [Item::action("copy", "Copy")];
+        for (x, command, on_row) in [(300., true, true), (20., false, false)] {
+            let ctx = egui::Context::default();
+            axui::design::typography::install_fonts(&ctx);
+            let at = Pos2::new(x, 20.);
+            let mut press = button(at, true);
+            let mut release = button(at, false);
+            for event in press.iter_mut().chain(&mut release) {
+                if let Event::PointerButton { modifiers, .. } = event {
+                    modifiers.command = command;
+                }
+            }
+            let (mut row, mut inner) = (Vec::new(), 0);
+            for events in [Vec::new(), press, release, Vec::new()] {
+                let input = egui::RawInput {
+                    modifiers: Modifiers {
+                        command,
+                        ..Modifiers::NONE
+                    },
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        Pos2::ZERO,
+                        egui::vec2(400., 300.),
+                    )),
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let done = Ui::from(ui).handle(30., "Row", &menu, |ui| {
+                            inner += usize::from(ui.chip("Stop", false));
+                        });
+                        if done.clicked {
+                            row.push((done.command, done.shift));
+                        }
+                    });
+                });
+            }
+            assert_eq!(inner, usize::from(!on_row));
+            assert_eq!(row, if on_row { vec![(true, false)] } else { vec![] });
+        }
+    }
+
+    #[test]
+    fn a_handles_menu_opens_with_the_other_button_and_names_its_choice() {
+        use axui::components::menu::Item;
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let menu = [
+            Item::action("copy", "Copy output"),
+            Item::action("kill", "Kill"),
+        ];
+        let other = |pressed| Event::PointerButton {
+            pos: Pos2::new(200., 20.),
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let moved = Event::PointerMoved(Pos2::new(200., 20.));
+        let mut opened = false;
+        for events in [vec![moved], vec![other(true)], vec![other(false)]] {
+            let draw = |ui: &mut Ui<'_>| {
+                opened |= ui.handle(30., "Row", &menu, |_| {}).other_clicked;
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        assert!(opened);
+        let mut chosen = None;
+        let mut at = None;
+        for step in 0..5 {
+            let events = match (step, at) {
+                (3, Some(at)) => button(at, true),
+                (4, Some(at)) => button(at, false),
+                _ => Vec::new(),
+            };
+            let draw = |ui: &mut Ui<'_>| {
+                chosen = chosen
+                    .take()
+                    .or(ui.handle(30., "Row", &menu, |_| {}).chosen);
+            };
+            let output = frame(&ctx, events, draw, true);
+            at = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "Kill" => {
+                        Some(t.pos + t.galley.size() / 2.)
+                    }
+                    _ => None,
+                })
+                .or(at);
+        }
+        assert_eq!(chosen.as_deref(), Some("kill"));
+    }
+
+    /// The end stays in view as lines come, and what was scrolled to does not
+    /// move once the person has scrolled up.
+    #[test]
+    fn a_log_stays_at_its_end_until_it_is_scrolled_up() {
+        let ctx = egui::Context::default();
+        let mut lines = 10;
+        let mut top = Vec::new();
+        let wheel = |y| Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0., y),
+            modifiers: Modifiers::NONE,
+        };
+        for step in 0..60 {
+            let mut events = vec![Event::PointerMoved(Pos2::new(100., 60.))];
+            if step == 20 {
+                events.push(wheel(60.));
+            }
+            lines += 1;
+            let draw = |ui: &mut Ui<'_>| {
+                ui.log("log", 100., |ui| {
+                    let first = ui.claim(50., 0.).y;
+                    for _ in 0..lines {
+                        ui.claim(50., 20.);
+                    }
+                    top.push((first, ui.visible().y));
+                });
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        let end = |i: usize| top[i].0;
+        assert!(end(15) < end(5) - 100., "follows: {top:?}");
+        assert!((end(59) - end(50)).abs() < 1., "holds: {top:?}");
+    }
+
+    #[test]
+    fn a_pan_moves_both_ways_and_says_what_shows() {
+        let ctx = egui::Context::default();
+        let mut seen = Vec::new();
+        for step in 0..30 {
+            let mut events = vec![Event::PointerMoved(Pos2::new(100., 60.))];
+            if step == 3 {
+                events.push(Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(-50., -70.),
+                    modifiers: Modifiers::NONE,
+                });
+            }
+            let draw = |ui: &mut Ui<'_>| {
+                ui.region(200., 100., |ui| {
+                    ui.pan("pan", |ui| {
+                        let all = ui.claim(900., 800.);
+                        let view = ui.visible();
+                        seen.push((view.x - all.x, view.y - all.y));
+                    });
+                });
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        let (first, last) = (seen[2], seen[29]);
+        assert!((last.0 - first.0 - 50.).abs() < 1., "{first:?} {last:?}");
+        assert!((last.1 - first.1 - 70.).abs() < 1., "{first:?} {last:?}");
+    }
+
+    #[test]
+    fn a_trail_has_every_place_between_two_frames() {
+        let ctx = egui::Context::default();
+        let moves = [(10., 10.), (40., 90.), (80., 20.)];
+        let events = moves.map(|(x, y)| Event::PointerMoved(Pos2::new(x, y)));
+        let mut trail = Vec::new();
+        let _ = frame(&ctx, events.to_vec(), |ui| trail = ui.trail(), true);
+        assert_eq!(trail, moves.map(|(x, y)| Point::new(x, y)));
+    }
+
+    #[test]
+    fn the_systems_copy_is_the_copy_shortcut_and_is_taken_once() {
+        use axui::app::hosted::{Context, Key, Shortcut};
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            events: vec![Event::Copy],
+            ..Default::default()
+        };
+        let mut taken = Vec::new();
+        let _ = ctx.run(input, |ctx| {
+            let page = Context::from(ctx);
+            for (modifier, key) in [
+                (Shortcut::Plain, Key::C),
+                (Shortcut::Command, Key::X),
+                (Shortcut::Command, Key::C),
+                (Shortcut::Command, Key::C),
+            ] {
+                taken.push(page.consume(modifier, key));
+            }
+        });
+        assert_eq!(taken, [false, false, true, false]);
+    }
+
+    #[test]
+    fn the_unsaved_question_answers_with_what_was_pressed() {
+        use axui::app::close_guard::{CloseChoice, ClosePrompt};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let prompt = ClosePrompt::new("Save it?")
+            .choice(CloseChoice::Save, "Save")
+            .choice(CloseChoice::Discard, "Throw away");
+        let mut at = None;
+        let mut answer = None;
+        for step in 0..6 {
+            let events = match (step, at) {
+                (4, Some(at)) => button(at, true),
+                (5, Some(at)) => button(at, false),
+                _ => Vec::new(),
+            };
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                let page = axui::app::hosted::Context::from(ctx);
+                answer = answer.or(page.close_question(&prompt));
+            });
+            at = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "Throw away" => {
+                        Some(t.pos + t.galley.size() / 2.)
+                    }
+                    _ => None,
+                })
+                .or(at);
+        }
+        assert_eq!(answer, Some(CloseChoice::Discard));
+    }
+
+    #[test]
+    fn a_notice_is_sent_away_by_its_button() {
+        use axui::app::hosted::{Context, Notice};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let (mut at, mut gone) = (None, false);
+        for step in 0..6 {
+            let events = match (step, at) {
+                (4, Some(at)) => button(at, true),
+                (5, Some(at)) => button(at, false),
+                _ => Vec::new(),
+            };
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.body(false, |ui| ui.label("Page"));
+                gone |= page.notice(&Notice {
+                    id: "loading",
+                    message: "Still reading",
+                    error: None,
+                    dismiss: "Dismiss",
+                    remaining: None,
+                });
+            });
+            at = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "Dismiss" => {
+                        Some(t.pos + t.galley.size() / 2.)
+                    }
+                    _ => None,
+                })
+                .or(at);
+            assert!(step < 5 || gone, "{at:?}");
+            assert!(step >= 5 || !gone);
+        }
+    }
+
+    #[test]
+    fn a_stacked_chart_says_which_band_is_pointed_at() {
+        use axui::components::chart::{ChartSpec, Series};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let (low, high) = ([(0., 10.), (1., 10.)], [(0., 30.), (1., 30.)]);
+        let series = [("low", &low), ("high", &high)].map(|(id, samples)| Series {
+            id,
+            samples,
+            color: None,
+        });
+        let spec = ChartSpec {
+            series: &series,
+            x_label: &|x| x.to_string(),
+            caption: None,
+            accessible_name: "Lines",
+            compact: false,
+            x_ticks: None,
+        };
+        let mut seen = Vec::new();
+        for y in [172., 172., 60., 60.] {
+            let moved = vec![Event::PointerMoved(Pos2::new(200., y))];
+            let draw = |ui: &mut Ui<'_>| seen.push(ui.chart(200., true, &spec));
+            let _ = frame(&ctx, moved, draw, true);
+        }
+        assert_eq!((seen[1].series, seen[1].value), (Some(0), Some(10.)));
+        assert_eq!((seen[3].series, seen[3].value), (Some(1), Some(30.)));
+        assert_eq!(seen[3].room.height, 200.);
+    }
+
+    /// Arrows and Escape go to it like any key; Tab still lets go.
+    #[test]
+    fn a_part_that_captures_input_holds_it_until_let_go() {
+        use axui::app::hosted::{Button, Key as K, Taken};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let on = Pos2::new(60., 50.);
+        let steps = [
+            (Vec::new(), false),
+            (button(on, true), true),
+            (button(on, false), true),
+            (key(Key::ArrowUp, true), true),
+            (key(Key::Escape, true), true),
+            (vec![Event::Text("ğü".to_owned())], true),
+            (key(Key::F7, false), true),
+            (key(Key::Tab, true), false),
+            (Vec::new(), false),
+            (button(on, true), true),
+            (button(on, false), true),
+            (button(Pos2::new(300., 250.), true), false),
+        ];
+        let mut seen = Vec::new();
+        for (step, (events, held)) in steps.into_iter().enumerate() {
+            let mut now = None;
+            let draw = |ui: &mut Ui<'_>| {
+                now = Some(ui.capture_input(AREA, "Screen"));
+                ui.chip("After", false);
+            };
+            let _ = frame(&ctx, events, draw, true);
+            let now = now.expect("it was drawn");
+            assert_eq!(now.held, held, "step {step}");
+            seen.push(now);
+        }
+        let down = |i: usize| match &seen[i].events[..] {
+            [Taken::Key(k)] => (k.key, k.down),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(down(3), (K::ArrowUp, true));
+        assert_eq!(down(4), (K::Escape, true));
+        assert_eq!(down(6), (K::F7, false));
+        assert_eq!(seen[5].events, [Taken::Text("ğü".to_owned())]);
+        assert_eq!(seen[1].buttons, [true, false, false]);
+        let at = Point::new(60., 50.);
+        let release = Taken::Button {
+            at,
+            button: Button::Primary,
+            down: false,
+        };
+        assert_eq!(seen[2].events, [release]);
+    }
+
+    #[test]
+    fn stops_answer_only_a_new_choice() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let stops = [(-1., "Low"), (0., "Middle"), (1., "High")];
+        let mut answers = Vec::new();
+        for events in [Vec::new(), key(Key::Tab, true), key(Key::ArrowRight, true)] {
+            let draw = |ui: &mut Ui<'_>| answers.push(ui.stops("Spin", &stops, 1));
+            let _ = frame(&ctx, events, draw, true);
+        }
+        assert_eq!(answers, [None, None, Some(2)]);
+    }
+
+    #[test]
+    fn text_is_measured_at_the_size_it_is_drawn() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let (mut plain, mut same, mut large) = ((0., 0.), (0., 0.), (0., 0.));
+        let draw = |ui: &mut Ui<'_>| {
+            plain = ui.measure(Style::Body, 1.0, "Words");
+            large = ui.measure(Style::Body, 2.0, "Words");
+            ui.paint(AREA, &mut |c| same = c.measure(Style::Body, "Words"));
+        };
+        let _ = frame(&ctx, Vec::new(), draw, true);
+        assert_eq!(plain, same);
+        assert!((large.0 / plain.0 - 2.0).abs() < 0.1, "{plain:?} {large:?}");
+    }
+
+    #[test]
     fn text_starts_or_ends_at_its_point_and_an_own_colour_is_kept() {
         let ctx = egui::Context::default();
         let own = Ink::of(Role::Own(1, 2, 3));
@@ -509,7 +1024,7 @@ mod desktop {
                     clicks += usize::from(ui.tile(pair().cell(0, 0), tile("Under")));
                 });
                 page.floating("card", Place::BottomRight(10., 10.), |ui| {
-                    ui.popup(8, |ui| {
+                    ui.popup(8.0, |ui| {
                         ui.button(80., "Over");
                     });
                 });
@@ -522,6 +1037,358 @@ mod desktop {
         assert!(walked.contains(&"Over"), "Tab goes in: {focus:?}");
         assert!(walked.contains(&"Under"), "and out: {focus:?}");
         assert_eq!(clicks, 1);
+    }
+
+    /// What a grab target reports for each batch of events, and what
+    /// `hovering` says of the same place.
+    fn grabs(batches: Vec<Vec<Event>>) -> Vec<(Grab, Option<Point>)> {
+        let ctx = egui::Context::default();
+        let mut seen = Vec::new();
+        for events in [vec![Vec::new()], batches].concat() {
+            let draw = |ui: &mut Ui<'_>| {
+                seen.push((ui.grab_target(AREA, "Map"), ui.hovering(AREA)));
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        seen
+    }
+
+    #[test]
+    fn a_grab_is_a_drag_or_a_click_and_never_both() {
+        let (from, to) = (Pos2::new(60., 50.), Pos2::new(100., 40.));
+        let still = grabs(vec![button(from, true), button(from, false), Vec::new()]);
+        let clicks: Vec<Point> = still.iter().filter_map(|(g, _)| g.click).collect();
+        assert_eq!(clicks, [Point::new(60., 50.)]);
+        assert!(still.iter().all(|(g, _)| g.moved == (0., 0.)));
+
+        let drag = grabs(vec![
+            button(from, true),
+            vec![Event::PointerMoved(to)],
+            button(to, false),
+            Vec::new(),
+        ]);
+        let across: f32 = drag.iter().map(|(g, _)| g.moved.0).sum();
+        let down: f32 = drag.iter().map(|(g, _)| g.moved.1).sum();
+        assert_eq!((across, down), (40., -10.));
+        assert!(drag.iter().all(|(g, _)| g.click.is_none()));
+    }
+
+    #[test]
+    fn a_wheel_counts_only_over_the_target() {
+        let turn = |at: Pos2| {
+            let wheel = Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0., -30.),
+                modifiers: Modifiers::NONE,
+            };
+            let seen = grabs(vec![vec![Event::PointerMoved(at)], vec![wheel]]);
+            *seen.last().unwrap()
+        };
+        let (over, hovering) = turn(Pos2::new(60., 50.));
+        assert_eq!((over.wheel, over.zoom), (-30., 1.));
+        assert_eq!(over.hover, Some(Point::new(60., 50.)));
+        assert_eq!(hovering, over.hover);
+        let (off, hovering) = turn(Pos2::new(60., 200.));
+        assert_eq!((off.wheel, off.hover, hovering), (0., None, None));
+    }
+
+    #[test]
+    fn text_lies_on_its_point_by_the_sides_asked_for() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let at = Point::new(120., 50.);
+        for (side, part) in [(Side::Start, 0.), (Side::Middle, 0.5), (Side::End, 1.)] {
+            let mut size = (0., 0.);
+            let draw = |ui: &mut Ui<'_>| {
+                ui.paint(AREA, &mut |canvas| {
+                    size = canvas.measure(Style::Caption, "Lima");
+                    canvas.write(at, (side, side), Style::Caption, 1., "Lima", Ink::STRONG);
+                });
+            };
+            let output = frame(&ctx, Vec::new(), draw, true);
+            let line = texts(&output)[0].1;
+            assert!((line.width() - size.0).abs() < 1., "{line:?} {size:?}");
+            assert!((line.height() - size.1).abs() < 1., "{line:?} {size:?}");
+            let lies = line.min + line.size() * part;
+            assert!((lies.x - at.x).abs() < 1., "{side:?}: {line:?}");
+            assert!((lies.y - at.y).abs() < 1., "{side:?}: {line:?}");
+        }
+    }
+
+    /// Smoothed one by one, neighbouring triangles would show a line between.
+    #[test]
+    fn triangles_are_one_flat_mesh() {
+        let ctx = egui::Context::default();
+        let corner = |x, y| Point::new(x, y);
+        let (a, b) = (corner(30., 35.), corner(90., 65.));
+        let own = Ink::of(Role::Own(1, 2, 3)).at(128);
+        let draw = |ui: &mut Ui<'_>| {
+            ui.paint(AREA, &mut |canvas| {
+                let halves = [[a, corner(90., 35.), b], [a, b, corner(30., 65.)]];
+                canvas.triangles(&halves, own);
+            });
+        };
+        let output = frame(&ctx, Vec::new(), draw, true);
+        let meshes: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Mesh(mesh) => Some(mesh.indices.len()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(meshes, [6]);
+    }
+
+    #[test]
+    fn a_long_list_draws_only_the_rows_in_view() {
+        let ctx = egui::Context::default();
+        let mut drawn = Vec::new();
+        for _ in 0..2 {
+            drawn.clear();
+            let draw = |ui: &mut Ui<'_>| {
+                ui.rows(20., 5., 10_000, |ui, i| {
+                    drawn.push(i);
+                    ui.label("row");
+                });
+            };
+            let _ = frame(&ctx, Vec::new(), draw, true);
+        }
+        assert_eq!(drawn[0], 0);
+        assert!(drawn.windows(2).all(|w| w[1] == w[0] + 1), "{drawn:?}");
+        // 300 points hold twelve rows of 25.
+        assert!((10..=16).contains(&drawn.len()), "{}", drawn.len());
+    }
+
+    #[test]
+    fn a_painted_button_says_when_it_is_pointed_at_and_pressed() {
+        let ctx = egui::Context::default();
+        let at = Pos2::new(40., 20.);
+        let (mut clicks, mut hovers) = (0, Vec::new());
+        for events in [
+            Vec::new(),
+            button(at, true),
+            button(at, false),
+            vec![Event::PointerMoved(Pos2::new(390., 290.))],
+        ] {
+            let mut over = false;
+            let draw = |ui: &mut Ui<'_>| {
+                let hit = ui.painted(100., 40., "Ada", |_, _, row| over = row.pointed);
+                clicks += usize::from(hit);
+            };
+            let _ = frame(&ctx, events, draw, true);
+            hovers.push(over);
+        }
+        assert_eq!(clicks, 1);
+        assert_eq!((hovers[0], hovers[2], hovers[3]), (false, true, false));
+    }
+
+    /// A button over a card is pressed in its place, and by the keyboard too.
+    #[test]
+    fn a_button_over_a_card_is_pressed_alone_by_pointer_and_by_keyboard() {
+        let run = |batches: Vec<Vec<Event>>| {
+            let ctx = egui::Context::default();
+            axui::design::typography::install_fonts(&ctx);
+            let (mut card, mut over, mut next) = (0, 0, Vec::new());
+            for events in [vec![Vec::new(), Vec::new()], batches].concat() {
+                let draw = |ui: &mut Ui<'_>| {
+                    let mut room = AREA;
+                    let hit = ui.painted_card(200., 100., "Card", |_, r, _| room = r);
+                    let pill = Rect {
+                        x: room.x + 100.,
+                        y: room.y + 60.,
+                        width: 60.,
+                        height: 30.,
+                    };
+                    card += usize::from(hit);
+                    over += usize::from(ui.painted_over(pill, "Open", "Open it", |_, _, _| {}));
+                    next.push(ui.room().y);
+                };
+                let _ = frame(&ctx, events, draw, true);
+            }
+            assert!(next.iter().all(|&y| y >= 108.), "the flow goes on below");
+            (card, over)
+        };
+        let click = |at| vec![button(at, true), button(at, false), Vec::new()];
+        assert_eq!(run(click(Pos2::new(130., 80.))), (0, 1));
+        assert_eq!(run(click(Pos2::new(40., 30.))), (1, 0));
+        let tab = || vec![key(Key::Tab, true), key(Key::Tab, false)];
+        let enter = || vec![key(Key::Enter, true), key(Key::Enter, false), Vec::new()];
+        assert_eq!(run([tab(), enter()].concat()), (1, 0));
+        assert_eq!(run([tab(), tab(), enter()].concat()), (0, 1));
+    }
+
+    #[test]
+    fn an_image_is_prepared_once_and_again_when_it_changes() {
+        let ctx = egui::Context::default();
+        let red = [255, 0, 0, 255].repeat(2);
+        assert!(Image::new(2, 2, red.clone()).is_none(), "too few pixels");
+        assert!(Image::new(0, 0, Vec::new()).is_none());
+        let mut image = Image::new(2, 1, red.clone()).unwrap();
+        let mut sent = Vec::new();
+        for n in 0..4 {
+            if n == 2 {
+                assert!(!image.set(3, 1, red.clone()), "refused");
+                assert!(image.set(1, 2, red.clone()));
+            }
+            let output = frame(&ctx, Vec::new(), |ui| ui.image_at(AREA, &image), true);
+            let ours = |id: &egui::TextureId| *id != egui::TextureId::default();
+            let new = output.textures_delta.set.iter().filter(|(id, _)| ours(id));
+            sent.push(new.map(|(_, d)| d.image.size()).collect::<Vec<_>>());
+            assert_eq!(output.textures_delta.free, []);
+        }
+        assert_eq!(sent, [vec![[2, 1]], vec![], vec![[1, 2]], vec![]]);
+        drop(image);
+        let output = frame(&ctx, Vec::new(), |_| {}, true);
+        assert_eq!(
+            output.textures_delta.free.len(),
+            1,
+            "nothing is left behind"
+        );
+    }
+
+    /// Focus on a button is not typing: the page's own keys still work.
+    #[test]
+    fn only_a_text_field_counts_as_typing() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut text = String::new();
+        let mut seen = Vec::new();
+        let tab = || vec![key(Key::Tab, true), key(Key::Tab, false), Vec::new()];
+        for events in [vec![Vec::new()], tab(), tab()].concat() {
+            let draw = |ui: &mut Ui<'_>| {
+                ui.button(90., "Button");
+                ui.entry(120., &mut text, "Field", "");
+            };
+            let _ = frame(&ctx, events, draw, true);
+            let page = Context::from(&ctx);
+            seen.push((page.typing(), page.control_focused()));
+        }
+        assert_eq!(seen[0], (false, false));
+        assert_eq!(seen[3], (false, true), "{seen:?}");
+        assert_eq!(seen[6], (true, false), "{seen:?}");
+    }
+
+    /// A match inside a link splits its text but not the link.
+    #[test]
+    fn a_link_in_prose_answers_its_number_wherever_it_is_pressed() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let span = |text, link, ground| Span {
+            text,
+            ink: Ink::STRONG,
+            ground,
+            link,
+            underline: false,
+        };
+        let spans = [
+            span("Read ", None, None),
+            span("the gar", Some(3), None),
+            span("den", Some(3), Some(Ink::ACCENT)),
+            span(" first.", None, None),
+        ];
+        let mut runs = Vec::new();
+        let read = |ui: &mut Ui<'_>| ui.prose(Token::Body, &spans, false);
+        for _ in 0..2 {
+            let output = frame(&ctx, Vec::new(), |ui| _ = read(ui), true);
+            // The first row alone: a galley's own box takes in the indent.
+            let row = |s: &egui::epaint::ClippedShape| match &s.shape {
+                egui::Shape::Text(t) => Some(
+                    t.galley.rows[0]
+                        .rect_without_leading_space()
+                        .translate(t.pos.to_vec2()),
+                ),
+                _ => None,
+            };
+            runs = output.shapes.iter().filter_map(row).collect();
+        }
+        assert_eq!(runs.len(), 3, "before, the link, after");
+        let press = |at: Pos2| {
+            let mut answer = None;
+            for events in [button(at, true), button(at, false)] {
+                let _ = frame(&ctx, events, |ui| answer = answer.or(read(ui)), true);
+            }
+            answer
+        };
+        let link = runs[1];
+        assert_eq!(press(link.left_center() + egui::vec2(3., 0.)), Some(3));
+        assert_eq!(press(link.right_center() - egui::vec2(3., 0.)), Some(3));
+        assert_eq!(press(runs[0].center()), None);
+    }
+
+    /// What a page is scrolled to is on screen on the next frames.
+    #[test]
+    fn revealed_prose_is_scrolled_into_view() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut seen = false;
+        for n in 0..30 {
+            let output = frame(
+                &ctx,
+                Vec::new(),
+                |ui| {
+                    ui.scroll("page", 200., |ui| {
+                        for i in 0..60 {
+                            let line = format!("line {i}");
+                            let span = Span {
+                                text: &line,
+                                ink: Ink::STRONG,
+                                ground: None,
+                                link: None,
+                                underline: false,
+                            };
+                            ui.prose(Token::Body, &[span], n == 1 && i == 50);
+                        }
+                    });
+                },
+                true,
+            );
+            seen = output.shapes.iter().any(|s| match &s.shape {
+                egui::Shape::Text(t) => t.galley.text() == "line 50" && s.clip_rect.contains(t.pos),
+                _ => false,
+            });
+        }
+        assert!(seen);
+    }
+
+    #[cfg(feature = "accesskit")]
+    #[test]
+    fn a_dialog_is_left_by_escape_and_holds_the_page_back() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let under = Pos2::new(30., 280.);
+        let (mut left, mut clicks) = (Vec::new(), 0);
+        for events in [
+            Vec::new(),
+            Vec::new(),
+            key(Key::Escape, true),
+            button(under, true),
+            button(under, false),
+        ] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(400., 300.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                page.body(false, |ui| {
+                    let low = Rect {
+                        y: 265.,
+                        x: 10.,
+                        ..AREA
+                    };
+                    clicks += usize::from(ui.tile(low, tile("Under")));
+                });
+                left.push(page.dialog("ask", 200., |ui| ui.label("Sure?")));
+            });
+        }
+        assert_eq!(left[..3], [false, false, true]);
+        assert!(left[3..].contains(&true), "a press outside: {left:?}");
+        assert_eq!(clicks, 0);
     }
 
     #[test]

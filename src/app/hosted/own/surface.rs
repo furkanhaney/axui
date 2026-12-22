@@ -1,13 +1,14 @@
 //! The portable drawing contract, `crate::surface`, over the brush.
-use super::brush::{Anchor, Brush, END, MIDDLE, START};
+use super::brush::{overlap, Anchor, Brush, END, MIDDLE, START};
 use super::colors;
-use super::core::Kind;
+use super::core::{Kind, Response};
 use super::input::Button;
 use super::pane::Pane;
 use super::text::Face;
 use crate::design::{palette, typography::Token};
 use crate::surface::{
-    Canvas, Ink, Pictures, Point, Pointer, Press, Readout, Rect, Stroke, Style, Surface, Tile, Tone,
+    Canvas, Grab, Ink, Pictures, Point, Pointer, Press, Readout, Rect, Side, Stroke, Style,
+    Surface, Tile, Tone,
 };
 
 impl Surface for Pane<'_> {
@@ -99,13 +100,67 @@ impl Pictures for Pane<'_> {
                 other: button == Button::Other,
             }),
             held,
+            wheel: self.wheel(&response),
         }
+    }
+    fn hovering(&self, rect: Rect) -> Option<Point> {
+        let seen = overlap(rect, self.clip);
+        self.core.with(|s| s.over(seen))
+    }
+    fn grab_target(&mut self, rect: Rect, name: &str) -> Grab {
+        /// How far a press may go and still be a click.
+        const STRAY: f32 = 6.0;
+        let (id, response) = self.sense(rect, Kind::Picture, name, false);
+        let wheel = self.wheel(&response);
+        self.core.with(|s| {
+            let began = s.pressed_now();
+            let moved = response.drag.map_or((0.0, 0.0), |_| s.moved);
+            let strayed = s.kept.entry(id).or_default();
+            if began {
+                *strayed = 0.0;
+            }
+            *strayed += moved.0.hypot(moved.1);
+            Grab {
+                hover: response.hover,
+                click: response.click.filter(|_| *strayed <= STRAY),
+                moved,
+                wheel,
+                zoom: response.hover.map_or(1.0, |_| s.zoom),
+            }
+        })
     }
     fn part(&mut self, rect: Rect, name: &str) {
         self.sense(rect, Kind::Label, name, true);
+        if self.enabled && self.hovering(rect).is_some() {
+            self.core.with(|s| s.tip(rect, name));
+        }
     }
     fn paint(&mut self, rect: Rect, paint: &mut dyn FnMut(&mut dyn Canvas)) {
         paint(&mut self.brush().within(rect));
+    }
+}
+
+impl Pane<'_> {
+    /// How far the wheel turned over a part, which then has it to itself.
+    fn wheel(&self, response: &Response) -> f32 {
+        if response.hover.is_none() {
+            return 0.0;
+        }
+        self.core.with(|s| std::mem::take(&mut s.wheel.1))
+    }
+}
+
+fn token(style: Style) -> Token {
+    match style {
+        Style::Display => Token::Display,
+        Style::Title => Token::ScreenTitle,
+        Style::Heading => Token::CardTitle,
+        Style::Overline => Token::Overline,
+        Style::Control => Token::Control,
+        Style::Body => Token::Body,
+        Style::Code => Token::Mono,
+        Style::Note => Token::Metadata,
+        Style::Caption => Token::Caption,
     }
 }
 
@@ -135,7 +190,7 @@ impl Canvas for Brush<'_> {
         Brush::shape(self, corners, colors::of(ink));
     }
     fn shape_edge(&mut self, corners: &[Point], width: f32, ink: Ink) {
-        self.path(corners, true, width, colors::of(ink));
+        Brush::path(self, corners, true, width, colors::of(ink));
     }
     fn text(&mut self, center: Point, size: f32, text: &str, ink: Ink) {
         self.words(center, MIDDLE, size, text, ink);
@@ -147,15 +202,36 @@ impl Canvas for Brush<'_> {
         self.words(start, START, size, text, ink);
     }
     fn styled(&mut self, center: Point, style: Style, scale: f32, text: &str, ink: Ink) {
-        let token = match style {
-            Style::Display => Token::Display,
-            Style::Title => Token::ScreenTitle,
-            Style::Heading => Token::CardTitle,
-            Style::Note => Token::Metadata,
-            Style::Caption => Token::Caption,
+        let middle = (Side::Middle, Side::Middle);
+        self.write(center, middle, style, scale, text, ink);
+    }
+    fn write(
+        &mut self,
+        at: Point,
+        sides: (Side, Side),
+        style: Style,
+        scale: f32,
+        text: &str,
+        ink: Ink,
+    ) {
+        let part = |side| match side {
+            Side::Start => 0.0,
+            Side::Middle => 0.5,
+            Side::End => 1.0,
         };
-        let face = Face::scaled(token, scale);
-        Brush::text(self, center, MIDDLE, face, text, colors::of(ink));
+        let face = Face::scaled(token(style), scale);
+        let anchor = (part(sides.0), part(sides.1));
+        Brush::text(self, at, anchor, face, text, colors::of(ink));
+    }
+    fn measure_scaled(&mut self, style: Style, scale: f32, text: &str) -> (f32, f32) {
+        let run = self.lay_out(Face::scaled(token(style), scale), text, None);
+        (run.width, run.height)
+    }
+    fn path(&mut self, points: &[Point], width: f32, ink: Ink) {
+        Brush::path(self, points, false, width, colors::of(ink));
+    }
+    fn triangles(&mut self, corners: &[[Point; 3]], ink: Ink) {
+        Brush::triangles(self, corners, colors::of(ink));
     }
     fn title(&mut self, center: Point, text: &str, ink: Ink) {
         self.styled(center, Style::Title, 1.0, text, ink);

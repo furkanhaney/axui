@@ -180,6 +180,7 @@ pub enum Icon {
     /// Add — a bare plus. Exists so "add X" affordances stop borrowing the icon of the
     /// thing they add (a Cloud "Add machine" read as one more remote machine).
     Plus,
+    Minus,
     /// Inputs: a keyboard — body outline, a grid of keycaps, one wide spacebar. The Inputs
     /// tab hosts keyboard/mouse/controller configuration; a keyboard reads as "input device"
     /// before the label does, the same reason Compute wears a chip and Datasets a stack.
@@ -232,7 +233,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 103] = [
+    pub const ALL: [Self; 104] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -316,6 +317,7 @@ impl Icon {
         Self::Dice,
         Self::Gem,
         Self::Plus,
+        Self::Minus,
         Self::Keyboard,
         Self::Calculator,
         Self::Person,
@@ -425,6 +427,7 @@ impl Icon {
             Self::Dice => "Dice",
             Self::Gem => "Gem",
             Self::Plus => "Plus",
+            Self::Minus => "Minus",
             Self::Keyboard => "Keyboard",
             Self::Calculator => "Calculator",
             Self::Person => "Person",

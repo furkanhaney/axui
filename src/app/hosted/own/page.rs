@@ -1,69 +1,18 @@
 //! One window's page: [`Page`] over [`Core`], and what an app asks while it
 //! starts.
-use super::brush::Brush;
-use super::core::{id, layer, Core, Shot};
-use super::flow::Flow;
-use super::pane::Pane;
-use super::sheet;
-use super::unbuilt::{unbuilt, HEIGHT};
+use super::core::{Core, Shot};
+use super::{sheet, sidebar};
+use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::hosted::backend::{Draw, Page, Panel, Start};
-use crate::app::hosted::{Edge, Input, Key, Shortcut, Waker};
-use crate::app::runtime::{shot_is_due, Harness};
-use crate::design::geometry::Pad;
+use crate::app::hosted::{Input, Key, KeyMove, Notice, Shortcut, Waker};
+use crate::app::runtime::Harness;
+use crate::components::search;
+use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::design::icons::Icon;
 use crate::design::{palette, theme::Theme};
-use crate::surface::{Point, Rect};
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
-
-impl Core {
-    /// Takes a strip `height` tall from the part of the window that is left.
-    fn strip(&self, edge: Edge, height: f32) -> Rect {
-        self.with(|s| {
-            let height = height.min(s.free.height);
-            let mut strip = Rect { height, ..s.free };
-            s.free.height -= height;
-            match edge {
-                Edge::Top => s.free.y += height,
-                Edge::Bottom => strip.y = s.free.bottom(),
-            }
-            strip
-        })
-    }
-
-    fn band(&self, name: &str, edge: Edge, draw: Draw<'_>) {
-        const ACROSS: f32 = Pad::Panel.pt() as f32;
-        const DOWN: f32 = Pad::Snug.pt() as f32;
-        let own = id(0, ("band", name));
-        let known = self.with(|s| s.measured(own).map(|sizes| sizes[0]));
-        let rect = self.strip(edge, known.unwrap_or(0.0));
-        let pal = palette::current();
-        let brush = Brush::new(self, rect);
-        brush.fill(rect, 0.0, palette::gray_tier(pal, 0x0f));
-        let line = match edge {
-            Edge::Top => rect.bottom() - 0.5,
-            Edge::Bottom => rect.y + 0.5,
-        };
-        let (from, to) = (Point::new(rect.x, line), Point::new(rect.right(), line));
-        brush.line(from, to, 1.0, pal.edge);
-        let room = Rect {
-            x: rect.x + ACROSS,
-            y: rect.y + DOWN,
-            width: (rect.width - 2.0 * ACROSS).max(0.0),
-            height: (rect.height - 2.0 * DOWN).max(0.0),
-        };
-        let mut pane = Pane::new(self, own, Flow::down(room), true).clipped(rect);
-        draw(&mut pane);
-        let height = pane.flow.used().1 + 2.0 * DOWN;
-        self.with(|s| s.measure(own, vec![height]));
-    }
-
-    /// Marks a part of the window that is missing, across what is left of it.
-    fn missing(&self, part: &str) {
-        let rect = self.strip(Edge::Top, HEIGHT);
-        unbuilt(&Brush::new(self, rect), rect, part);
-    }
-}
+use std::path::PathBuf;
+use std::time::Duration;
 
 impl Page for Core {
     fn width(&self) -> f32 {
@@ -75,6 +24,15 @@ impl Page for Core {
     /// There are no text fields yet.
     fn typing(&self) -> bool {
         false
+    }
+    fn menu_open(&self) -> bool {
+        self.with(|s| s.menu_open())
+    }
+    fn control_focused(&self) -> bool {
+        self.with(|s| s.focused())
+    }
+    fn key_moves(&self) -> Vec<KeyMove> {
+        self.with(|s| s.key_moves.clone())
     }
     fn consume(&self, modifier: Shortcut, key: Key) -> bool {
         key != Key::Other && self.with(|s| s.take_key(&modifier, key))
@@ -95,65 +53,55 @@ impl Page for Core {
     fn close(&self) {
         self.with(|s| s.out.close = true);
     }
-    /// Counts the frames a page needs to settle, then leaves the picture to
-    /// the window, which has the pixels.
+    fn notice(&self, _notice: &Notice<'_>) -> bool {
+        self.with(|s| s.missing.push("notice"));
+        false
+    }
+    fn filter_band(
+        &self,
+        _mark: Icon,
+        _facets: &[Facet],
+        _state: &mut ShellState,
+        _search: &search::Context,
+    ) -> ShellEvent {
+        self.missing("filter_band");
+        ShellEvent::None
+    }
+    fn set_fullscreen(&self, on: bool) {
+        self.with(|s| s.out.fullscreen = Some(on));
+    }
+    fn set_title(&self, title: &str) {
+        self.with(|s| s.out.title = Some(title.to_owned()));
+    }
+    fn dropped_files(&self) -> Vec<PathBuf> {
+        self.with(|s| std::mem::take(&mut s.dropped))
+    }
+    /// No answer: the page stays open, and asks again.
+    fn close_question(&self, _prompt: &ClosePrompt<'_>) -> Option<CloseChoice> {
+        self.with(|s| s.missing.push("close_question"));
+        None
+    }
+    /// Leaves the picture to the window, which has the pixels.
     fn capture(&self, harness: &mut Harness, ready: bool) -> bool {
-        let Some(path) = &harness.shot else {
-            return false;
-        };
+        if harness.shot.is_none() {
+            // It notes that the app gets here, which a watch asks for.
+            return harness.shot_due(ready);
+        }
         self.with(|s| {
-            let next = match std::mem::take(&mut s.shot) {
-                Shot::Written => {
-                    s.out.close = true;
-                    return true;
-                }
-                Shot::Waiting { frames, unready } => {
-                    let unready = if ready {
-                        unready
-                    } else {
-                        unready.or_else(|| Some(Instant::now()))
-                    };
-                    let since = unready.filter(|_| !ready);
-                    let waited = since.map_or(Duration::ZERO, |since| since.elapsed());
-                    if shot_is_due(frames + 1, ready, waited) {
-                        Shot::Due(path.clone())
-                    } else {
-                        let frames = frames + 1;
-                        Shot::Waiting { frames, unready }
-                    }
-                }
-                Shot::None => Shot::Waiting {
-                    frames: 1,
-                    unready: None,
-                },
-                due @ Shot::Due(_) => due,
-            };
-            s.shot = next;
             s.again(Duration::ZERO);
+            if matches!(s.shot, Shot::Written) {
+                s.out.close = true;
+                return true;
+            }
+            if matches!(s.shot, Shot::None) && harness.shot_due(ready) {
+                s.shot = harness.shot.clone().map_or(Shot::None, Shot::Due);
+            }
             false
         })
     }
 
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>) {
-        let part = match panel {
-            Panel::Band { id, edge } => return self.band(id, edge, draw),
-            Panel::Body { disabled } => {
-                let rect = self.with(|s| s.free);
-                let ground = palette::current().bg;
-                Brush::new(self, rect).fill(rect, 0.0, ground);
-                let own = id(0, "body");
-                draw(&mut Pane::new(self, own, Flow::down(rect), !disabled));
-                return;
-            }
-            Panel::Scroll { .. } => "scroll",
-            Panel::Actions { .. } => "action_bar",
-            Panel::Side { .. } => "side_panel",
-            Panel::Bottom { .. } => "bottom_panel",
-            Panel::Floating { .. } => {
-                return self.on_layer(layer::FLOATING, || self.missing("floating"));
-            }
-        };
-        self.missing(part);
+        self.divide(panel, draw);
     }
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>) {
         sheet::show(self, id, title, open, draw);
@@ -161,9 +109,16 @@ impl Page for Core {
     fn search_bar(&self, _id: &str, _query: &mut String, _label: &str) {
         self.missing("search_bar");
     }
-    fn sidebar(&self, _: &str, _: Option<usize>, _: &[(&str, Icon)]) -> Option<usize> {
-        self.missing("sidebar");
-        None
+    fn dialog(&self, id: &str, width: f32, draw: Draw<'_>) -> bool {
+        sheet::dialog(self, id, width, draw)
+    }
+    fn sidebar(
+        &self,
+        app_id: &str,
+        current: Option<usize>,
+        places: &[(&str, Icon)],
+    ) -> Option<usize> {
+        sidebar::show(self, app_id, current, places)
     }
 }
 

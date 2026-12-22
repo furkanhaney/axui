@@ -6,7 +6,7 @@ use super::core::{id, layer, Core, Id, Kind};
 use super::flow::Flow;
 use super::icons;
 use super::pane::Pane;
-use super::unbuilt::unbuilt;
+use super::scroll::{self, Bar, Ways};
 use crate::app::hosted::backend::Draw;
 use crate::app::hosted::{Key, Shortcut};
 use crate::design::geometry::{Height, Pad, Radius};
@@ -50,7 +50,7 @@ fn sheet(core: &Core, own: Id, title: &str, draw: Draw<'_>) -> bool {
     let body_id = id(own, "body");
     let width = (window.width - 2.0 * MARGIN).clamp(120.0, WIDEST);
     let most = (window.height - 2.0 * MARGIN - HEADER - 2.0).max(40.0);
-    let known = core.with(|s| s.measured(body_id).map(|sizes| sizes[0]));
+    let known = core.with(|s| s.measured(body_id).map(|sizes| sizes[1]));
     let wanted = known.unwrap_or(0.0);
     let rect = Rect {
         x: window.center().x - width / 2.0,
@@ -80,23 +80,55 @@ fn sheet(core: &Core, own: Id, title: &str, draw: Draw<'_>) -> bool {
         height: rect.bottom() - 1.0 - bar.bottom(),
         ..bar
     };
-    let mut flow_room = room.inset(INSET);
-    flow_room.y = room.y + INSET;
-    flow_room.height = most - 2.0 * INSET;
-    let mut body = Pane::new(core, body_id, Flow::down(flow_room), true).clipped(room);
-    draw(&mut body);
-    let tall = body.flow.used().1 + 2.0 * INSET;
-    core.with(|s| s.measure(body_id, vec![tall]));
-    if wanted > most {
-        let foot = Rect {
-            y: room.bottom() - 26.0,
-            height: 26.0,
-            ..room
+    let mut body = Pane::new(core, body_id, Flow::down(room), true);
+    let bar = Ways::down(Bar::Full);
+    scroll::show(&mut body, body_id, room, bar, &mut |pane| {
+        let all = pane.flow.room;
+        let inside = Rect {
+            x: all.x + INSET,
+            y: all.y + INSET,
+            width: (all.width - 2.0 * INSET).max(0.0),
+            ..all
         };
-        unbuilt(&brush, foot, "a sheet that scrolls");
-    }
+        let used = pane.inner(pane.id, Flow::down(inside), &mut |parts| draw(parts));
+        pane.flow.place(all.width, used.used().1 + 2.0 * INSET);
+    });
     let esc = core.with(|s| s.take_key(&Shortcut::Plain, Key::Escape));
     closed || esc || outside.click.is_some()
+}
+
+/// A card in the middle of the page that it waits on. Answers whether the
+/// person pressed Escape or beside it.
+pub fn dialog(core: &Core, name: &str, width: f32, draw: Draw<'_>) -> bool {
+    let own = id(0, ("dialog", name));
+    let layer = core.with(|s| {
+        s.sheets += 1;
+        layer::SHEET + s.sheets - 1
+    });
+    core.on_layer(layer, || {
+        let window = core.with(|s| s.window());
+        let brush = Brush::new(core, window);
+        let mut pane = Pane::new(core, own, Flow::down(window), true);
+        let (_, outside) = pane.sense(window, Kind::Ground, "", false);
+        brush.fill(window, 0.0, palette::modal_scrim());
+        let known = core.with(|s| s.measured(own).map(|sizes| sizes[0]));
+        let width = width.min(window.width - 2.0 * MARGIN);
+        let rect = Rect::centered(window.center(), width, known.unwrap_or(0.0));
+        pane.sense(rect, Kind::Ground, "", false);
+        let pal = palette::current();
+        let radius = Radius::Overlay.pt();
+        brush.fill(rect, radius, pal.panel);
+        brush.outline(rect, radius, 1.0, pal.edge);
+        let room = Rect {
+            height: f32::INFINITY,
+            ..rect.inset(INSET)
+        };
+        let used = pane
+            .inner(id(own, "content"), Flow::down(room), draw)
+            .used();
+        core.with(|s| s.measure(own, vec![used.1 + 2.0 * INSET]));
+        outside.click.is_some() || core.with(|s| s.take_key(&Shortcut::Plain, Key::Escape))
+    })
 }
 
 fn close(frame: &mut Pane<'_>, bar: Rect) -> bool {

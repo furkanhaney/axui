@@ -1,8 +1,9 @@
 //! What one frame draws, in order. Keeping the list rather than drawing at
 //! once lets a frame be compared with the one before it, so only the pixels
 //! that changed are drawn again, and lets tests read what was drawn.
-use super::raster::{around, Area, Mask, Paint, Pixels, Round};
+use super::raster::{around, Area, Mask, Paint, Picture, Pixels, Round};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Shapes in physical pixels.
 #[derive(Clone, Debug)]
@@ -12,6 +13,10 @@ pub enum Shape {
     Line((f32, f32), (f32, f32), f32),
     Path(Vec<(f32, f32)>, bool, f32),
     Convex(Vec<(f32, f32)>),
+    Triangles(Vec<[(f32, f32); 3]>),
+    /// A picture, its place, and the part of it shown: its left, top, right
+    /// and bottom as fractions of its size.
+    Picture(Arc<Picture>, Round, [f32; 4]),
     /// A mask and its top left corner. The words are for tests.
     Text(
         Rc<Mask>,
@@ -27,6 +32,10 @@ impl PartialEq for Shape {
             (Self::Line(a, b, v), Self::Line(c, d, w)) => a == c && b == d && v == w,
             (Self::Path(a, c, v), Self::Path(b, d, w)) => a == b && c == d && v == w,
             (Self::Convex(a), Self::Convex(b)) => a == b,
+            (Self::Triangles(a), Self::Triangles(b)) => a == b,
+            (Self::Picture(a, p, c), Self::Picture(b, q, d)) => {
+                Arc::ptr_eq(a, b) && p == q && c == d
+            }
             // Masks are cached, so the same text is the same mask.
             (Self::Text(a, p, _), Self::Text(b, q, _)) => Rc::ptr_eq(a, b) && p == q,
             _ => false,
@@ -49,6 +58,8 @@ impl Item {
             Shape::Line(a, b, width) => around(&[*a, *b], width / 2.0 + 1.0),
             Shape::Path(points, _, width) => around(points, width / 2.0 + 1.0),
             Shape::Convex(points) => around(points, 1.0),
+            Shape::Triangles(corners) => around(corners.as_flattened(), 1.0),
+            Shape::Picture(_, place, _) => place.bounds(),
             Shape::Text(mask, (x, y), _) => mask.area(*x, *y),
         };
         shape.and(self.clip)
@@ -63,6 +74,10 @@ impl Item {
                 pixels.path(clip, points, *closed, *width, paint);
             }
             Shape::Convex(points) => pixels.convex(clip, points, paint),
+            Shape::Triangles(corners) => pixels.triangles(clip, corners, paint),
+            Shape::Picture(picture, place, part) => {
+                pixels.picture(clip, *place, picture, *part, paint[3]);
+            }
             Shape::Text(mask, at, _) => pixels.mask(clip, *at, mask, paint),
         }
     }

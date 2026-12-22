@@ -2,7 +2,7 @@
 //! or answered out. The first half repeats what `tests/surface_contract.rs`
 //! asks of the desktop.
 use super::core::{layer, Core, Kind, Output, Region, Shot};
-use super::input::{Button, Code, Event, Mods, Press as KeyPress};
+use super::input::{Button, Event, Mods, Press as KeyPress};
 use super::list::{Item, Shape};
 use super::raster::Area;
 use super::shell::Shell;
@@ -88,16 +88,16 @@ fn over(region: &Region) -> Event {
 }
 const DOWN: Event = Event::Button(Button::Primary, true);
 const UP: Event = Event::Button(Button::Primary, false);
-fn key(code: Code) -> Event {
+fn key(code: Key) -> Event {
     Event::Key(KeyPress {
-        code,
+        key: code,
         mods: Mods::default(),
         repeat: false,
     })
 }
-const TAB: Code = Code::Tab;
-const ENTER: Code = Code::Of(Key::Enter);
-const ESC: Code = Code::Of(Key::Escape);
+const TAB: Key = Key::Tab;
+const ENTER: Key = Key::Enter;
+const ESC: Key = Key::Escape;
 
 fn pair() -> Grid {
     Grid {
@@ -156,12 +156,12 @@ fn no_click_is_lost_when_a_frame_is_late() {
 fn tab_follows_drawing_order_and_enter_or_space_activates_once() {
     let held = |code| {
         Event::Key(KeyPress {
-            code,
+            key: code,
             mods: Mods::default(),
             repeat: true,
         })
     };
-    for code in [ENTER, Code::Of(Key::Space)] {
+    for code in [ENTER, Key::Space] {
         let hit = [vec![key(TAB)], vec![key(code)], vec![held(code)]];
         assert_eq!(presses(&hit, false), [1, 0]);
         assert_eq!(presses(&hit, true), [0, 0]);
@@ -467,7 +467,7 @@ fn a_button_keeps_the_focus_when_its_label_changes() {
     assert_eq!(played.game.presses, 1);
     assert_eq!(played.focus().as_deref(), Some("Pressed 1"));
     // The page's own shortcut comes before the focused button.
-    played.go(&[key(Code::Of(Key::Space))]);
+    played.go(&[key(Key::Space)]);
     assert_eq!((played.game.presses, played.game.keys), (1, 1));
 }
 
@@ -519,7 +519,7 @@ fn a_menu_opens_is_walked_and_chooses() {
         .regions()
         .iter()
         .any(|r| r.layer == layer::MENU));
-    played.go(&[key(Code::Of(Key::ArrowDown))]);
+    played.go(&[key(Key::ArrowDown)]);
     assert_eq!(played.focus().as_deref(), Some("Press it"));
     played.go(&[key(ENTER)]);
     assert_eq!(played.game.presses, 10);
@@ -574,7 +574,7 @@ fn an_idle_page_asks_for_nothing_and_the_soonest_request_wins() {
 fn a_key_is_heard_once_with_the_modifiers_it_was_asked_for() {
     let press = |key, command, shift| {
         Event::Key(KeyPress {
-            code: Code::Of(key),
+            key,
             mods: Mods {
                 command,
                 shift,
@@ -625,11 +625,11 @@ fn a_part_that_is_missing_says_so() {
     bench.frame(&[], |ctx| {
         ctx.search_bar("find", &mut String::new(), "Find");
         ctx.body(false, |ui| {
-            ui.chip("chip", false);
-            ui.card(|_| {});
+            ui.link("Rasat", "https://example.com");
+            ui.slider("Speed", &mut 1, 3);
         });
     });
-    for part in ["search_bar", "chip", "card"] {
+    for part in ["search_bar", "link", "slider"] {
         assert!(bench.wrote(&format!("not built yet: {part}")), "{part}");
     }
 }

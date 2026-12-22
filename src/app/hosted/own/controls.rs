@@ -1,17 +1,24 @@
 //! Buttons and the other small parts, to the look `components` gives them on
 //! the desktop.
 use super::brush::{Brush, MIDDLE, START};
-use super::core::{Id, Kind, Response};
+use super::core::{id, Id, Kind, Response};
 use super::flow::{Flow, Way, GAP};
 use super::icons;
 use super::pane::Pane;
 use super::text::Face;
 use crate::app::hosted::Row;
-use crate::components::{lerp_color, DialogFooter};
+use crate::components::{lerp_color, DialogFooter, ToolbarActionKind, BAND_CONTROL_H};
 use crate::design::geometry::Height;
 use crate::design::icons::Icon;
 use crate::design::{palette, typography::Token};
 use crate::surface::{Point, Rect};
+
+/// Shows a control's tooltip while the pointer rests on it.
+pub fn say(pane: &Pane<'_>, rect: Rect, response: &Response, tooltip: &str) {
+    if response.hover.is_some() && !tooltip.is_empty() {
+        pane.core.with(|s| s.tip(rect, tooltip));
+    }
+}
 
 /// The mark of the keyboard's focus, inside a control's edge.
 pub fn focus_ring(brush: &Brush<'_>, rect: Rect, radius: f32, response: &Response) {
@@ -21,12 +28,12 @@ pub fn focus_ring(brush: &Brush<'_>, rect: Rect, radius: f32, response: &Respons
     }
 }
 
-fn warmth(pane: &Pane<'_>, id: Id, response: &Response) -> f32 {
+pub fn warmth(pane: &Pane<'_>, id: Id, response: &Response) -> f32 {
     let over = response.hover.is_some();
     pane.core.with(|s| s.warmth(id, over))
 }
 
-fn answer(response: &Response) -> Row {
+pub fn answer(response: &Response) -> Row {
     Row {
         clicked: response.activated(),
         pointed: response.hover.is_some() || response.focused,
@@ -54,31 +61,164 @@ pub fn button(pane: &mut Pane<'_>, width: f32, label: &str, primary: bool) -> Ro
     answer(&response)
 }
 
-/// A toolbar button: an icon and a word.
-pub fn tool(pane: &mut Pane<'_>, icon: Icon, label: &str, tooltip: &str) -> Row {
+/// A toolbar button, with a word or without.
+pub struct Tool<'a> {
+    pub icon: Icon,
+    pub label: Option<&'a str>,
+    /// What a screen reader says.
+    pub name: &'a str,
+    pub tooltip: &'a str,
+    pub kind: ToolbarActionKind,
+}
+
+pub fn tool(pane: &mut Pane<'_>, tool: &Tool<'_>) -> Row {
     const ICON: f32 = 15.0;
     const PAD: f32 = 9.0;
     const SPACE: f32 = 7.0;
+    let height = Height::Control.pt();
+    let width = tool.label.map_or(height, |label| {
+        let words = pane.brush().lay_out(Token::Control.into(), label, None);
+        2.0 * PAD + ICON + SPACE + words.width
+    });
+    let rect = pane.flow.place(width, height);
+    let radius = height / 2.0;
+    let (id, response) = pane.sense(rect, Kind::Button, tool.name, false);
+    let t = warmth(pane, id, &response);
+    say(pane, rect, &response, tool.tooltip);
+    let pal = palette::current();
+    let (fill, ring, ink) = match tool.kind {
+        ToolbarActionKind::Neutral => (
+            lerp_color(pal.panel, pal.edge, t),
+            pal.edge,
+            lerp_color(pal.fg_dim, pal.fg, t),
+        ),
+        ToolbarActionKind::Selected => (
+            lerp_color(pal.accent_soft, pal.accent.gamma_multiply(0.28), t),
+            lerp_color(pal.accent.gamma_multiply(0.72), pal.accent, t),
+            pal.fg,
+        ),
+        ToolbarActionKind::Danger => (
+            lerp_color(pal.panel, pal.danger.gamma_multiply(0.20), t),
+            lerp_color(pal.edge, pal.danger.gamma_multiply(0.82), t),
+            lerp_color(pal.fg_dim, pal.danger, t),
+        ),
+    };
+    let brush = pane.brush();
+    brush.fill(rect, radius, fill);
+    brush.outline(rect, radius, 1.0, ring);
+    focus_ring(&brush, rect, radius, &response);
+    let middle = match tool.label {
+        Some(_) => Point::new(rect.x + PAD + ICON / 2.0, rect.center().y),
+        None => rect.center(),
+    };
+    icons::draw(&brush, Rect::centered(middle, ICON, ICON), tool.icon, ink);
+    if let Some(label) = tool.label {
+        let at = middle.offset(ICON / 2.0 + SPACE, 0.0);
+        brush.text(at, START, Token::Control, label, ink);
+    }
+    answer(&response)
+}
+
+/// A round icon button over a picture.
+pub fn over(pane: &mut Pane<'_>, at: Point, icon: Icon, label: &str, tooltip: &str) -> Row {
+    let side = Height::Chip.pt();
+    let rect = Rect {
+        x: at.x,
+        y: at.y,
+        width: side,
+        height: side,
+    };
+    let id = id(pane.id, ("over", label));
+    let response = pane.sense_as(id, rect, Kind::Button, label, false);
+    let t = warmth(pane, id, &response);
+    say(pane, rect, &response, tooltip);
+    let pal = palette::current();
+    let brush = pane.brush();
+    let ring = lerp_color(pal.edge, pal.accent.gamma_multiply(0.5), t);
+    brush.fill(rect, side / 2.0, lerp_color(pal.panel, pal.edge, t));
+    brush.outline(rect, side / 2.0, 1.0, ring);
+    focus_ring(&brush, rect, side / 2.0, &response);
+    let ink = lerp_color(pal.fg_dim, pal.fg, t);
+    icons::draw(&brush, rect.inset(7.0), icon, ink);
+    answer(&response)
+}
+
+/// A capsule that is one of several, of which one may be chosen.
+pub fn chip(pane: &mut Pane<'_>, label: &str, selected: bool) -> Row {
+    let height = BAND_CONTROL_H;
     let words = pane.brush().lay_out(Token::Control.into(), label, None);
-    let width = 2.0 * PAD + ICON + SPACE + words.width;
-    let rect = pane.flow.place(width, Height::Control.pt());
-    let radius = rect.height / 2.0;
+    let rect = pane.flow.place(words.width + 26.0, height);
     let (id, response) = pane.sense(rect, Kind::Button, label, false);
     let t = warmth(pane, id, &response);
-    if response.hover.is_some() {
-        pane.core.with(|s| s.tip(rect, tooltip));
-    }
     let pal = palette::current();
-    let ink = lerp_color(pal.fg_dim, pal.fg, t);
     let brush = pane.brush();
-    brush.fill(rect, radius, lerp_color(pal.panel, pal.edge, t));
-    brush.outline(rect, radius, 1.0, pal.edge);
+    let radius = height / 2.0;
+    let (fill, width, ring, ink) = if selected {
+        (pal.accent_soft, 1.4, pal.accent, pal.fg)
+    } else {
+        let ring = lerp_color(pal.edge, pal.accent.gamma_multiply(0.5), t);
+        (lerp_color(pal.panel, pal.edge, t), 1.0, ring, pal.fg_dim)
+    };
+    brush.fill(rect, radius, fill);
+    // Half of the edge is outside.
+    brush.outline(rect.inset(-width / 2.0), radius, width, ring);
     focus_ring(&brush, rect, radius, &response);
-    let middle = Point::new(rect.x + PAD + ICON / 2.0, rect.center().y);
-    icons::draw(&brush, Rect::centered(middle, ICON, ICON), icon, ink);
-    let at = middle.offset(ICON / 2.0 + SPACE, 0.0);
-    brush.text(at, START, Token::Control, label, ink);
+    brush.text(rect.center(), MIDDLE, Token::Control, label, ink);
     answer(&response)
+}
+
+/// A few choices in one capsule. Answers a clicked one that was not chosen.
+pub fn segments(pane: &mut Pane<'_>, options: &[(&str, bool)]) -> Option<usize> {
+    const PAD: f32 = 16.0;
+    const HEIGHT: f32 = crate::components::settings::SEG_PICK_HEIGHT;
+    const RADIUS: f32 = HEIGHT / 2.0;
+    let pal = palette::current();
+    let brush = pane.brush();
+    let widths: Vec<f32> = options
+        .iter()
+        .map(|(label, _)| brush.lay_out(Token::Control.into(), label, None).width + 2.0 * PAD)
+        .collect();
+    let strip = pane.flow.place(widths.iter().sum(), HEIGHT);
+    let mut x = strip.x;
+    let mut clicked = None;
+    for (i, (&(label, selected), &width)) in options.iter().zip(&widths).enumerate() {
+        let rect = Rect { x, width, ..strip };
+        x += width;
+        let (id, response) = pane.sense(rect, Kind::Button, label, false);
+        let t = warmth(pane, id, &response);
+        if selected {
+            let thumb = rect.inset(3.0);
+            brush.fill(thumb, thumb.height / 2.0, pal.accent_soft);
+        } else {
+            // A piece of the whole capsule, so only its ends are round.
+            let ground = lerp_color(pal.panel, pal.edge, t);
+            brush.within(rect).fill(strip, RADIUS, ground);
+        }
+        let ink = if selected { pal.accent } else { pal.fg_dim };
+        brush.text(rect.center(), MIDDLE, Token::Control, label, ink);
+        focus_ring(&brush, rect, RADIUS, &response);
+        if response.activated() && !selected {
+            clicked = Some(i);
+        }
+        let next = options.get(i + 1);
+        if !selected && next.is_some_and(|(_, selected)| !selected) {
+            let (from, to) = (
+                Point::new(x, strip.y + 5.0),
+                Point::new(x, strip.bottom() - 5.0),
+            );
+            brush.line(from, to, 1.0, pal.edge);
+        }
+    }
+    brush.outline(strip, RADIUS, 1.0, pal.edge);
+    clicked
+}
+
+/// The rule between two groups of a band's buttons.
+pub fn group_rule(pane: &mut Pane<'_>) {
+    pane.flow.space(10.0);
+    let rect = pane.flow.place(1.0, 16.0);
+    pane.brush().fill(rect, 0.0, palette::current().edge);
+    pane.flow.space(10.0);
 }
 
 /// A dialog's closing buttons at its right, the main one outermost, each as

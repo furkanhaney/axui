@@ -141,30 +141,41 @@ impl List<'_> {
         total_rows: usize,
         add_rows: impl FnOnce(&mut Ui, std::ops::Range<usize>) -> R,
     ) -> R {
-        let ui = &mut *self.ui;
-        let gap = ui.spacing().item_spacing.y;
-        let stride = row_height + gap;
-        let top = ui.cursor().top();
-        let left = ui.cursor().left();
-        let width = ui.available_width();
-        let list_h = (stride * total_rows as f32 - gap).max(0.0);
-        let (first, last) = visible_rows(self.viewport, top - self.origin, stride, total_rows);
-        let rows = egui::Rect::from_min_size(
-            egui::pos2(left, top + first as f32 * stride),
-            egui::vec2(width, (last - first) as f32 * stride),
-        );
-        let inner = ui
-            .scope_builder(egui::UiBuilder::new().max_rect(rows), |ui| {
-                ui.skip_ahead_auto_ids(first);
-                add_rows(ui, first..last)
-            })
-            .inner;
-        ui.advance_cursor_after_rect(egui::Rect::from_min_size(
-            egui::pos2(left, top),
-            egui::vec2(width, list_h),
-        ));
-        inner
+        let view = self.viewport.translate(egui::vec2(0.0, self.origin));
+        rows_in_view(self.ui, view, row_height, total_rows, add_rows)
     }
+}
+
+/// [`List::rows`] in any `ui` that scrolls, given the part of the screen in `view`.
+pub(crate) fn rows_in_view<R>(
+    ui: &mut Ui,
+    view: egui::Rect,
+    row_height: f32,
+    total_rows: usize,
+    add_rows: impl FnOnce(&mut Ui, std::ops::Range<usize>) -> R,
+) -> R {
+    let gap = ui.spacing().item_spacing.y;
+    let stride = row_height + gap;
+    let top = ui.cursor().top();
+    let left = ui.cursor().left();
+    let width = ui.available_width();
+    let list_h = (stride * total_rows as f32 - gap).max(0.0);
+    let (first, last) = visible_rows(view, top, stride, total_rows);
+    let rows = egui::Rect::from_min_size(
+        egui::pos2(left, top + first as f32 * stride),
+        egui::vec2(width, (last - first) as f32 * stride),
+    );
+    let inner = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(rows), |ui| {
+            ui.skip_ahead_auto_ids(first);
+            add_rows(ui, first..last)
+        })
+        .inner;
+    ui.advance_cursor_after_rect(egui::Rect::from_min_size(
+        egui::pos2(left, top),
+        egui::vec2(width, list_h),
+    ));
+    inner
 }
 
 impl std::ops::Deref for List<'_> {

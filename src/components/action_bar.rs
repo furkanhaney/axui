@@ -124,7 +124,7 @@ impl ActionBarUi<'_> {
             query,
             width,
             A11y(label),
-            ClearLabel("Clear search"),
+            ClearLabel(crate::text::strings::Word::ClearSearch.text()),
             Placeholder(label),
         )
     }

@@ -1,0 +1,260 @@
+//! The parts a window is divided into. Each takes its strip from what the
+//! ones before it left; the body gets the rest.
+use super::brush::{overlap, Brush, Wall};
+use super::core::{id, layer, Core, Id, Kind};
+use super::flow::{Flow, Way, GAP};
+use super::pane::Pane;
+use super::scroll::{self, Bar, Ways};
+use super::unbuilt::{unbuilt, HEIGHT};
+use crate::app::hosted::backend::{Draw, Panel, Parts as _};
+use crate::app::hosted::{Cursor, Edge, Place};
+use crate::components::page::MARGIN;
+use crate::components::BAND_CONTROL_H;
+use crate::design::geometry::Pad;
+use crate::design::palette;
+use crate::surface::{Point, Rect};
+use egui::Color32;
+
+const PANEL: (f32, f32) = (Pad::Panel.pt() as f32, Pad::Panel.pt() as f32);
+const BAND: (f32, f32) = (Pad::Panel.pt() as f32, Pad::Snug.pt() as f32);
+const ACTIONS: (f32, f32) = (16.0, 10.0);
+
+/// `rect` without `pad` at its sides, and above and below.
+fn within(rect: Rect, pad: (f32, f32)) -> Rect {
+    Rect {
+        x: rect.x + pad.0,
+        y: rect.y + pad.1,
+        width: (rect.width - 2.0 * pad.0).max(0.0),
+        height: (rect.height - 2.0 * pad.1).max(0.0),
+    }
+}
+
+impl Core {
+    /// Takes a strip `size` wide or tall from the part of the window that is
+    /// left.
+    pub fn take(&self, wall: Wall, size: f32) -> Rect {
+        self.with(|s| {
+            let free = &mut s.free;
+            let mut strip = *free;
+            match wall {
+                Wall::Top | Wall::Bottom => {
+                    strip.height = size.min(free.height);
+                    free.height -= strip.height;
+                }
+                Wall::Left | Wall::Right => {
+                    strip.width = size.min(free.width);
+                    free.width -= strip.width;
+                }
+            }
+            match wall {
+                Wall::Top => free.y += strip.height,
+                Wall::Left => free.x += strip.width,
+                Wall::Bottom => strip.y = free.bottom(),
+                Wall::Right => strip.x = free.right(),
+            }
+            strip
+        })
+    }
+
+    /// A strip as tall as its content was the last time, on `ground`.
+    fn band(&self, own: Id, wall: Wall, ground: Color32, pad: (f32, f32), draw: Draw<'_>) {
+        let known = self.with(|s| s.measured(own).map(|sizes| sizes[0]));
+        let rect = self.take(wall, known.unwrap_or(0.0));
+        self.ground(rect, wall, ground);
+        let flow = Flow::down(within(rect, pad));
+        let mut pane = Pane::new(self, own, flow, true).clipped(rect);
+        draw(&mut pane);
+        let height = pane.flow.used().1 + 2.0 * pad.1;
+        self.with(|s| s.measure(own, vec![height]));
+    }
+
+    /// The page's actions: one row, whose parts say how far apart they are.
+    fn actions(&self, own: Id, draw: Draw<'_>) {
+        let known = self.with(|s| s.measured(own).map(|sizes| sizes[0]));
+        let rect = self.take(Wall::Top, known.unwrap_or(0.0));
+        self.ground(rect, Wall::Top, palette::current().bg);
+        let flow = Flow::new(within(rect, ACTIONS), Way::Across, false, &[BAND_CONTROL_H]);
+        let flow = flow.spaced((0.0, GAP.1));
+        let mut pane = Pane::new(self, own, flow, true).clipped(rect);
+        draw(&mut pane);
+        let height = pane.flow.used().1.max(BAND_CONTROL_H) + 2.0 * ACTIONS.1;
+        self.with(|s| s.measure(own, vec![height]));
+    }
+
+    /// Fills a strip and draws the line between it and the page.
+    fn ground(&self, rect: Rect, wall: Wall, ground: Color32) {
+        let brush = Brush::new(self, rect);
+        brush.fill(rect, 0.0, ground);
+        let (left, right) = (rect.x, rect.right());
+        let (top, bottom) = (rect.y, rect.bottom());
+        let (from, to) = match wall {
+            Wall::Top => ((left, bottom - 0.5), (right, bottom - 0.5)),
+            Wall::Bottom => ((left, top + 0.5), (right, top + 0.5)),
+            Wall::Left => ((right - 0.5, top), (right - 0.5, bottom)),
+            Wall::Right => ((left + 0.5, top), (left + 0.5, bottom)),
+        };
+        let at = |(x, y)| Point::new(x, y);
+        brush.line(at(from), at(to), 1.0, palette::current().edge);
+    }
+
+    /// A panel down a side whose content does not scroll.
+    fn side(&self, own: Id, wall: Wall, width: f32, pad: (f32, f32), draw: Draw<'_>) {
+        let rect = self.take(wall, width);
+        self.ground(rect, wall, palette::current().panel);
+        let flow = Flow::down(within(rect, pad));
+        draw(&mut Pane::new(self, own, flow, true).clipped(rect));
+    }
+
+    /// A panel down a side that scrolls and whose edge can be dragged.
+    fn drawer(&self, own: Id, wall: Wall, width: f32, (least, most): (f32, f32), draw: Draw<'_>) {
+        let kept = self.with(|s| s.kept.get(&own).copied());
+        let width = kept.unwrap_or(width).clamp(least, most.max(least));
+        let rect = self.take(wall, width);
+        let pal = palette::current();
+        let ground = if wall == Wall::Left {
+            pal.well
+        } else {
+            pal.panel
+        };
+        self.ground(rect, wall, ground);
+        self.column(own, rect, None, true, draw);
+        if least >= most {
+            return;
+        }
+        let x = if wall == Wall::Left {
+            rect.right()
+        } else {
+            rect.x
+        };
+        let grab = Rect {
+            x: x - 3.0,
+            width: 6.0,
+            ..rect
+        };
+        let window = self.with(|s| s.window());
+        let mut pane = Pane::new(self, id(own, "edge"), Flow::down(window), true);
+        let (_, response) = pane.sense(grab, Kind::Label, "Resize panel", false);
+        if response.hover.is_some() || response.drag.is_some() {
+            pane.show_cursor(grab, Cursor::ResizeAcross);
+        }
+        if let Some(at) = response.drag {
+            let wanted = if wall == Wall::Left {
+                at.x - rect.x
+            } else {
+                rect.right() - at.x
+            };
+            self.with(|s| {
+                s.kept.insert(own, wanted.clamp(least, most));
+                s.out.unsettled |= wanted.clamp(least, most) != width;
+            });
+        }
+    }
+
+    /// A page's scrolling column, in from the edges, with the bar at the far
+    /// right.
+    fn column(&self, own: Id, rect: Rect, widest: Option<f32>, enabled: bool, draw: Draw<'_>) {
+        let mut pane = Pane::new(self, own, Flow::down(rect), enabled);
+        let bar = Ways::down(Bar::Full);
+        scroll::show(&mut pane, id(own, "scroll"), rect, bar, &mut |pane| {
+            let full = pane.flow.room.width;
+            let room = Rect {
+                x: pane.flow.room.x + MARGIN,
+                y: pane.flow.room.y + MARGIN,
+                width: (full - 2.0 * MARGIN).clamp(0.0, widest.unwrap_or(f32::INFINITY)),
+                ..pane.flow.room
+            };
+            let used = pane.inner(pane.id, Flow::down(room), &mut |parts| draw(parts));
+            pane.flow.place(full, used.used().1 + 2.0 * MARGIN);
+        });
+    }
+
+    fn floating(&self, own: Id, place: Place, draw: Draw<'_>) {
+        let window = self.with(|s| s.window());
+        let known = self.with(|s| s.measured(own).map(|m| (m[0], m[1])));
+        let (width, height) = known.unwrap_or((0.0, 0.0));
+        let (x, y) = match place {
+            Place::BottomRight(x, y) => (window.right() - x - width, window.bottom() - y - height),
+            Place::BottomLeft(x, y) => (x, window.bottom() - y - height),
+            Place::Centred(p) => (p.x - width / 2.0, p.y - height / 2.0),
+        };
+        let rect = Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        self.on_layer(layer::FLOATING, || {
+            let room = Rect {
+                width: window.width,
+                height: window.height,
+                ..rect
+            };
+            let mut pane = Pane::new(self, own, Flow::down(room), true).clipped(window);
+            // What is under it does not hear the pointer.
+            pane.sense(overlap(rect, window), Kind::Ground, "", false);
+            draw(&mut pane);
+            let (width, height) = pane.flow.used();
+            self.with(|s| s.measure(own, vec![width, height]));
+        });
+    }
+
+    /// Marks a part of the window that is missing, across what is left of it.
+    pub fn missing(&self, part: &str) {
+        let rect = self.take(Wall::Top, HEIGHT);
+        unbuilt(&Brush::new(self, rect), rect, part);
+    }
+
+    pub fn divide(&self, panel: Panel<'_>, draw: Draw<'_>) {
+        let pal = palette::current();
+        match panel {
+            Panel::Band { id: name, edge } => {
+                let wall = match edge {
+                    Edge::Top => Wall::Top,
+                    Edge::Bottom => Wall::Bottom,
+                };
+                let ground = palette::gray_tier(pal, 0x0f);
+                self.band(id(0, ("band", name)), wall, ground, BAND, draw);
+            }
+            Panel::Actions { id: name } => self.actions(id(0, ("actions", name)), draw),
+            Panel::Bottom { id: name } => {
+                let own = id(0, ("bottom", name));
+                self.band(own, Wall::Bottom, pal.panel, PANEL, draw);
+            }
+            Panel::Side { id: name, width } => {
+                self.side(id(0, ("side", name)), Wall::Right, width, PANEL, draw);
+            }
+            Panel::Rail { id: name, width } => {
+                let pad = (f32::from(Pad::Tight.pt()), f32::from(Pad::Snug.pt()));
+                self.side(id(0, ("rail", name)), Wall::Left, width, pad, draw);
+            }
+            Panel::List {
+                id: name,
+                width,
+                between,
+            } => self.drawer(id(0, ("list", name)), Wall::Left, width, between, draw),
+            Panel::Detail {
+                id: name,
+                width,
+                between,
+            } => self.drawer(id(0, ("detail", name)), Wall::Right, width, between, draw),
+            Panel::Body { disabled } => {
+                let rect = self.with(|s| s.free);
+                Brush::new(self, rect).fill(rect, 0.0, pal.bg);
+                let flow = Flow::down(rect);
+                draw(&mut Pane::new(self, id(0, "body"), flow, !disabled));
+            }
+            Panel::Scroll {
+                id: name,
+                width,
+                disabled,
+            } => {
+                let rect = self.with(|s| s.free);
+                Brush::new(self, rect).fill(rect, 0.0, pal.bg);
+                self.column(id(0, ("scroll", name)), rect, width, !disabled, draw);
+            }
+            Panel::Floating { id: name, place } => {
+                self.floating(id(0, ("floating", name)), place, draw);
+            }
+        }
+    }
+}

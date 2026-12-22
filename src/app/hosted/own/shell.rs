@@ -6,13 +6,14 @@ use super::core::{id, layer, Command, Core, Kind};
 use super::flow::Flow;
 use super::icons;
 use super::input::{Cursor, Side};
+use super::menu::{self, Picked};
 use super::pane::Pane;
 use super::unbuilt::unbuilt;
 use crate::app::hosted::backend::Page as _;
 use crate::app::hosted::{App, Key, Shortcut, Ui};
 use crate::app::prefs::Store;
 use crate::app::runtime::{kit_menus, merge_menus, AppSpec};
-use crate::components::menu::{Item, Menu};
+use crate::components::menu::Menu;
 use crate::components::titlebar::WINDOW_CONTROL_W;
 use crate::design::geometry::{Height, Radius};
 use crate::design::{palette, typography::Token};
@@ -93,7 +94,7 @@ impl Shell {
         let mark = Rect::centered(Point::new(bar.x + 25.0, middle), MARK, MARK);
         match app.mark() {
             Some(icon) => icons::draw(&brush, mark, icon, pal.accent),
-            None => rasat_mark(&brush, mark),
+            None => icons::mark(&brush, mark, pal.accent, pal.panel),
         }
         let mut x = mark.right();
         if crate::components::chrome::show_app_name(&self.fleet) {
@@ -199,7 +200,7 @@ impl Shell {
             );
             if open {
                 let corner = Point::new(chip.x, chip.bottom());
-                chosen = core.on_layer(layer::MENU, || self.popup(core, menu, corner));
+                chosen = self.popup(core, menu, corner);
             }
         }
         if chosen.is_some() {
@@ -209,16 +210,10 @@ impl Shell {
     }
 
     fn menu_keys(&mut self, core: &Core, count: usize) {
-        let took = |key| core.consume(Shortcut::Plain, key);
-        if took(Key::Escape) {
+        if menu::walk(core) {
             self.menu = None;
         }
-        if took(Key::ArrowDown) {
-            core.with(|s| s.arrow(false));
-        }
-        if took(Key::ArrowUp) {
-            core.with(|s| s.arrow(true));
-        }
+        let took = |key| core.consume(Shortcut::Plain, key);
         if took(Key::ArrowRight) {
             self.menu = self.menu.map(|i| (i + 1) % count);
         }
@@ -228,21 +223,6 @@ impl Shell {
     }
 
     fn popup(&mut self, core: &Core, menu: &Menu<'_>, corner: Point) -> Option<String> {
-        const WIDTH: f32 = 212.0;
-        const PAD: f32 = 6.0;
-        const ROW: f32 = 24.0;
-        const RULE: f32 = 7.0;
-        let height = |item: &Item<'_>| match item {
-            Item::Separator => RULE,
-            _ => ROW,
-        };
-        let rows: f32 = menu.items.iter().map(height).sum();
-        let rect = Rect {
-            x: corner.x,
-            y: corner.y,
-            width: WIDTH,
-            height: rows + 2.0 * PAD,
-        };
         let window = core.with(|s| s.window());
         // Everything under the bar: a press there puts the menu away.
         let page = Rect {
@@ -251,58 +231,14 @@ impl Shell {
             ..window
         };
         let own = id(0, ("menu", menu.label));
-        let mut pane = Pane::new(core, own, Flow::down(rect), true).clipped(window);
-        let (_, outside) = pane.sense(page, Kind::Ground, "", false);
-        if outside.held.is_some() || outside.click.is_some() {
-            self.menu = None;
-        }
-        pane.sense(rect, Kind::Ground, menu.label, false);
-        let pal = palette::current();
-        let brush = pane.brush();
-        brush.fill(rect, Radius::Inset.pt(), pal.well);
-        brush.outline(rect, Radius::Inset.pt(), 1.0, pal.edge);
-        let mut y = rect.y + PAD;
-        let mut chosen = None;
-        for item in &menu.items {
-            let row = Rect {
-                x: rect.x + PAD,
-                y,
-                width: WIDTH - 2.0 * PAD,
-                height: height(item),
-            };
-            y = row.bottom();
-            match item {
-                Item::Separator => {
-                    let middle = row.center().y;
-                    let (from, to) = (Point::new(row.x, middle), Point::new(row.right(), middle));
-                    brush.line(from, to, 1.0, pal.edge);
-                }
-                Item::Toggle { .. } => unbuilt(&brush, row, "a menu switch"),
-                Item::Action {
-                    id,
-                    label,
-                    shortcut,
-                    enabled,
-                } => {
-                    pane.enabled = *enabled;
-                    let (_, response) = pane.sense(row, Kind::Button, label, false);
-                    let brush = pane.brush();
-                    if response.hover.is_some() || response.focused {
-                        brush.fill(row, Radius::Inset.pt(), pal.accent_soft);
-                    }
-                    focus_ring(&brush, row, Radius::Inset.pt(), &response);
-                    let at = Point::new(row.x + PAD, row.center().y);
-                    brush.text(at, START, Token::Control, label, pal.fg);
-                    let at = Point::new(row.right() - PAD, row.center().y);
-                    let keys = shortcut.unwrap_or_default();
-                    brush.text(at, super::brush::END, Token::Control, keys, pal.fg_dim);
-                    if response.activated() {
-                        chosen = Some((*id).to_owned());
-                    }
-                }
+        match menu::rows(core, own, menu.label, &menu.items, corner, page) {
+            Picked::Nothing => None,
+            Picked::Away => {
+                self.menu = None;
+                None
             }
+            Picked::Row(id) => Some(id),
         }
-        chosen
     }
 
     fn choose(&mut self, core: &Core, app: &mut impl App, chosen: &str) {
@@ -396,32 +332,6 @@ fn window_buttons(pane: &mut Pane<'_>, x: f32) {
             });
         }
     }
-}
-
-/// Rasat's eye, for an app with no icon of its own.
-fn rasat_mark(brush: &Brush<'_>, rect: Rect) {
-    let pal = palette::current();
-    let scale = rect.width / 24.0;
-    let at = |x: f32, y: f32| Point::new(rect.x + x * scale, rect.y + y * scale);
-    // Two curves, corner to corner, over and under the eye.
-    let curve = |a: Point, b: Point, c: Point, d: Point| {
-        (0..16).map(move |step| {
-            let t = step as f32 / 16.0;
-            let u = 1.0 - t;
-            let mix = |a: f32, b: f32, c: f32, d: f32| {
-                u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
-            };
-            Point::new(mix(a.x, b.x, c.x, d.x), mix(a.y, b.y, c.y, d.y))
-        })
-    };
-    let (left, right) = (at(3.7, 12.0), at(20.3, 12.0));
-    let over = curve(left, at(7.4, 5.5), at(16.6, 5.5), right);
-    let under = curve(right, at(16.6, 18.5), at(7.4, 18.5), left);
-    let eye: Vec<Point> = over.chain(under).collect();
-    brush.path(&eye, true, 1.65 * scale, pal.accent);
-    brush.disc(at(11.4, 12.0), 3.75 * scale, pal.accent);
-    brush.disc(at(13.25, 10.85), 3.45 * scale, pal.panel);
-    brush.disc(at(14.45, 12.9), 0.95 * scale, pal.accent);
 }
 
 /// The words for what the pointer rests on, under it and inside the window.

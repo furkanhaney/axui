@@ -35,6 +35,9 @@ fn role(role: Role, pal: &Palette) -> Color32 {
         Role::Good => pal.ok,
         Role::Danger => pal.danger,
         Role::DangerSoft => pal.danger_wash,
+        Role::HoverGround => pal.hover_ground(),
+        Role::ChosenGround => pal.selected_ground(),
+        Role::Series(place) => crate::components::chart::categorical(usize::from(place)),
         Role::Own(r, g, b) => Color32::from_rgb(r, g, b),
     }
 }

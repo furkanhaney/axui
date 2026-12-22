@@ -1,7 +1,7 @@
 //! Runs an app in a window of its own: events in, frames out, and sleep in
 //! between.
 use super::core::{Command, Core, Output, Shot};
-use super::input::{Button, Cursor, Event, Mods, Press};
+use super::input::{Button, Cursor, Event, Press};
 use super::keys;
 use super::page::Starting;
 use super::saved::{self, Kept};
@@ -13,13 +13,15 @@ use crate::app::runtime::{AppSpec, Harness};
 use crate::design::{palette, theme::Theme};
 use crate::surface::Point;
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize, Size};
-use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::window::{CursorIcon, Icon, Window, WindowAttributes, WindowId};
+use winit::keyboard::ModifiersState;
+use winit::window::{CursorIcon, Fullscreen, Icon, Window, WindowAttributes, WindowId};
 
 /// The least time between two frames nothing but the page asked for. There is
 /// no display to wait for here, so this is what paces an animation.
@@ -29,9 +31,19 @@ const SAVE: Duration = Duration::from_secs(30);
 /// Prints how long each frame took, for measuring.
 const TIMES: &str = "AXUI_OWN_TIMES";
 
+/// The earlier of two requests, where there are any.
+fn sooner(a: Option<Duration>, b: Option<Duration>) -> Option<Duration> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (one, other) => one.or(other),
+    }
+}
+
 struct Running<A, B> {
     spec: AppSpec,
     harness: Harness,
+    /// What the command line names for the app.
+    args: Vec<OsString>,
     /// Taken once there is a window.
     build: Option<B>,
     app: Option<A>,
@@ -41,7 +53,7 @@ struct Running<A, B> {
     saved: Instant,
     opened: Instant,
     view: Option<View>,
-    mods: Mods,
+    mods: ModifiersState,
     next: Option<Instant>,
     times: bool,
     failed: Option<String>,
@@ -49,7 +61,8 @@ struct Running<A, B> {
 
 pub fn run<A: App + 'static>(
     spec: AppSpec,
-    build: impl FnOnce(&Host<'_>, Harness) -> A + 'static,
+    args: Vec<OsString>,
+    build: impl FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A + 'static,
 ) -> Result<(), String> {
     let events = EventLoop::new().map_err(|e| e.to_string())?;
     let proxy = events.create_proxy();
@@ -69,6 +82,7 @@ pub fn run<A: App + 'static>(
     let path = saved::path(spec.app_id).filter(|_| !harness.is_harness);
     let mut running = Running {
         spec,
+        args,
         build: Some(build),
         app: None,
         core: Core::new(Text::new(&fonts), waker),
@@ -78,7 +92,7 @@ pub fn run<A: App + 'static>(
         saved: Instant::now(),
         opened: Instant::now(),
         view: None,
-        mods: Mods::default(),
+        mods: ModifiersState::empty(),
         next: None,
         times: std::env::var_os(TIMES).is_some(),
         failed: None,
@@ -120,7 +134,7 @@ fn attributes(spec: &AppSpec, harness: &Harness) -> WindowAttributes {
     window
 }
 
-impl<A: App, B: FnOnce(&Host<'_>, Harness) -> A> Running<A, B> {
+impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
     fn scale(&self) -> f32 {
         let screen = self.view.as_ref().map(|view| view.window.scale_factor());
         screen.unwrap_or(1.0) as f32 * self.shell.zoom
@@ -181,6 +195,9 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness) -> A> Running<A, B> {
             asked = Output {
                 close: asked.close || output.close,
                 command: output.command.or(asked.command),
+                title: output.title.or(asked.title),
+                fullscreen: output.fullscreen.or(asked.fullscreen),
+                again: sooner(output.again, asked.again.filter(|_| asked.unsettled)),
                 ..output
             };
             if !asked.unsettled {
@@ -225,7 +242,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness) -> A> Running<A, B> {
             self.redraw();
         }
         self.next = output.again.map(|delay| start + delay.max(FRAME));
-        if output.close {
+        if output.close && self.may_close() {
             events.exit();
         } else if self.saved.elapsed() > SAVE {
             self.save();
@@ -259,8 +276,17 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness) -> A> Running<A, B> {
         window.set_cursor(match output.cursor {
             Cursor::Arrow => CursorIcon::Default,
             Cursor::Hand => CursorIcon::Pointer,
+            Cursor::Named(cursor) => keys::pointer(cursor).unwrap_or_default(),
             Cursor::Resize(side) => keys::arrows(side),
         });
+        let hidden = matches!(output.cursor, Cursor::Named(c) if keys::pointer(c).is_none());
+        window.set_cursor_visible(!hidden);
+        if let Some(title) = &output.title {
+            window.set_title(title);
+        }
+        if let Some(on) = output.fullscreen {
+            window.set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+        }
         // A system that refuses to move a window leaves it where it is.
         let _ = match output.command {
             Some(Command::Drag) => window.drag_window(),
@@ -278,20 +304,51 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness) -> A> Running<A, B> {
     }
 
     fn key(&self, event: &KeyEvent) {
+        self.tell(Event::Move(keys::moved(event, self.mods)));
         if event.state != ElementState::Pressed {
             return;
         }
         self.tell(Event::Key(Press {
-            code: keys::code(event),
-            mods: self.mods,
+            key: keys::key(event),
+            mods: keys::mods(self.mods),
             repeat: event.repeat,
         }));
-        let writes = !self.mods.command && !self.mods.alt;
+        let mods = keys::mods(self.mods);
+        let writes = !mods.command && !mods.alt;
         for c in event.text.iter().flat_map(|text| text.chars()) {
             if writes && !c.is_control() {
                 self.tell(Event::Text(c));
             }
         }
+    }
+
+    /// Whether the app lets its window go. One that does not shows why.
+    fn may_close(&mut self) -> bool {
+        let may = self.app.as_mut().is_none_or(App::may_close);
+        if !may {
+            self.redraw();
+        }
+        may
+    }
+
+    fn wheel(&self, delta: MouseScrollDelta) {
+        /// How far one notch of a wheel goes, in points.
+        const NOTCH: f32 = 40.0;
+        let (across, down) = match delta {
+            MouseScrollDelta::LineDelta(across, down) => (across * NOTCH, down * NOTCH),
+            MouseScrollDelta::PixelDelta(by) => {
+                let scale = self.scale();
+                (by.x as f32 / scale, by.y as f32 / scale)
+            }
+        };
+        let mods = keys::mods(self.mods);
+        self.tell(if mods.command {
+            Event::Zoom((down / 200.0).exp())
+        } else if mods.shift {
+            Event::Wheel(across + down, 0.0)
+        } else {
+            Event::Wheel(across, down)
+        });
     }
 
     fn front(&mut self, front: bool) {
@@ -306,7 +363,9 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness) -> A> Running<A, B> {
     }
 }
 
-impl<A: App, B: FnOnce(&Host<'_>, Harness) -> A> ApplicationHandler for Running<A, B> {
+impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandler
+    for Running<A, B>
+{
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if self.view.is_some() {
             return;
@@ -317,7 +376,11 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness) -> A> ApplicationHandler for Running<
         }
         if let Some(build) = self.build.take() {
             let start = Starting(&self.kept.values);
-            self.app = Some(build(&Host(&start), self.harness.clone()));
+            self.app = Some(build(
+                &Host(&start),
+                self.harness.clone(),
+                std::mem::take(&mut self.args),
+            ));
         }
         self.redraw();
     }
@@ -325,20 +388,16 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness) -> A> ApplicationHandler for Running<
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::RedrawRequested => self.frame(events),
-            WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::CloseRequested => {
+                if self.may_close() {
+                    events.exit();
+                }
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.redraw(),
             WindowEvent::Focused(front) => self.front(front),
             WindowEvent::ModifiersChanged(mods) => {
-                let keys = mods.state();
-                self.mods = Mods {
-                    command: if cfg!(target_os = "macos") {
-                        keys.super_key()
-                    } else {
-                        keys.control_key()
-                    },
-                    shift: keys.shift_key(),
-                    alt: keys.alt_key(),
-                };
+                self.mods = mods.state();
+                self.core.with(|s| s.mods = keys::mods(self.mods));
             }
             WindowEvent::KeyboardInput { event, .. } => self.key(&event),
             WindowEvent::CursorMoved { position, .. } => {
@@ -347,6 +406,14 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness) -> A> ApplicationHandler for Running<
                 self.tell(Event::Moved(at));
             }
             WindowEvent::CursorLeft { .. } => self.tell(Event::Left),
+            WindowEvent::MouseWheel { delta, .. } => self.wheel(delta),
+            WindowEvent::PinchGesture { delta, .. } => {
+                self.tell(Event::Zoom((delta as f32).exp()));
+            }
+            WindowEvent::DroppedFile(path) => {
+                self.core.with(|s| s.dropped.push(path));
+                self.redraw();
+            }
             WindowEvent::MouseInput { state, button, .. } => {
                 let button = match button {
                     MouseButton::Left => Button::Primary,

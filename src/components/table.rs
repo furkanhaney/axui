@@ -30,13 +30,13 @@ const GRIP: f32 = 8.0;
 /// One column: its title, starting width and behaviour.
 #[derive(Clone, Debug)]
 pub struct Column<'a> {
-    title: &'a str,
-    width: f32,
-    min_width: f32,
-    right: bool,
-    sortable: bool,
-    resizable: bool,
-    descending_first: bool,
+    pub(crate) title: &'a str,
+    pub(crate) width: f32,
+    pub(crate) min_width: f32,
+    pub(crate) right: bool,
+    pub(crate) sortable: bool,
+    pub(crate) resizable: bool,
+    pub(crate) descending_first: bool,
 }
 
 impl<'a> Column<'a> {
@@ -203,12 +203,12 @@ pub struct TableResponse {
 
 /// A data table. Build it with [`Table::new`], then [`Table::show`].
 pub struct Table<'a> {
-    id: Id,
-    columns: Vec<Column<'a>>,
-    row_height: f32,
-    sort: Option<(usize, bool)>,
-    selected: Option<Option<usize>>,
-    striped: bool,
+    pub(crate) id: Id,
+    pub(crate) columns: Vec<Column<'a>>,
+    pub(crate) row_height: f32,
+    pub(crate) sort: Option<(usize, bool)>,
+    pub(crate) selected: Option<Option<usize>>,
+    pub(crate) striped: bool,
 }
 
 impl<'a> Table<'a> {

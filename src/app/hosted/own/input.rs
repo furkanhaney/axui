@@ -1,18 +1,11 @@
 //! What a window tells the page, in words no windowing library owns.
-use super::super::{Key, Shortcut};
+use super::super::{Key, KeyMove, Shortcut};
 use crate::surface::Point;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
     Primary,
     Other,
-}
-
-/// The hosted [`Key`]s and Tab, which moves the focus and which apps never see.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Code {
-    Tab,
-    Of(Key),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,7 +32,7 @@ impl Mods {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Press {
-    pub code: Code,
+    pub key: Key,
     pub mods: Mods,
     /// The key was already down and is repeating.
     pub repeat: bool,
@@ -52,7 +45,13 @@ pub enum Event {
     Left,
     Button(Button, bool),
     Key(Press),
+    /// A key went down or came up, for a page that plays the keyboard.
+    Move(KeyMove),
     Text(char),
+    /// The wheel turned this far across and down, in points: down is negative.
+    Wheel(f32, f32),
+    /// A pinch, or the wheel with Ctrl, asks to zoom by this factor.
+    Zoom(f32),
     /// The window came to the front, or lost it.
     Front(bool),
 }
@@ -63,6 +62,8 @@ pub enum Cursor {
     #[default]
     Arrow,
     Hand,
+    /// What a page asked for by name.
+    Named(super::super::Cursor),
     Resize(Side),
 }
 

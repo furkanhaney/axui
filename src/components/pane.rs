@@ -85,7 +85,7 @@ impl PaneMode {
         }
     }
 
-    const fn menu_id(self) -> &'static str {
+    pub(crate) const fn menu_id(self) -> &'static str {
         match self {
             Self::Open => "kit.pane.open",
             Self::Icons => "kit.pane.icons",
@@ -97,7 +97,7 @@ impl PaneMode {
 /// The hidden strip: wide enough to see and grab, with an arrow saying it opens.
 pub const HIDDEN_WIDTH: f32 = 14.0;
 /// The grab zone along the inner edge, inside the panel.
-const HANDLE: f32 = 6.0;
+pub(crate) const HANDLE: f32 = 6.0;
 // Snap points from icons to hidden and back. Each pair leaves a gap, so an
 // edge held near one does not flicker between two modes.
 const ICONS_TO_HIDDEN: f32 = 20.0;
@@ -114,14 +114,14 @@ impl PaneSpec {
         self.min_width - 20.0
     }
 
-    fn modes(&self) -> Vec<PaneMode> {
+    pub(crate) fn modes(&self) -> Vec<PaneMode> {
         PaneMode::ALL
             .into_iter()
             .filter(|m| *m != PaneMode::Icons || self.icons_width.is_some())
             .collect()
     }
 
-    fn label(&self, mode: PaneMode) -> &'static str {
+    pub(crate) fn label(&self, mode: PaneMode) -> &'static str {
         match mode {
             PaneMode::Open => self.open_label,
             PaneMode::Icons => "Icons Only",
@@ -129,7 +129,7 @@ impl PaneSpec {
         }
     }
 
-    fn panel_width(&self, mode: PaneMode, width: f32) -> f32 {
+    pub(crate) fn panel_width(&self, mode: PaneMode, width: f32) -> f32 {
         match mode {
             PaneMode::Open => width,
             PaneMode::Icons => self.icons_width.unwrap_or(width),
@@ -406,7 +406,7 @@ pub(crate) fn change_mode(path: &Path, layout: &mut PaneLayout, key: &str, mode:
     store(path, layout, true);
 }
 
-fn shown_again(path: &Path, key: &str) -> PaneMode {
+pub(crate) fn shown_again(path: &Path, key: &str) -> PaneMode {
     BEFORE_HIDDEN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

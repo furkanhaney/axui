@@ -28,7 +28,7 @@ pub const NO_READING: &str = "—";
 #[derive(Clone, Copy, Debug)]
 pub struct Stat<'a> {
     value: &'a str,
-    label: &'a str,
+    pub(crate) label: &'a str,
     active: Option<bool>,
 }
 
@@ -50,12 +50,12 @@ impl<'a> Stat<'a> {
         self
     }
 
-    fn is_active(&self) -> bool {
+    pub(crate) fn is_active(&self) -> bool {
         self.active
             .unwrap_or_else(|| reads_as_a_measurement(self.value))
     }
 
-    fn shown(&self) -> &str {
+    pub(crate) fn shown(&self) -> &str {
         let trimmed = self.value.trim();
         if trimmed.is_empty() {
             NO_READING
@@ -189,7 +189,7 @@ pub fn strip(ui: &mut egui::Ui, stats: &[Stat<'_>]) -> egui::Response {
 }
 
 /// What a screen reader hears for the whole strip: every statistic, labelled, in order.
-fn spoken(stats: &[Stat<'_>]) -> String {
+pub(crate) fn spoken(stats: &[Stat<'_>]) -> String {
     stats
         .iter()
         .map(|stat| format!("{}: {}", stat.label, stat.shown()))

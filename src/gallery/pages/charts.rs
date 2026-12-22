@@ -4,6 +4,7 @@ use crate::components as kit;
 use crate::components::chart::{ChartSpec, Series};
 use crate::design::icons::Icon;
 use crate::gallery::{Example, Group, Page, State};
+use crate::surface::{Ink, Role};
 
 pub(super) const PAGE: Page = Page {
     id: "charts",
@@ -180,13 +181,13 @@ fn colors(ui: &mut Ui, _state: &mut State) {
             Series {
                 id: "silver",
                 samples: &silver,
-                color: Some(egui::Color32::from_rgb(0x9a, 0xa4, 0xb0)),
+                color: Some(Ink::of(Role::Own(0x9a, 0xa4, 0xb0))),
             },
             Series {
                 id: "gold",
                 samples: &gold,
                 // A palette slot of its own: slot 3 whatever else is shown.
-                color: Some(kit::chart::categorical(3)),
+                color: Some(Ink::of(Role::Series(3))),
             },
         ],
         x_label: &|x| format!("day {x:.0}"),

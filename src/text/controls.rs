@@ -413,6 +413,13 @@ pub(crate) fn text_run(
     TextRun { key, painted: run }
 }
 
+/// Whether `id` is a text field, this module's or egui's own.
+pub(crate) fn edits(ctx: &egui::Context, id: egui::Id) -> bool {
+    let key = id.with("unicode-editor");
+    ctx.data(|d| d.get_temp::<Arc<Mutex<EditorState>>>(key).is_some())
+        || egui::text_edit::TextEditState::load(ctx, id).is_some()
+}
+
 struct EditorState {
     document: Document,
     surface: Surface,

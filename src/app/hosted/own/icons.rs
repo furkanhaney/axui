@@ -1,45 +1,50 @@
-//! The design system's icons, for this backend's brush. `design::icons` draws
-//! with egui's painter, so the few needed so far are repeated here; any other
-//! shows as a crossed box, which is easy to see and to find.
+//! The design system's icons and mark, with this backend's brush as the pen.
 use super::brush::Brush;
-use crate::design::icons::{no_icons, Icon};
+use crate::design::icons::{trace, trace_mark, Icon, Pen};
 use crate::surface::{Point, Rect};
 use egui::Color32;
 
+struct Inked<'b, 'a>(&'b Brush<'a>, Color32);
+impl Inked<'_, '_> {
+    fn at(&self, strength: f32) -> Color32 {
+        if strength < 1.0 {
+            self.1.gamma_multiply(strength)
+        } else {
+            self.1
+        }
+    }
+}
+impl Pen for Inked<'_, '_> {
+    fn line(&self, from: Point, to: Point, width: f32, strength: f32) {
+        self.0.line(from, to, width, self.at(strength));
+    }
+    fn path(&self, points: &[Point], width: f32, strength: f32) {
+        self.0.path(points, false, width, self.at(strength));
+    }
+    fn ring(&self, center: Point, radius: f32, width: f32, strength: f32) {
+        self.0.ring(center, radius, width, self.at(strength));
+    }
+    fn disc(&self, center: Point, radius: f32, strength: f32) {
+        self.0.disc(center, radius, self.at(strength));
+    }
+    fn frame(&self, rect: Rect, radius: f32, width: f32, strength: f32) {
+        // Half of it goes outside; the brush draws all of it inside.
+        let (outer, round) = (rect.inset(-width / 2.0), radius + width / 2.0);
+        self.0.outline(outer, round, width, self.at(strength));
+    }
+    fn block(&self, rect: Rect, strength: f32) {
+        self.0.fill(rect, 0.0, self.at(strength));
+    }
+    fn area(&self, corners: &[Point], strength: f32) {
+        self.0.shape(corners, self.at(strength));
+    }
+}
+
 /// Draws `icon` in the largest square in the middle of `rect`.
 pub fn draw(brush: &Brush<'_>, rect: Rect, icon: Icon, color: Color32) {
-    if no_icons() {
-        return;
-    }
-    // Icons are drawn on a grid of 24 by 24, with lines 2 wide.
-    let scale = rect.width.min(rect.height) / 24.0;
-    let corner = rect.center().offset(-12.0 * scale, -12.0 * scale);
-    let at = |(x, y): (f32, f32)| corner.offset(x * scale, y * scale);
-    let path = |points: &[(f32, f32)], closed: bool| {
-        let points: Vec<Point> = points.iter().map(|&p| at(p)).collect();
-        brush.path(&points, closed, 2.0 * scale, color);
-    };
-    let line = |a, b| brush.line(at(a), at(b), 2.0 * scale, color);
-    let dot = |p, radius: f32| brush.disc(at(p), radius * scale, color);
-    match icon {
-        Icon::Plus => {
-            line((12.0, 5.0), (12.0, 19.0));
-            line((5.0, 12.0), (19.0, 12.0));
-        }
-        Icon::Close => {
-            line((5.0, 5.0), (19.0, 19.0));
-            line((19.0, 5.0), (5.0, 19.0));
-        }
-        Icon::Polyline => {
-            let points = [(3.0, 18.0), (9.0, 7.0), (15.0, 15.0), (21.0, 5.0)];
-            path(&points, false);
-            for p in points {
-                dot(p, 1.7);
-            }
-        }
-        _ => {
-            path(&[(3.0, 3.0), (21.0, 3.0), (21.0, 21.0), (3.0, 21.0)], true);
-            line((3.0, 3.0), (21.0, 21.0));
-        }
-    }
+    trace(&Inked(brush, color), rect, icon);
+}
+/// Rasat's eye, for an app with no icon of its own.
+pub fn mark(brush: &Brush<'_>, rect: Rect, color: Color32, ground: Color32) {
+    trace_mark(&Inked(brush, color), &Inked(brush, ground), rect);
 }

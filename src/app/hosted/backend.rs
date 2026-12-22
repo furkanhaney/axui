@@ -8,15 +8,24 @@
 //! [`Ui`]: super::Ui
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
-use super::{Edge, FieldResponse, Input, Key, Place, Row, Shortcut, Waker};
+use super::{
+    Captured, Charted, Cursor, Edge, Entry, FieldResponse, Handled, Image, Input, Key, KeyMove,
+    Notice, Place, Row, Shortcut, Span, Waker,
+};
+use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
+use crate::components::chart::ChartSpec;
 use crate::components::level::Level;
+use crate::components::menu::Item;
+use crate::components::search;
+use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
-use crate::components::DialogFooter;
+use crate::components::{DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
-use crate::surface::{Canvas, Ink, Pictures, Rect};
+use crate::surface::{Canvas, Ink, Pictures, Point, Rect};
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// Draws the content of a part. A backend calls it at most once a frame.
@@ -50,8 +59,25 @@ pub enum Panel<'a> {
         id: &'a str,
         width: f32,
     },
+    /// A narrow strip of tools on the left.
+    Rail {
+        id: &'a str,
+        width: f32,
+    },
     Bottom {
         id: &'a str,
+    },
+    /// Scrolls. The person can drag its edge between the two widths.
+    List {
+        id: &'a str,
+        width: f32,
+        between: (f32, f32),
+    },
+    /// Scrolls. Its edge can be dragged unless the two widths are the same.
+    Detail {
+        id: &'a str,
+        width: f32,
+        between: (f32, f32),
     },
     Floating {
         id: &'a str,
@@ -63,17 +89,35 @@ pub enum Panel<'a> {
 pub trait Page {
     fn width(&self) -> f32;
     fn focused(&self) -> bool;
+    fn menu_open(&self) -> bool;
     /// Whether a text field is taking what is typed.
     fn typing(&self) -> bool;
+    /// Whether the keyboard's focus is on a control that is not a text field.
+    fn control_focused(&self) -> bool;
     fn consume(&self, modifier: Shortcut, key: Key) -> bool;
     fn input(&self) -> Vec<Input>;
+    fn key_moves(&self) -> Vec<KeyMove>;
     fn repaint_after(&self, delay: Duration);
     fn waker(&self) -> Waker;
     fn set_theme(&self, theme: Theme);
     fn close(&self);
+    fn notice(&self, notice: &Notice<'_>) -> bool;
+    fn filter_band(
+        &self,
+        mark: Icon,
+        facets: &[Facet],
+        state: &mut ShellState,
+        search: &search::Context,
+    ) -> ShellEvent;
+    fn set_fullscreen(&self, on: bool);
+    fn set_title(&self, title: &str);
+    fn dropped_files(&self) -> Vec<PathBuf>;
+    fn close_question(&self, prompt: &ClosePrompt<'_>) -> Option<CloseChoice>;
     fn capture(&self, harness: &mut Harness, ready: bool) -> bool;
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>);
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>);
+    /// Answers whether the person asked to leave.
+    fn dialog(&self, id: &str, width: f32, draw: Draw<'_>) -> bool;
     fn search_bar(&self, id: &str, query: &mut String, label: &str);
     /// Answers the index of a clicked place.
     fn sidebar(
@@ -100,18 +144,32 @@ pub enum Nest<'a> {
     Centered,
     Enabled(bool),
     Inset {
-        x: i8,
-        y: i8,
+        x: f32,
+        y: f32,
         ground: Option<Ink>,
     },
+    /// A line of a plain list, padded across and down: its ground shows while
+    /// the pointer is on it, and a hairline closes it.
+    Ruled(f32, f32),
     Card,
-    Popup(i8),
+    Popup(f32),
     Tip(&'a str),
     Sliding(&'a str),
     Scroll {
         id: &'a str,
         height: f32,
+        /// Shorter content takes only what it needs.
+        shrink: bool,
     },
+    /// Scrolls, and stays at its end while more is added there.
+    Log {
+        id: &'a str,
+        height: f32,
+    },
+    /// Scrolls both ways, filling its room.
+    Pan(&'a str),
+    /// Keeps the state of what is inside apart from its neighbours'.
+    Keyed(&'a str),
     Grid {
         id: &'a str,
         columns: usize,
@@ -127,6 +185,8 @@ pub enum Words {
     GuideTitle,
     Title,
     Warning,
+    /// Shaped for any script.
+    Written,
     Styled(Token, Option<Ink>),
     Section,
     LongSection,
@@ -134,10 +194,35 @@ pub enum Words {
 
 /// Something to press.
 pub enum Control<'a> {
+    /// `name` is what a screen reader says, and has `label` in it.
     Tool {
         icon: Icon,
         label: &'a str,
+        name: &'a str,
         tooltip: &'a str,
+        kind: ToolbarActionKind,
+    },
+    ToolToggle {
+        icon: Icon,
+        label: &'a str,
+        name: &'a str,
+        tooltip: &'a str,
+        on: bool,
+    },
+    /// A round icon button over a picture, its top left corner at `at`.
+    Over {
+        at: Point,
+        icon: Icon,
+        label: &'a str,
+        tooltip: &'a str,
+    },
+    Tab {
+        label: &'a str,
+        selected: bool,
+    },
+    Link {
+        label: &'a str,
+        url: &'a str,
     },
     /// `on` is None for a button that does not stay pressed.
     Icon {
@@ -161,21 +246,49 @@ pub enum Control<'a> {
         on: bool,
     },
     ListRow {
+        icon: Option<Icon>,
         label: &'a str,
+        /// At the row's far end; empty for none.
+        note: &'a str,
         selected: bool,
     },
+    /// A setting's switch, as wide as its room. The flag says the note is a
+    /// warning.
+    Setting {
+        label: &'a str,
+        about: &'a str,
+        note: Option<(&'a str, bool)>,
+        on: bool,
+    },
+}
+
+/// A slider that shows its value, as wide as its room.
+pub struct Amount<'a> {
+    pub label: &'a str,
+    pub least: i32,
+    pub most: i32,
+    pub step: i32,
+    pub shown: &'a dyn Fn(i32) -> String,
 }
 
 /// A text field.
 pub enum Field<'a> {
     /// Its label is drawn before it.
     Labelled { label: &'a str, limit: usize },
-    /// It shows `hint` while empty; `label` is only its accessible name.
-    Hinted {
-        width: f32,
-        label: &'a str,
-        hint: &'a str,
-    },
+    /// It shows its hint while empty; its label is only its accessible name.
+    Plain(Entry<'a>),
+    /// A search, as wide as an action bar gives one.
+    Search { label: &'a str, focus: bool },
+}
+
+/// Where a [`Parts::painted`] button goes, and what the host adds to it.
+pub enum Spot<'a> {
+    /// In the page's flow.
+    Next(f32, f32),
+    /// In the page's flow, on a raised card that lifts when pointed at.
+    Card(f32, f32),
+    /// Over what is drawn there already, taking no room of its own.
+    Over { rect: Rect, tooltip: &'a str },
 }
 
 /// The part of a page being drawn.
@@ -184,14 +297,29 @@ pub trait Parts: Pictures {
     fn room(&self) -> Rect;
     /// The room left for the next part: across, then down.
     fn left(&self) -> (f32, f32);
+    fn visible(&self) -> Rect;
     fn gap(&self) -> f32;
+    fn row_gap(&self) -> f32;
     fn now(&self) -> f64;
     fn repaint_after(&self, delay: Duration);
     fn copy_text(&self, value: String);
+    fn open_url(&self, url: &str);
+    fn capture_input(&mut self, rect: Rect, name: &str) -> Captured;
+    fn trail(&self) -> Vec<Point>;
+    fn show_cursor(&mut self, rect: Rect, cursor: Cursor);
 
     fn nest(&mut self, how: Nest<'_>, draw: Draw<'_>);
     /// `draw` gets each column's index.
     fn columns(&mut self, count: usize, draw: &mut dyn FnMut(&mut dyn Parts, usize));
+    /// `count` rows of one height, `gap` apart. Only the ones in view are
+    /// drawn, but all of them take their room.
+    fn rows(
+        &mut self,
+        height: f32,
+        gap: f32,
+        count: usize,
+        draw: &mut dyn FnMut(&mut dyn Parts, usize),
+    );
     fn next_row(&mut self);
     fn space(&mut self, points: f32);
     fn fill_width(&mut self);
@@ -202,13 +330,38 @@ pub trait Parts: Pictures {
     fn separator(&mut self);
     fn group_rule(&mut self);
     fn shortcuts(&mut self, rows: &[(&str, &str)]);
+    /// Wrapping text of several inks. Answers the link clicked.
+    fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize>;
+    /// Wrapping fixed-width text, its lines close together.
+    fn output(&mut self, scale: f32, spans: &[Span<'_>]);
+    fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink);
+    /// `part` of the image, as fractions of its size, stretched over `rect`.
+    fn image_at(&mut self, rect: Rect, image: &Image, part: Rect);
+    /// What something is called, then what it is.
+    fn fact(&mut self, label: &str, value: &str);
+    fn chart(&mut self, height: f32, stacked: bool, chart: &ChartSpec<'_>) -> Charted;
     fn stats(&mut self, stats: &[Stat<'_>]);
 
     /// `clicked` also stands for a switch that changed.
     fn press(&mut self, control: Control<'_>) -> Row;
+    /// A row to press, with parts of its own on it that are pressed instead.
+    fn handle(&mut self, height: f32, name: &str, menu: &[Item<'_>], draw: Draw<'_>) -> Handled;
     fn footer(&mut self, secondary: &str, primary: &str) -> DialogFooter;
     fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize>;
+    /// A closed list of `options`; `missing` stands in while none is chosen.
+    /// Answers the index of a newly chosen one.
+    fn choice(
+        &mut self,
+        label: &str,
+        options: &[&str],
+        chosen: Option<usize>,
+        missing: &str,
+    ) -> Option<usize>;
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool;
+    fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool;
+    fn number(&mut self, label: &str, value: &mut i32, ends: (i32, i32), unit: &str) -> bool;
+    fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool;
+    fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize>;
     fn field(&mut self, field: Field<'_>, text: &mut String) -> FieldResponse;
     fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>);
     fn table(
@@ -229,6 +382,15 @@ pub trait Parts: Pictures {
         name: Option<&str>,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect),
     );
+    /// A button drawn by the page, focus ring aside. `paint` gets its room and
+    /// what is happening to it. `chosen` is None unless it is one of a choice.
+    fn painted(
+        &mut self,
+        spot: Spot<'_>,
+        name: &str,
+        chosen: Option<bool>,
+        paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
+    ) -> Row;
     /// `paint` gets the picture's room.
     fn picture_card(
         &mut self,

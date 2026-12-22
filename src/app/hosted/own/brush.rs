@@ -3,12 +3,13 @@
 use super::colors;
 use super::core::Core;
 use super::list::{Item, Shape};
-use super::raster::{Area, Round};
+use super::raster::{Area, Picture, Round};
 use super::text::{Face, Run};
 use crate::design::palette;
 use crate::surface::{Point, Rect};
 use egui::Color32;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Which point of a line of text is put at the point given: 0 is its left or
 /// top, 1 its right or bottom.
@@ -16,6 +17,15 @@ pub type Anchor = (f32, f32);
 pub const MIDDLE: Anchor = (0.5, 0.5);
 pub const START: Anchor = (0.0, 0.5);
 pub const END: Anchor = (1.0, 0.5);
+
+/// A side of the window a strip can be taken from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Wall {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
 
 #[derive(Clone, Copy)]
 pub struct Brush<'a> {
@@ -116,10 +126,68 @@ impl<'a> Brush<'a> {
         self.add(color, |scale| Shape::Convex(pixels(corners, scale)));
     }
 
+    /// Triangles that cover what they share as if they were one shape.
+    pub fn triangles(&self, corners: &[[Point; 3]], color: Color32) {
+        self.add(color, |scale| {
+            let corners = corners.iter().map(|c| c.map(|p| pixel(p, scale)));
+            Shape::Triangles(corners.collect())
+        });
+    }
+    /// `part` of a picture, as fractions of its size, stretched over `rect`.
+    pub fn picture(&self, rect: Rect, picture: Arc<Picture>, part: Rect) {
+        self.add(Color32::WHITE, |scale| {
+            let place = snapped(rect, 0.0, scale);
+            let part = [part.x, part.y, part.right(), part.bottom()];
+            Shape::Picture(picture, place, part)
+        });
+    }
+
+    /// Runs `draw` and puts what it draws under everything drawn since the
+    /// list was `mark` long: a ground whose size only its content knows.
+    pub fn behind(&self, mark: usize, draw: impl FnOnce()) {
+        let end = self.core.with(|s| s.items.len());
+        draw();
+        self.core.with(|s| s.items[mark..].rotate_left(end - mark));
+    }
+    /// How long the list is, for [`Brush::behind`].
+    pub fn mark(&self) -> usize {
+        self.core.with(|s| s.items.len())
+    }
+
     pub fn lay_out(&self, face: Face, words: &str, wrap: Option<f32>) -> Rc<Run> {
         let light = palette::current().is_light;
         self.core
             .with(|s| s.text.run(words, face, wrap, s.scale, light))
+    }
+    /// `words` wrapped to `width` and cut with an ellipsis after `lines`.
+    /// Answers whether they were cut, too.
+    pub fn shortened(&self, face: Face, words: &str, width: f32, lines: usize) -> (Rc<Run>, bool) {
+        let one = self.lay_out(face, "", None).height;
+        let fit = |words: &str| {
+            if lines == 1 {
+                let run = self.lay_out(face, words, None);
+                return (run.width <= width + 0.01).then_some(run);
+            }
+            let run = self.lay_out(face, words, Some(width));
+            (run.height <= one * (lines as f32 + 0.5)).then_some(run)
+        };
+        if let Some(run) = fit(words) {
+            return (run, false);
+        }
+        let ends: Vec<usize> = words.char_indices().map(|(at, _)| at).collect();
+        let cut = |keep: usize| format!("{}\u{2026}", words[..ends[keep]].trim_end());
+        // The most letters that still fit; none may not fit either.
+        let (mut least, mut most) = (0, ends.len().saturating_sub(1));
+        while least < most {
+            let middle = (least + most).div_ceil(2);
+            if fit(&cut(middle)).is_some() {
+                least = middle;
+            } else {
+                most = middle - 1;
+            }
+        }
+        let wrap = (lines > 1).then_some(width);
+        (self.lay_out(face, &cut(least), wrap), true)
     }
     pub fn put(&self, run: &Run, corner: Point, color: Color32) {
         self.add(color, |scale| {
