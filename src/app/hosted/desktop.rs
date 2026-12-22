@@ -348,6 +348,13 @@ impl Page for egui::Context {
     fn menu_open(&self) -> bool {
         egui::Popup::is_any_open(self)
     }
+    fn modal_open(&self) -> bool {
+        let dialog = self.memory(|m| m.top_modal_layer().is_some());
+        dialog || components::sheet::over_the_page(self)
+    }
+    fn copy_image(&self, image: &Image) {
+        egui::Context::copy_image(self, color_image(image));
+    }
     fn typing(&self) -> bool {
         self.memory(egui::Memory::focused)
             .is_some_and(|id| crate::text::controls::edits(self, id))
@@ -685,6 +692,10 @@ impl Page for egui::Context {
 }
 
 /// The toolkit's own copy of an image, made or renewed if need be.
+fn color_image(image: &Image) -> egui::ColorImage {
+    let (width, height) = image.size();
+    egui::ColorImage::from_rgba_unmultiplied([width, height], image.pixels())
+}
 fn texture_of(ctx: &egui::Context, image: &Image) -> egui::TextureHandle {
     let mut kept = image.kept();
     let texture = kept
@@ -697,10 +708,12 @@ fn texture_of(ctx: &egui::Context, image: &Image) -> egui::TextureHandle {
     match texture {
         Some((_, texture)) => texture,
         None => {
-            let (width, height) = image.size();
-            let pixels = egui::ColorImage::from_rgba_unmultiplied([width, height], image.pixels());
+            let pixels = color_image(image);
             let options = if image.is_crisp() {
-                egui::TextureOptions::NEAREST
+                egui::TextureOptions {
+                    magnification: egui::TextureFilter::Nearest,
+                    ..egui::TextureOptions::LINEAR
+                }
             } else if image.is_reduced() {
                 egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear))
             } else {
@@ -1747,6 +1760,14 @@ impl Parts for egui::Ui {
         }
         row
     }
+    fn thumbnail(&mut self, rect: Rect, name: &str, image: Option<&Image>, initial: char) -> bool {
+        let spot = Spot::Over { rect, tooltip: "" };
+        let row = self.painted(spot, name, None, &mut |_, _, _| {});
+        let texture = image.map(|image| texture_of(self.ctx(), image).id());
+        let ring = if row.pointed { 1. } else { 0. };
+        components::thumb_tile(self.painter(), native(rect), texture, initial, ring);
+        row.clicked
+    }
     fn picture_card(
         &mut self,
         size: (f32, f32),
@@ -1925,6 +1946,7 @@ impl Pictures for egui::Ui {
                 .interact_pointer_pos()
                 .filter(|_| resp.clicked())
                 .map(point),
+            double_clicked: resp.double_clicked(),
             moved: (moved.x, moved.y),
             wheel: hover.map_or(0., |_| wheel),
             zoom: hover.map_or(1., |_| zoom),

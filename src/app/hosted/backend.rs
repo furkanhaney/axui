@@ -97,6 +97,8 @@ pub trait Page {
     fn width(&self) -> f32;
     fn focused(&self) -> bool;
     fn menu_open(&self) -> bool;
+    fn modal_open(&self) -> bool;
+    fn copy_image(&self, image: &Image);
     /// Whether a text field is taking what is typed.
     fn typing(&self) -> bool;
     /// Whether the keyboard's focus is on a control that is not a text field.
@@ -398,6 +400,7 @@ pub trait Parts: Pictures {
     /// `part` of the image, as fractions of its size, stretched over `rect`.
     fn image_at(&mut self, rect: Rect, image: &Image, part: Rect, radius: f32);
     fn reveal(&mut self, rect: Rect);
+    fn thumbnail(&mut self, rect: Rect, name: &str, image: Option<&Image>, initial: char) -> bool;
     fn checkbox(&mut self, label: &str, on: &mut bool) -> bool;
     fn spinner(&mut self, label: &str);
     /// Answers whether it is open now.

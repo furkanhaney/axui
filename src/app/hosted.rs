@@ -247,6 +247,15 @@ impl Context<'_> {
     pub fn menu_open(&self) -> bool {
         self.0.menu_open()
     }
+    /// Whether a sheet, a dialog or another part the person must answer first is
+    /// over the page. The page's own keys should then keep out of it.
+    pub fn modal_open(&self) -> bool {
+        self.0.modal_open()
+    }
+    /// Puts a picture on the clipboard. Some systems lose its opacity.
+    pub fn copy_image(&self, image: &Image) {
+        self.0.copy_image(image);
+    }
     /// A strip across the page, as tall as its content. Draw bands before the
     /// body, which takes the room they leave.
     pub fn band(&self, id: &str, edge: Edge, draw: impl FnOnce(&mut Ui<'_>)) {

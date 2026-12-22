@@ -1345,6 +1345,51 @@ mod desktop {
     }
 
     #[test]
+    fn a_picture_is_copied_shown_small_and_kept_crisp() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        ctx.enable_accesskit();
+        let picture = Image::new(2, 1, vec![200; 8]).expect("two pixels").crisp();
+        let tile = Rect::centered(Point::new(80., 80.), 40., 40.);
+        let (mut clicks, mut modal) = (0, Vec::new());
+        let mut run = |events: Vec<Event>, sheet: bool| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run(input, |ctx| {
+                let page = Context::from(ctx);
+                modal.push(page.modal_open());
+                page.body(false, |ui| {
+                    clicks += usize::from(ui.thumbnail(tile, "Open a.png", Some(&picture), 'a'));
+                    ui.thumbnail(AREA, "Open b.png", None, 'b');
+                });
+                page.sheet("s", "Sheet", &mut { sheet }, |ui| ui.label("Hello"));
+                page.copy_image(&picture);
+            })
+        };
+        let out = run(Vec::new(), false);
+        let copied = out.platform_output.commands.iter().any(|c| match c {
+            egui::OutputCommand::CopyImage(image) => image.size == [2, 1],
+            _ => false,
+        });
+        assert!(copied, "the clipboard gets the picture");
+        let filter = |t: &(egui::TextureId, egui::epaint::ImageDelta)| t.1.options;
+        let sharp = out.textures_delta.set.iter().map(filter).any(|o| {
+            (o.magnification, o.minification)
+                == (egui::TextureFilter::Nearest, egui::TextureFilter::Linear)
+        });
+        assert!(sharp, "square when enlarged, blended when shrunk");
+        let _ = run(button(Pos2::new(80., 80.), true), false);
+        let _ = run(button(Pos2::new(80., 80.), false), false);
+        let _ = run(Vec::new(), true);
+        let _ = run(Vec::new(), true);
+        assert_eq!(clicks, 1);
+        assert_eq!(modal.first(), Some(&false));
+        assert_eq!(modal.last(), Some(&true));
+    }
+
+    #[test]
     fn a_passage_is_shaped_said_and_cut() {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -1833,6 +1878,10 @@ mod desktop {
         let clicks: Vec<Point> = still.iter().filter_map(|(g, _)| g.click).collect();
         assert_eq!(clicks, [Point::new(60., 50.)]);
         assert!(still.iter().all(|(g, _)| g.moved == (0., 0.)));
+        let press = || [button(from, true), button(from, false)];
+        let twice = grabs([press(), press()].concat());
+        let doubles = twice.iter().filter(|(g, _)| g.double_clicked).count();
+        assert_eq!(doubles, 1);
 
         let drag = grabs(vec![
             button(from, true),

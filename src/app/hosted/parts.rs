@@ -1272,6 +1272,17 @@ impl Ui<'_> {
     ) -> bool {
         self.paint_button(None, Spot::Over { rect, tooltip }, name, paint)
     }
+    /// [`Ui::painted_over`] with a small picture on it, or a letter until there
+    /// is one, such as a file in a strip of them.
+    pub fn thumbnail(
+        &mut self,
+        rect: Rect,
+        name: &str,
+        image: Option<&Image>,
+        initial: char,
+    ) -> bool {
+        self.0.thumbnail(rect, name, image, initial)
+    }
     /// [`Ui::painted`] for one of a choice, such as a colour among swatches.
     /// Show that it is `chosen` in the painting; this only says it aloud.
     pub fn painted_choice(

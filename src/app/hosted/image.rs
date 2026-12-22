@@ -33,7 +33,8 @@ impl Image {
             kept: Mutex::new(None),
         })
     }
-    /// Shows its pixels as squares when enlarged, instead of blending them.
+    /// Shows its pixels as squares when enlarged, instead of blending them. It
+    /// is still blended when shown smaller than it is.
     #[must_use]
     pub fn crisp(self) -> Self {
         Self {
