@@ -249,6 +249,10 @@ impl State {
                 break;
             }
             taken += 1;
+            // An app may act on it late in its frame, past what it changes.
+            if !matches!(event, Event::Moved(_)) {
+                self.again(Duration::ZERO);
+            }
             self.take(event);
         }
         self.queue.drain(..taken);

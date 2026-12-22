@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalPosition, LogicalSize};
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize, Size};
 use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{CursorIcon, Icon, Window, WindowAttributes, WindowId};
@@ -91,11 +91,18 @@ fn attributes(spec: &AppSpec, harness: &Harness) -> WindowAttributes {
     let logical = |[width, height]: [f32; 2]| LogicalSize::new(width, height);
     let mut window = Window::default_attributes()
         .with_title(spec.name)
-        .with_inner_size(logical(harness.size.unwrap_or(spec.size)))
-        .with_min_inner_size(logical(spec.min_size))
+        .with_inner_size(harness.size.map_or(
+            Size::Logical(logical(spec.size).cast()),
+            // A harness counts pixels, so its picture has the size it asked for.
+            |[width, height]| PhysicalSize::new(width as u32, height as u32).into(),
+        ))
         .with_maximized(spec.maximized && harness.size.is_none())
         // The title bar is the shell's.
         .with_decorations(false);
+    // A size a harness asks for may be under the least a person can choose.
+    if harness.size.is_none() {
+        window = window.with_min_inner_size(logical(spec.min_size));
+    }
     if let Some([x, y]) = harness.pos {
         window = window.with_position(LogicalPosition::new(x, y));
     }
