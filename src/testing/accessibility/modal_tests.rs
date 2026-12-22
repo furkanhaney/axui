@@ -434,6 +434,14 @@ fn wcag_2_1_2_modal_census_matches_the_roster_exactly() {
             if !is_window && !is_modal_area {
                 continue;
             }
+            // The mark dropdown leaves the page enabled, has no focus trap
+            // or blocking backdrop, and closes on Escape or an outside click.
+            // See escape_dismisses_the_nonmodal_mark_panel_without_closing_the_app.
+            if name == "app/runtime/mod.rs"
+                && chain.starts_with(r#"egui::Area::new(egui::Id::new("kit-mark-panel"))"#)
+            {
+                continue;
+            }
             if KNOWN_NON_MODAL.iter().any(|needle| chain.contains(needle)) {
                 continue;
             }

@@ -10,5 +10,6 @@ pub mod design;
 #[cfg(feature = "gallery")]
 pub mod gallery;
 pub mod prelude;
+pub mod surface;
 pub mod testing;
 pub mod text;

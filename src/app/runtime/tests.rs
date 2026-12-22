@@ -1381,6 +1381,47 @@ mod the_forced_chrome_is_really_produced {
     }
 
     #[test]
+    fn escape_dismisses_the_nonmodal_mark_panel_without_closing_the_app() {
+        struct Dropdown;
+        impl eframe::App for Dropdown {
+            fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let _ = ui.button("Page");
+                });
+            }
+        }
+        impl KitApp for Dropdown {
+            fn mark_panel(&self) -> Option<(f32, String)> {
+                Some((240., "Options".into()))
+            }
+            fn mark_panel_ui(&mut self, ui: &mut egui::Ui) -> bool {
+                ui.button("Option").clicked()
+            }
+        }
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        let mut shell = Shelled::new(&spec(), Box::new(Dropdown), None);
+        let clock = Cell::new(0.);
+        shell.mark_open = true;
+        settle(&ctx, &mut shell, &clock, 3);
+        assert!(shell.mark_open);
+        let output = drive(
+            &ctx,
+            &mut shell,
+            &clock,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(!shell.mark_open);
+        assert!(!closed_the_viewport(&output));
+    }
+
+    #[test]
     fn f10_in_the_real_shell_reaches_quit_once_and_escape_dismisses() {
         let ctx = egui::Context::default();
         crate::design::typography::install_fonts(&ctx);

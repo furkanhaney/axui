@@ -18,6 +18,10 @@ pub(super) const PAGE: Page = Page {
         "components::button_secondary",
         "components::dialog_footer",
         "components::DialogFooter",
+        "surface::Grid",
+        "surface::Tile",
+        "surface::Readout",
+        "surface::Surface",
     ],
     accessibility: &[
         "The visible label is the accessible name, so it must say the action on its \
@@ -26,6 +30,14 @@ pub(super) const PAGE: Page = Page {
     ],
     playground: Some(playground),
     examples: &[
+        #[cfg(feature = "app")]
+        Example {
+            id: "tiles",
+            title: "A readout and two tiles",
+            about:
+                "Share logical bounds, labels and actions between a desktop page and a framebuffer.",
+            run: tiles,
+        },
         Example {
             id: "pair",
             title: "Primary and secondary",
@@ -110,3 +122,52 @@ fn playground(ui: &mut Ui, state: &mut State) {
         kit::button_primary(ui, width, &label);
     }
 }
+
+#[cfg(feature = "app")]
+// example: tiles
+fn tiles(ui: &mut Ui, state: &mut State) {
+    use crate::surface::{Grid, Readout, Rect, Surface, Tile, Tone};
+    let count = state.number("tiles", 0.);
+    let at = ui.next_widget_position();
+    let mut ui = crate::app::hosted::Ui::from(ui);
+    let area = ui.bounds();
+    let line = Rect {
+        x: at.x,
+        y: at.y,
+        width: area.width.min(320.),
+        height: 56.,
+    };
+    ui.readout(
+        line,
+        Readout {
+            name: "Count",
+            value: &count.to_string(),
+            inset: 12.,
+            radius: 12.,
+            font_size: 22.,
+            min_font_size: 14.,
+        },
+    );
+    let grid = Grid {
+        bounds: Rect {
+            y: line.y + 64.,
+            ..line
+        },
+        columns: 2,
+        rows: 1,
+        gap: 8.,
+    };
+    for (i, label) in ["−", "+"].into_iter().enumerate() {
+        let tile = Tile {
+            label,
+            tone: Tone::Accent,
+            radius: 12.,
+            font_size: 22.,
+            selected: false,
+        };
+        if ui.tile(grid.cell(i, 0), tile) {
+            *count += if i == 0 { -1. } else { 1. };
+        }
+    }
+}
+// end

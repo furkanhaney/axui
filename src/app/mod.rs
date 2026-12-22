@@ -24,3 +24,6 @@ pub mod windows;
 #[cfg(not(unix))]
 #[path = "verbs/stub.rs"]
 pub mod verbs;
+
+#[cfg(feature = "app")]
+pub mod hosted;
