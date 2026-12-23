@@ -53,6 +53,7 @@ mod layout;
 mod nests;
 #[cfg(feature = "wgpu")]
 mod scene;
+mod target;
 use layout::with_tabs;
 
 /// How far a drawing may reach past its room, for a border around it.
@@ -683,7 +684,9 @@ impl Page for egui::Context {
             .is_some_and(|&k| self.input_mut(|i| i.consume_key(m, k)))
     }
     fn input(&self) -> Vec<Input> {
-        let focused = self.memory(|m| m.focused().is_some());
+        // Enter belongs to the control that has the focus. A target has no use
+        // for it, and the page does.
+        let focused = self.memory(|m| m.focused().is_some()) && !target::focused(self);
         self.input(|i| {
             i.events
                 .iter()
@@ -2064,10 +2067,12 @@ impl Parts for egui::Ui {
             state.store(self.ctx(), id);
         }
         let moved = std::mem::take(&mut caret.moved);
-        if moved {
-            let range = CCursorRange::two(CCursor::new(caret.from), CCursor::new(caret.at));
-            let mut state =
-                egui::text_edit::TextEditState::load(self.ctx(), id).unwrap_or_default();
+        let mut state = egui::text_edit::TextEditState::load(self.ctx(), id).unwrap_or_default();
+        // Who opens a text reads it from the top; the toolkit would start at
+        // its end.
+        let start = state.cursor.is_empty().then(CCursorRange::default);
+        let chosen = CCursorRange::two(CCursor::new(caret.from), CCursor::new(caret.at));
+        if let Some(range) = moved.then_some(chosen).or(start) {
             state.cursor.set_char_range(Some(range));
             state.store(self.ctx(), id);
         }
@@ -2518,6 +2523,7 @@ impl Surface for egui::Ui {
             current_text_value: Some(d.value.into()),
             ..WidgetInfo::new(WidgetType::Other)
         });
+        components::told::a11y_status(&resp);
         let p = self.painter();
         p.rect(
             rect,
@@ -2596,9 +2602,7 @@ impl Pictures for egui::Ui {
             .map(|p| Point::new(p.x, p.y))
     }
     fn target(&mut self, r: Rect, name: &str) -> Pointer {
-        let on = self.is_enabled();
-        let resp = self.allocate_rect(native(r), egui::Sense::click());
-        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        let resp = target::claim(self, r, name, egui::Sense::click());
         let at = |p: egui::Pos2| Point::new(p.x, p.y);
         let pressed = resp.interact_pointer_pos().map(at);
         Pointer {
@@ -2610,8 +2614,7 @@ impl Pictures for egui::Ui {
     }
     fn stroke_target(&mut self, r: Rect, name: &str) -> Stroke {
         let on = self.is_enabled();
-        let resp = self.allocate_rect(native(r), egui::Sense::click_and_drag());
-        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        let resp = target::claim(self, r, name, egui::Sense::click_and_drag());
         let (down, pos, presses) = self.input(|i| {
             let press = |e: &egui::Event| match *e {
                 egui::Event::PointerButton {
@@ -2646,9 +2649,7 @@ impl Pictures for egui::Ui {
         }
     }
     fn grab_target(&mut self, r: Rect, name: &str) -> Grab {
-        let on = self.is_enabled();
-        let resp = self.allocate_rect(native(r), egui::Sense::click_and_drag());
-        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        let resp = target::claim(self, r, name, egui::Sense::click_and_drag());
         let point = |p: egui::Pos2| Point::new(p.x, p.y);
         let hover = resp.hover_pos().map(point);
         let (wheel, zoom) = self.input(|i| (i.raw_scroll_delta.y, i.zoom_delta()));

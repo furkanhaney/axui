@@ -44,7 +44,13 @@ pub fn show(
 
     let (mut editor, scale) = core.with(|s| {
         let kept = s.fields.remove(&own);
-        (kept.unwrap_or_else(|| Editor::new(words)), s.scale)
+        let opened = || {
+            // Who opens a text reads it from the top.
+            let mut editor = Editor::new(words);
+            editor.select(0, 0);
+            editor
+        };
+        (kept.unwrap_or_else(opened), s.scale)
     });
     editor.stays = true;
     if let Some((before, from, at)) = caret.before.take() {

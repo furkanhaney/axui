@@ -2,9 +2,9 @@
 //! backend: each of these was once drawn differently by one of them.
 use super::tests::on_each;
 use super::*;
-use crate::app::hosted::{Caret, Document};
+use crate::app::hosted::{Caret, Document, Input};
 use crate::design::palette;
-use crate::surface::Ink;
+use crate::surface::{Ink, Pictures as _, Readout, Surface as _, Tile, Tone};
 
 /// Where the middle of a part is, from the top.
 fn middle<A: App + 'static>(bench: &Bench<A>, name: &str) -> f32 {
@@ -320,5 +320,189 @@ fn what_is_seen_beside_a_name_is_told_too() {
                 .find_map(|p| p.open)
         };
         assert_eq!(kind(&bench), Some(true));
+    });
+}
+
+#[test]
+fn a_document_opens_with_the_caret_at_its_start() {
+    on_each(|setup| {
+        let mut bench = document(setup, 200);
+        bench.focus("Text");
+        assert_eq!((bench.app().state.1.at, bench.app().state.1.from), (0, 0));
+        bench.type_text("a");
+        assert!(bench.app().state.0.starts_with("aline 0\n"));
+        // From there on it is the person's, or where the page puts it.
+        bench.app_mut().state.1.select(3, 5);
+        bench.settle();
+        bench.type_text("b");
+        assert!(bench.app().state.0.starts_with("alib 0\n"));
+    });
+}
+
+const BOARD: Rect = Rect {
+    x: 20.0,
+    y: 20.0,
+    width: 200.0,
+    height: 120.0,
+};
+
+#[test]
+fn a_target_is_a_tab_stop_with_a_ring_and_leaves_the_page_every_key() {
+    on_each(|setup| {
+        for kind in 0..3 {
+            let state = (kind, false, 0, Vec::new(), Vec::new());
+            let mut bench = setup().page(state, |(kind, off, clicks, heard, moves), ctx| {
+                heard.extend(ctx.input());
+                moves.extend(ctx.key_moves());
+                ctx.body(*off, |ui| {
+                    let click = match *kind {
+                        0 => ui.target(BOARD, "Board").click,
+                        1 => ui.stroke_target(BOARD, "Board").pressed.map(|p| p.at),
+                        _ => ui.grab_target(BOARD, "Board").click,
+                    };
+                    *clicks += i32::from(click.is_some());
+                    // The page's own paint does not hide the ring.
+                    ui.paint(BOARD, &mut |canvas| canvas.fill(BOARD, 0.0, Ink::GOOD));
+                    ui.button(80.0, "After");
+                });
+            });
+            assert_eq!(bench.part("Board").kind, Kind::Image);
+            bench.key(Shortcut::Plain, Key::Tab);
+            assert_eq!(bench.focused().map(|p| p.name.as_str()), Some("Board"));
+            assert_eq!(bench.focus_faults(), []);
+            let ring = |b: &Bench<_>| {
+                let accent = palette::current().accent.to_srgba_unmultiplied();
+                let last = b
+                    .painted()
+                    .iter()
+                    .rposition(|p| p.line == Some((accent, 2.0)));
+                let ground = b
+                    .painted()
+                    .iter()
+                    .rposition(|p| p.rect == BOARD && p.line.is_none());
+                last > ground
+            };
+            assert!(ring(&bench), "{:?}", bench.painted());
+            for key in [Key::ArrowRight, Key::ArrowDown, Key::Enter, Key::Space] {
+                bench.key(Shortcut::Plain, key);
+            }
+            assert_eq!(bench.focused().map(|p| p.name.as_str()), Some("Board"));
+            let (_, _, clicks, heard, moves) = &bench.app().state;
+            assert_eq!(*clicks, 0);
+            assert!(matches!(heard[..], [Input::Press(Key::Enter)]));
+            let down = moves.iter().filter(|m| m.down && m.key != Key::Tab);
+            assert_eq!(down.count(), 4);
+            bench.click(BOARD.center());
+            assert_eq!(bench.app().state.2, 1);
+            // Switched off it takes nothing, so Tab passes it.
+            bench.key(Shortcut::Plain, Key::Tab);
+            bench.app_mut().state.1 = true;
+            bench.settle();
+            assert!(!bench
+                .painted()
+                .iter()
+                .any(|p| p.line.is_some_and(|l| l.1 == 2.0)));
+        }
+    });
+}
+
+#[test]
+fn a_readout_is_a_status_with_a_name_and_a_value() {
+    on_each(|setup| {
+        let bench = setup().page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                let shown = Readout {
+                    name: "Display",
+                    value: "12",
+                    radius: 8.0,
+                    inset: 10.0,
+                    font_size: 30.0,
+                    min_font_size: 12.0,
+                };
+                ui.readout(BOARD, shown);
+            });
+        });
+        let part = bench.part("Display");
+        assert_eq!(
+            (part.kind, part.value.as_deref()),
+            (Kind::Words, Some("12"))
+        );
+    });
+}
+
+#[test]
+fn a_line_keeps_its_height_and_ends_with_its_last_part() {
+    on_each(|setup| {
+        let bench = setup().page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                ui.button(60.0, "Top");
+                ui.line(200.0, 60.0, |_| {});
+                ui.button(60.0, "Under an empty one");
+                ui.line(200.0, 60.0, |ui| _ = ui.button(60.0, "In"));
+                ui.button(60.0, "Under one part");
+                ui.row(|ui| {
+                    ui.line(200.0, 60.0, |ui| _ = ui.button(60.0, "Short"));
+                    ui.button(60.0, "Next");
+                });
+            });
+        });
+        let rect = |name: &str| bench.part(name).rect;
+        let gap = |a: &str, b: &str| rect(b).y - rect(a).bottom();
+        let between = gap("Top", "Under an empty one");
+        assert!((between - 66.0).abs() < 0.6, "{between}");
+        let between = gap("Under an empty one", "Under one part");
+        assert!((between - 66.0).abs() < 0.6, "{between}");
+        let next = rect("Next").x - rect("Short").right();
+        assert!((0.0..=12.0).contains(&next), "{next}");
+    });
+}
+
+#[test]
+fn a_row_that_wraps_answers_the_width_of_a_whole_line() {
+    on_each(|setup| {
+        let bench = setup().page([0.0; 3], |widths, ctx| {
+            ctx.body(false, |ui| {
+                widths[0] = ui.width();
+                ui.wrapped(6.0, |ui| {
+                    widths[1] = ui.width();
+                    ui.button(90.0, "One");
+                    widths[2] = ui.width();
+                });
+            });
+        });
+        let [page, first, later] = bench.app().state;
+        assert_eq!((first, later), (page, page));
+    });
+}
+
+#[test]
+fn what_the_page_places_itself_moves_what_comes_next() {
+    on_each(|setup| {
+        for kind in 0..6 {
+            let bench = setup().page(kind, |kind, ctx| {
+                ctx.body(false, |ui| {
+                    match *kind {
+                        0 => _ = ui.target(BOARD, "Board"),
+                        1 => _ = ui.stroke_target(BOARD, "Board"),
+                        2 => _ = ui.grab_target(BOARD, "Board"),
+                        3 => ui.part(BOARD, "Board"),
+                        4 => ui.picture(BOARD, "Board", &mut |_| {}),
+                        _ => {
+                            let tile = Tile {
+                                label: "Board",
+                                radius: 6.0,
+                                font_size: 14.0,
+                                tone: Tone::Neutral,
+                                selected: false,
+                            };
+                            ui.tile(BOARD, tile);
+                        }
+                    }
+                    ui.button(80.0, "After");
+                });
+            });
+            let after = bench.part("After").rect.y - BOARD.bottom();
+            assert!((0.0..=8.0).contains(&after), "{kind}: {after}");
+        }
     });
 }

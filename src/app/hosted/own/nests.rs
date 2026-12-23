@@ -113,7 +113,9 @@ impl Pane<'_> {
             Flow::down(room)
         };
         let used = self.inner(id, flow.spaced(self.flow.gap), draw).used();
-        self.flow.place(width.max(used.0), height.max(used.1));
+        // A line ends where its last part does, a region where it was told to.
+        let wide = if across { used.0 } else { width.max(used.0) };
+        self.flow.place(wide, height.max(used.1));
     }
 
     /// A part on a ground of its own, which `paint` draws under it.

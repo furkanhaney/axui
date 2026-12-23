@@ -17,8 +17,6 @@ const KNOWN: &[&str] = &[
     r#"numbers: - Label "Slider""#,
     // Its words are its name.
     r#"numbers: "Spoken" value: Some("Spoken") -> None"#,
-    r#"pictures: "Target" role: Unknown -> Image"#,
-    r#"pictures: "Readout" role: Unknown -> Status"#,
     r#"nested: + ScrollBar "Vertical scrollbar""#,
     r#"nested: + ScrollBar "Vertical scrollbar""#,
     // The desktop lays out two rows more than are in sight.

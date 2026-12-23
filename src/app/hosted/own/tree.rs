@@ -188,7 +188,7 @@ fn role(kind: Kind) -> Role {
         Kind::Bar => Role::ScrollBar,
         Kind::Slider => Role::Slider,
         Kind::Tree => Role::Tree,
-        Kind::Picture => Role::Image,
+        Kind::Picture | Kind::Target => Role::Image,
         Kind::Text | Kind::Value | Kind::Label => Role::Label,
         Kind::Ground => Role::Dialog,
         Kind::Capture => Role::Canvas,

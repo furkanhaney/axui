@@ -9,6 +9,7 @@ use super::input::{Cursor, Side};
 use super::mark::Mark;
 use super::menu::{self, Picked};
 use super::pane::Pane;
+use super::surface::ring;
 use super::{guests, tabs};
 use crate::app::hosted::backend::Page as _;
 use crate::app::hosted::{App, Context, Key, Shortcut, Ui, WindowTabs};
@@ -91,7 +92,7 @@ impl Shell {
         // An app that has a use for these keys gets them first.
         zoom_keys(core);
         self.about(core);
-        tip(core);
+        over_page(core);
         edges(core);
     }
 
@@ -485,9 +486,15 @@ fn zoom_by(core: &Core, by: f32) {
     core.set_zoom((tenths / 10.0).clamp(0.2, 5.0));
 }
 
+/// What is drawn over a page once it has drawn itself.
+pub fn over_page(core: &Core) {
+    ring(core);
+    tip(core);
+}
+
 /// The words for what the pointer rests on, under it and inside the window,
 /// and the picture some have.
-pub fn tip(core: &Core) {
+fn tip(core: &Core) {
     const PAD: f32 = 7.0;
     const WIDEST: f32 = 420.0;
     const APART: f32 = 4.0;

@@ -53,7 +53,7 @@ impl<A: App> Runs<A> for Alone<A> {
             None => {
                 self.app.frame(&Context(core, Some(&Here)));
                 shell::zoom_keys(core);
-                shell::tip(core);
+                shell::over_page(core);
             }
         }
     }
@@ -108,7 +108,7 @@ impl<G> Runs<G> for Lodged<G> {
     fn draw(&mut self, core: &Core) {
         self.resident.show(&mut Here);
         shell::zoom_keys(core);
-        shell::tip(core);
+        shell::over_page(core);
     }
     fn behind(&mut self, _: &Core) {
         self.resident.background();

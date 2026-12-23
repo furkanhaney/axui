@@ -774,7 +774,7 @@ fn a_long_tip_at_the_end_of_the_window_stays_in_it() {
     };
     bench.draw(&[], |core| {
         core.with(|s| s.explain(of, &words));
-        super::shell::tip(core);
+        super::shell::over_page(core);
     });
     let edges = bench.core.with(|s| s.items[0].bounds());
     assert!(

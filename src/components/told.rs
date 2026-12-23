@@ -2,7 +2,9 @@
 //! which has no words for these. Call them after the part has its name.
 #[cfg(feature = "accesskit")]
 use egui::accesskit::{Node, Role};
-use egui::{Id, Rect, Response};
+#[cfg(feature = "app")]
+use egui::Rect;
+use egui::{Id, Response};
 
 #[cfg(feature = "accesskit")]
 fn tell(ctx: &egui::Context, id: Id, say: impl FnOnce(&mut Node)) {
@@ -142,10 +144,23 @@ pub(crate) fn a11y_splitter(resp: &Response) {
 }
 
 /// A text of many lines, to type in or to read.
+#[cfg(feature = "app")]
 pub(crate) fn a11y_lines(resp: &Response) {
     #[cfg(feature = "accesskit")]
     tell(&resp.ctx, resp.id, |node| {
         node.set_role(Role::MultilineTextInput)
+    });
+    #[cfg(not(feature = "accesskit"))]
+    let _ = resp;
+}
+
+/// A value that is not pressed. A change to it is read out in its turn.
+#[cfg(feature = "app")]
+pub(crate) fn a11y_status(resp: &Response) {
+    #[cfg(feature = "accesskit")]
+    tell(&resp.ctx, resp.id, |node| {
+        node.set_role(Role::Status);
+        node.set_live(egui::accesskit::Live::Polite);
     });
     #[cfg(not(feature = "accesskit"))]
     let _ = resp;

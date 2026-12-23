@@ -37,7 +37,10 @@ pub fn lay(ui: &mut egui::Ui, how: Nest<'_>, draw: Draw<'_>) {
         }
         Nest::Line(width, height) => {
             let across = Layout::left_to_right(Align::Center);
-            ui.allocate_ui_with_layout(Vec2::new(width, height), across, |ui| draw(ui));
+            ui.allocate_ui_with_layout(Vec2::new(width, height), across, |ui| {
+                ui.set_min_height(height);
+                draw(ui);
+            });
         }
         Nest::Region(width, height) => {
             let down = Layout::top_down(Align::Min);
