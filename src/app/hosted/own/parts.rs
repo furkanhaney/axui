@@ -404,6 +404,7 @@ impl Parts for Pane<'_> {
                 controls::answer(&lists::row(self, &line).1)
             }
             Control::Link { label, url } => controls::link(self, label, url),
+            Control::Refusing { look, label, why } => controls::refusing(self, look, label, why),
             Control::Act { label, kind } => controls::act(self, label, kind),
             Control::Switch { label, tooltip, on } => settings::switch(self, label, tooltip, on),
             Control::SwitchLine { label, hint, on } => settings::switch_line(self, label, hint, on),

@@ -214,6 +214,58 @@ fn a_part_alone_is_dragged_scrolled_and_pressed_out_of_sight() {
 }
 
 #[test]
+fn a_button_that_refuses_is_reached_and_says_why() {
+    on_each(|setup| {
+        let mut bench = setup().page((true, 0), |(blocked, pressed), ctx| {
+            ctx.body(false, |ui| {
+                let why = blocked.then_some("Give it a name first.");
+                *pressed += usize::from(ui.primary_unless(why, 200.0, "Create"));
+                let kind = crate::components::ChipKind::Danger;
+                *pressed += usize::from(ui.action_chip_unless(why, "Delete", kind));
+            });
+        });
+        for name in ["Create", "Delete"] {
+            let part = bench.part(name);
+            assert!(part.off, "{part:?}");
+            assert_eq!(part.about.as_deref(), Some("Give it a name first."));
+            bench.press(name);
+            assert!(bench.shows("Give it a name first."));
+            bench.focus(name);
+            assert!(bench.part(name).focused);
+        }
+        assert_eq!(bench.app().state.1, 0);
+        bench.app_mut().state.0 = false;
+        bench.settle();
+        bench.press("Create");
+        bench.press("Delete");
+        assert!(!bench.part("Create").off);
+        assert_eq!(bench.app().state.1, 2);
+    });
+}
+
+#[test]
+fn an_open_list_shows_its_options_whole() {
+    on_each(|setup| {
+        let long = "An option longer than the field it is chosen in";
+        let mut bench = setup().page(None, |chosen, ctx| {
+            ctx.body(false, |ui| {
+                let long = "An option longer than the field it is chosen in";
+                if let Some(now) = ui.choice("Kind", &["Short", long], *chosen, "None yet") {
+                    *chosen = Some(now);
+                }
+            });
+        });
+        bench.press("Kind");
+        let row = bench.part(long).rect;
+        let words = bench.drawn().iter().find(|d| d.words == long);
+        let words = words.unwrap_or_else(|| panic!("cut short: {:?}", bench.drawn()));
+        assert!(words.rect.width < row.width);
+        bench.press(long);
+        assert_eq!(bench.app().state, Some(1));
+    });
+}
+
+#[test]
 #[should_panic(expected = "There is: Bold")]
 fn a_part_that_is_not_there_says_what_is() {
     let setup = Setup::new();

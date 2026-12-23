@@ -19,11 +19,15 @@ pub fn actions(region: &Region) -> Vec<Action> {
             .collect();
     }
     let mut can = vec![Action::ScrollIntoView];
-    if said.off || !region.enabled {
+    if !region.enabled {
         return can;
     }
+    // Tab reaches it, also one that says why it cannot be used.
     if region.focusable {
         can.push(Action::Focus);
+    }
+    if said.off {
+        return can;
     }
     if region.kind == Kind::Button || region.kind.types() || said.presses {
         can.push(Action::Click);

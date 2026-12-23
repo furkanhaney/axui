@@ -352,6 +352,13 @@ impl FirstWords {
 
 /// Something to press.
 pub enum Control<'a> {
+    /// A button that cannot act now. It keeps its place in the order of the
+    /// keyboard, is heard as unavailable, and says `why`, also when pressed.
+    Refusing {
+        look: Look,
+        label: &'a str,
+        why: &'a str,
+    },
     /// `name` is what a screen reader says, and has `label` in it.
     Tool {
         icon: Icon,
@@ -441,6 +448,12 @@ pub enum Control<'a> {
         note: Option<(&'a str, bool)>,
         on: bool,
     },
+}
+
+/// Which button a [`Control::Refusing`] one would be.
+pub enum Look {
+    Primary(f32),
+    Act(ChipKind),
 }
 
 /// A field for a measured number.

@@ -1099,6 +1099,10 @@ impl State {
         warmth
     }
 
+    /// Shows `words` at once, for what the person needs to know now.
+    pub fn explain(&mut self, rect: Rect, words: &str) {
+        self.tip = Some((rect, words.to_owned()));
+    }
     /// Shows `words` once the pointer has rested on `rect` for a while.
     pub fn tip(&mut self, rect: Rect, words: &str) {
         const REST: f64 = 0.5;

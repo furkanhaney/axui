@@ -1,6 +1,6 @@
 //! The parts a page is laid out from: rows, columns, cards, lists, tables and
 //! decorative drawings, each over the Axui component of the same purpose.
-use super::backend::{Amount, Quantity, Reading, Said, Spot};
+use super::backend::{Amount, Look, Quantity, Reading, Said, Spot};
 use super::KeyMove;
 use super::{once, Context, Control, Field, FieldResponse, Image, Mesh, Nest, Panel, Ui, Words};
 use crate::components::chart::ChartSpec;
@@ -1131,6 +1131,16 @@ impl Ui<'_> {
     pub fn action_chip(&mut self, label: &str, kind: ChipKind) -> bool {
         self.0.press(Control::Act { label, kind }).clicked
     }
+    /// [`Ui::action_chip`] that refuses while there is a reason `why`, and says
+    /// it. It can still be reached and pressed, so nobody has to guess.
+    pub fn action_chip_unless(&mut self, why: Option<&str>, label: &str, kind: ChipKind) -> bool {
+        let Some(why) = why else {
+            return self.action_chip(label, kind);
+        };
+        let look = Look::Act(kind);
+        self.0.press(Control::Refusing { look, label, why });
+        false
+    }
     /// A raised card as wide as its room, under a title. It must not hold
     /// another card.
     pub fn section_card(
@@ -1485,6 +1495,16 @@ impl Ui<'_> {
             primary: true,
         };
         self.0.press(button).clicked
+    }
+    /// [`Ui::primary`] that refuses while there is a reason `why`, and says it.
+    /// It can still be reached and pressed, so nobody has to guess.
+    pub fn primary_unless(&mut self, why: Option<&str>, width: f32, label: &str) -> bool {
+        let Some(why) = why else {
+            return self.primary(width, label);
+        };
+        let look = Look::Primary(width);
+        self.0.press(Control::Refusing { look, label, why });
+        false
     }
     fn icon(&mut self, icon: Icon, label: &str, tooltip: &str, on: Option<bool>) -> bool {
         let control = Control::Icon {

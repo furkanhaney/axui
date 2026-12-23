@@ -23,6 +23,7 @@ const ROW: f32 = Height::Chip.pt();
 const GAP: f32 = 3.0;
 /// How tall the list gets before it scrolls.
 const TALLEST: f32 = 320.0;
+const LIST_WIDEST: f32 = 420.0;
 /// A longer list can be searched.
 const MANY: usize = 12;
 
@@ -109,6 +110,16 @@ fn list(
     let wanted = (rows * (ROW + GAP) - GAP).min(TALLEST);
     // The edge is outside the padding.
     let around = 2.0 * (PAD + 1.0);
+    // It shows its options whole, where its field had to shorten one.
+    let width = |words: &&str| {
+        let run = outer.brush().lay_out(Token::Body.into(), words, None);
+        run.width + around + 16.0
+    };
+    let widest = options.iter().map(width).fold(field.width, f32::max);
+    let field = Rect {
+        width: widest.min(LIST_WIDEST.max(field.width)),
+        ..field
+    };
     let rect = place(field, wanted + head + around, window);
     let pal = palette::current();
     let brush = outer.brush();
