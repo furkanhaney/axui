@@ -25,6 +25,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Names a part of the page from one frame to the next.
@@ -277,6 +278,8 @@ pub struct State {
     pub out: Output,
     pub shot: Shot,
     pub tip: Option<(Rect, String)>,
+    /// The picture under the words of the tip at a place, and its size.
+    pub tip_shows: Option<(Rect, Arc<super::raster::Picture>, (f32, f32))>,
 
     /// What is left of this frame's wheel, across and down. The innermost
     /// part that can scroll takes it.
@@ -414,6 +417,7 @@ impl State {
             out: Output::default(),
             shot: Shot::None,
             tip: None,
+            tip_shows: None,
             wheel: (0.0, 0.0),
             zoom: 1.0,
             moved: (0.0, 0.0),
@@ -509,6 +513,7 @@ impl State {
         self.last = std::mem::take(&mut self.regions);
         self.out = Output::default();
         self.tipped = self.tip.take().is_some();
+        self.tip_shows = None;
         self.reveal = None;
         self.shown_at = ShownAt::Near;
         self.text.next_frame(self.heard_out);

@@ -4,7 +4,7 @@ use super::{
     Values,
 };
 use crate::app::hosted::own::clipboard::Copied;
-use crate::app::hosted::own::core::{Output, Shot};
+use crate::app::hosted::own::core::{Command, Output, Shot};
 use crate::app::hosted::own::input::{Button, Event, Mods, Press};
 use crate::app::hosted::own::list::{Item as Shown, Shape};
 use crate::app::hosted::own::raster::{Area, Round};
@@ -171,6 +171,7 @@ impl<A> Own<A> {
             None => None,
         });
         did.extend(out.links.iter().cloned().map(Did::Opened));
+        did.extend((out.command == Some(Command::Drag)).then_some(Did::DraggedWindow));
         // A window that gets a size leaves the whole screen.
         let sized = out.size.map(|_| false);
         did.extend(out.fullscreen.or(sized).map(Did::Fullscreen));

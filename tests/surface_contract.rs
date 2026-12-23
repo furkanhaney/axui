@@ -1663,7 +1663,7 @@ mod desktop {
         let mut all = drive::named_controls(&tree);
         all.retain(|(name, _)| !name.is_empty());
         let of = |name: &str| all.iter().find(|(n, _)| n == name).expect(name).1;
-        let gap = |a: &str, b: &str| of(b).left() - of(a).right();
+        let gap = |a: &str, b: &str| of(b).x - of(a).right();
         for (a, b) in [("Add", "Copy"), ("Copy", "Edit")] {
             assert_eq!(gap(a, b), 8., "{a}, {b}");
         }

@@ -7,7 +7,7 @@ use super::menu::{Picked, PAD};
 use super::pane::Pane;
 use super::said::Role;
 use super::scroll::{self, Bar, Ways};
-use super::{colors, icons};
+use super::{colors, icons, pictures};
 use crate::app::hosted::{Key, Shortcut};
 use crate::components::menu::{Item, MenuRow, RowMark};
 use crate::design::geometry::Radius;
@@ -331,6 +331,7 @@ fn before(brush: &Brush<'_>, item: &Item<'_>, left: Point, ink: Color) -> f32 {
             match mark {
                 RowMark::Icon(icon) => icons::draw(brush, rect, *icon, ink),
                 RowMark::Dot(ink) => brush.disc(rect.center(), MARK * 0.25, colors::of(*ink)),
+                RowMark::Picture(image) => pictures::whole(brush, rect, image),
                 RowMark::Drawn(paint) => {
                     let mut canvas = Brush::within(*brush, rect);
                     let canvas: &mut dyn Canvas = &mut canvas;

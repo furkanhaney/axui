@@ -66,6 +66,8 @@ pub enum Did {
     /// It was asked to close and stays.
     StayedOpen,
     Fullscreen(bool),
+    /// The person has hold of the window and moves it.
+    DraggedWindow,
     Titled(String),
     /// It wants a picture of itself, for a file.
     AskedForPicture,

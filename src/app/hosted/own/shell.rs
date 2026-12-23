@@ -485,27 +485,53 @@ fn zoom_by(core: &Core, by: f32) {
     core.set_zoom((tenths / 10.0).clamp(0.2, 5.0));
 }
 
-/// The words for what the pointer rests on, under it and inside the window.
+/// The words for what the pointer rests on, under it and inside the window,
+/// and the picture some have.
 pub fn tip(core: &Core) {
     const PAD: f32 = 7.0;
+    const WIDEST: f32 = 420.0;
+    const APART: f32 = 4.0;
     let Some((rect, words)) = core.with(|s| s.tip.clone()) else {
         return;
     };
+    let shows = core.with(|s| s.tip_shows.clone());
+    let shows = shows.filter(|(of, ..)| *of == rect);
     let window = core.with(|s| s.window());
     core.on_layer(layer::TIP, || {
         let pal = palette::current();
         let brush = Brush::new(core, window);
-        let run = brush.lay_out(Token::Metadata.into(), &words, None);
-        let (width, height) = (run.width + 2.0 * PAD, run.height + PAD);
+        let widest = WIDEST.min(window.width - 2.0 * (PAD + APART));
+        let run = brush.lay_out(Token::Metadata.into(), &words, Some(widest));
+        let text = if words.is_empty() { 0.0 } else { run.height };
+        let (across, down) = shows.as_ref().map_or((0.0, 0.0), |(_, _, size)| *size);
+        let width = run.width.max(across) + 2.0 * PAD;
+        let gaps = if down > 0.0 { PAD } else { 0.0 };
+        let height = text + down + gaps + PAD;
+        let below = rect.bottom() + APART;
+        let over = rect.y - APART - height;
         let place = Rect {
-            x: rect.x.min(window.width - width - 4.0).max(4.0),
-            y: rect.bottom() + 4.0,
+            x: rect.x.min(window.width - width - APART).max(APART),
+            y: if below + height > window.height && over >= 0.0 {
+                over
+            } else {
+                below
+            },
             width,
             height,
         };
         brush.fill(place, Radius::Inset.pt(), pal.panel);
         brush.outline(place, Radius::Inset.pt(), 1.0, pal.edge);
-        brush.text(place.center(), MIDDLE, Token::Metadata, &words, pal.fg);
+        let corner = Point::new(place.x + PAD, place.y + PAD / 2.0);
+        brush.put(&run, corner, pal.fg);
+        if let Some((_, picture, _)) = shows {
+            let place = Rect {
+                x: corner.x,
+                y: corner.y + text + PAD,
+                width: across,
+                height: down,
+            };
+            brush.picture(place, picture, super::pictures::WHOLE, Radius::Inset.pt());
+        }
     });
 }
 

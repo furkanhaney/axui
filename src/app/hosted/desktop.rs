@@ -37,7 +37,7 @@ use crate::components::{
 };
 use crate::components::{ActionBar, DialogFooter, Sidebar, ToolbarActionKind};
 use crate::design::file_icons::FileMark;
-use crate::design::geometry::Pad;
+use crate::design::geometry::{Pad, Radius};
 use crate::design::icons::{self, logical, Icon};
 use crate::design::{palette, theme::Theme, typography, typography::Token};
 use crate::surface::{Canvas, Grab, Ink, Pictures, Point, Pointer, Press, Readout, Rect};
@@ -1068,6 +1068,22 @@ fn color_image(image: &Image) -> egui::ColorImage {
     let (width, height) = image.size();
     egui::ColorImage::from_rgba_unmultiplied([width, height], image.pixels())
 }
+/// The size `image` has when all of it is as large as fits in `room`.
+fn fitted(image: &Image, room: Vec2) -> Vec2 {
+    let (width, height) = image.size();
+    let size = Vec2::new(width as f32, height as f32);
+    size * (room.x / size.x).min(room.y / size.y)
+}
+
+/// All of `image` in the middle of `room`, as large as fits.
+pub(crate) fn paint_fitted(painter: &egui::Painter, room: egui::Rect, image: &Image, radius: f32) {
+    let place = egui::Rect::from_center_size(room.center(), fitted(image, room.size()));
+    let whole = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.));
+    let texture = texture_of(painter.ctx(), image);
+    let shape = egui::epaint::RectShape::filled(place, radius, egui::Color32::WHITE);
+    painter.add(shape.with_texture(texture.id(), whole));
+}
+
 fn texture_of(ctx: &egui::Context, image: &Image) -> egui::TextureHandle {
     let mut kept = image.kept();
     let texture = kept
@@ -1457,7 +1473,7 @@ impl Parts for egui::Ui {
                 });
                 let (rect, pal) = (shown.response.rect, palette::current());
                 if self.rect_contains_pointer(rect) {
-                    let radius = crate::design::geometry::Radius::Inset.pt();
+                    let radius = Radius::Inset.pt();
                     let shape = egui::Shape::rect_filled(rect, radius, pal.hover_ground());
                     self.painter().set(ground, shape);
                 }
@@ -1802,6 +1818,20 @@ impl Parts for egui::Ui {
         let rect = native(rect);
         let id = self.make_persistent_id(("tip at", rect.min.to_string()));
         self.interact(rect, id, Sense::hover()).on_hover_text(tip);
+    }
+    fn tip_picture(&mut self, rect: Rect, title: &str, image: &Image, side: f32) {
+        let rect = native(rect);
+        let id = self.make_persistent_id(("tip picture", rect.min.to_string()));
+        let over = self.interact(rect, id, Sense::hover());
+        over.on_hover_ui(|ui| {
+            ui.set_max_width(side);
+            if !title.is_empty() {
+                ui.label(title);
+            }
+            let size = fitted(image, Vec2::splat(side));
+            let (room, _) = ui.allocate_exact_size(size, Sense::hover());
+            paint_fitted(ui.painter(), room, image, Radius::Inset.pt());
+        });
     }
     fn text_size(&self, points: f32, text: &str) -> (f32, f32) {
         let (font, ink) = (egui::FontId::proportional(points), egui::Color32::WHITE);
@@ -2375,7 +2405,7 @@ impl Parts for egui::Ui {
         let row = egui::Layout::left_to_right(egui::Align::Center);
         let inside = egui::UiBuilder::new().max_rect(rect).layout(row);
         self.scope_builder(inside, |ui| draw(ui));
-        components::focus_ring(self.painter(), &r, crate::design::geometry::Radius::Inset);
+        components::focus_ring(self.painter(), &r, Radius::Inset);
         Handled {
             clicked: r.clicked(),
             other_clicked: r.secondary_clicked(),
@@ -2439,7 +2469,7 @@ impl Parts for egui::Ui {
             // It may lie anywhere, and takes none of the page's flow.
             let mut inside = self.new_child(inside.id_salt(id));
             draw(&mut inside, row);
-            components::focus_ring(self.painter(), &r, crate::design::geometry::Radius::Inset);
+            components::focus_ring(self.painter(), &r, Radius::Inset);
         }
         Touched {
             clicked: r.clicked(),
@@ -2585,7 +2615,7 @@ impl Parts for egui::Ui {
         said: Said,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
     ) -> Row {
-        let radius = crate::design::geometry::Radius::Inset;
+        let radius = Radius::Inset;
         let (rect, mut r) = match spot {
             Spot::Next(width, height) => {
                 self.allocate_exact_size(Vec2::new(width, height), Sense::click())
@@ -2902,7 +2932,7 @@ fn prose_job(style: Token, spans: &[Span<'_>]) -> egui::text::LayoutJob {
 }
 /// The toolkit's own parts show the keyboard as every other part does.
 fn ringed(ui: &egui::Ui, part: egui::Response) -> egui::Response {
-    components::focus_ring(ui.painter(), &part, crate::design::geometry::Radius::Inset);
+    components::focus_ring(ui.painter(), &part, Radius::Inset);
     part
 }
 fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response, Option<usize>) {

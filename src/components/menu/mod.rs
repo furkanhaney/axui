@@ -68,6 +68,8 @@ pub enum RowMark<'a> {
     Icon(Icon),
     /// A dot of a colour the person knows it by.
     Dot(Ink),
+    /// All of a picture made of pixels, fitted in a square.
+    Picture(&'a crate::app::hosted::Image),
     /// The app's own small picture. It gets a square.
     Drawn(&'a dyn Fn(&mut dyn Canvas, crate::surface::Rect)),
 }
@@ -599,6 +601,9 @@ fn detailed(ui: &mut Ui, row: &MenuRow<'_>) -> (egui::Response, bool) {
             RowMark::Dot(ink) => {
                 let ink = crate::components::painting::color(ink);
                 painter.circle_filled(rect.center(), MARK * 0.25, ink);
+            }
+            RowMark::Picture(image) => {
+                crate::app::hosted::paint_fitted(painter, rect, image, Radius::Inset.pt());
             }
             RowMark::Drawn(paint) => {
                 let inside = painter.with_clip_rect(rect.intersect(painter.clip_rect()));

@@ -75,6 +75,8 @@
 //!   panel's run. Correct reading order needs a built widget.
 
 /// What the checks here are written in, so that a test needs no other crate.
+use crate::components::painting::native;
+use crate::surface::Rect;
 pub use egui::accesskit::{Action, Live, Node, NodeId, Role, Toggled, TreeUpdate};
 
 /// The roles a person OPERATES. Purely presentational nodes stay out: the gate is "nothing
@@ -1531,9 +1533,12 @@ fn remains_visible_after(rect: egui::Rect, obscurers: &[egui::Rect]) -> bool {
 pub fn focus_not_obscured_faults(
     tree: &TreeUpdate,
     expected: ExpectedFocus<'_>,
-    screen: egui::Rect,
-    obscurers: &[egui::Rect],
+    screen: Rect,
+    obscurers: &[Rect],
 ) -> Vec<String> {
+    let screen = native(screen);
+    let obscurers: Vec<_> = obscurers.iter().copied().map(native).collect();
+    let obscurers = obscurers.as_slice();
     let node = match focused_node(tree, expected) {
         Ok(node) => node,
         Err(fault) => return vec![fault],
@@ -1559,8 +1564,8 @@ pub fn focus_not_obscured_faults(
 pub fn assert_wcag_2_4_11(
     tree: &TreeUpdate,
     expected: ExpectedFocus<'_>,
-    screen: egui::Rect,
-    obscurers: &[egui::Rect],
+    screen: Rect,
+    obscurers: &[Rect],
     where_: &str,
 ) {
     let faults = focus_not_obscured_faults(tree, expected, screen, obscurers);
@@ -1741,7 +1746,8 @@ fn overlaps_meaningfully(shared: egui::Rect) -> bool {
 /// the failure this whole module exists to remove, so an empty frame is a broken rig, not
 /// a clean bill.
 #[must_use]
-pub fn fits_screen_faults(tree: &TreeUpdate, screen: egui::Rect) -> Vec<String> {
+pub fn fits_screen_faults(tree: &TreeUpdate, screen: Rect) -> Vec<String> {
+    let screen = native(screen);
     let controls: Vec<&Node> = tree
         .nodes
         .iter()
@@ -1813,7 +1819,7 @@ pub fn fits_screen_faults(tree: &TreeUpdate, screen: egui::Rect) -> Vec<String> 
 /// # Panics
 /// When any operable control is nameless, leaves `screen`, or shares pixels with another,
 /// and for the reason [`fits_screen_faults`] panics.
-pub fn assert_fits_screen(tree: &TreeUpdate, screen: egui::Rect, where_: &str) {
+pub fn assert_fits_screen(tree: &TreeUpdate, screen: Rect, where_: &str) {
     let faults = fits_screen_faults(tree, screen);
     assert!(
         faults.is_empty(),
@@ -1908,7 +1914,8 @@ pub fn is_text_bearing(node: &Node) -> bool {
 /// When the frame carries no text at all. A frame with nothing to read fits any screen, and
 /// would go on fitting after the page it swept stopped being drawn.
 #[must_use]
-pub fn text_fits_screen_faults(tree: &TreeUpdate, screen: egui::Rect) -> Vec<String> {
+pub fn text_fits_screen_faults(tree: &TreeUpdate, screen: Rect) -> Vec<String> {
+    let screen = native(screen);
     let texts: Vec<(&str, &Node)> = tree
         .nodes
         .iter()
@@ -1977,7 +1984,7 @@ fn quote(text: &str) -> String {
 /// # Panics
 /// When any text in the frame leaves `screen` or reaches the tree with no bounds, and for
 /// the reason [`text_fits_screen_faults`] panics.
-pub fn assert_text_fits_screen(tree: &TreeUpdate, screen: egui::Rect, where_: &str) {
+pub fn assert_text_fits_screen(tree: &TreeUpdate, screen: Rect, where_: &str) {
     let faults = text_fits_screen_faults(tree, screen);
     assert!(
         faults.is_empty(),

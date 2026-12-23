@@ -251,6 +251,9 @@ impl Parts for Pane<'_> {
     fn read_out(&mut self, reading: &Reading<'_>) {
         marks::read_out(self, reading);
     }
+    fn tip_picture(&mut self, rect: Rect, title: &str, image: &Image, side: f32) {
+        pictures::tip(self, rect, title, image, side);
+    }
     fn tip_at(&mut self, rect: Rect, tip: &str) {
         marks::tip_at(self, rect, tip);
     }

@@ -152,7 +152,12 @@ fn a_window_has_its_bar_and_closes_unless_the_app_objects() {
             bench.next_frame() > Some(Duration::ZERO),
             "the bar looks at settings"
         );
+        // The bar's empty middle moves the window.
+        bench.point_at(Point::new(500.0, 12.0));
         bench.did();
+        bench.hold(Mouse::Main);
+        bench.let_go(Mouse::Main);
+        assert_eq!(bench.did(), [Did::DraggedWindow]);
         bench.ask_to_close();
         assert_eq!(bench.did(), [Did::Closed]);
         bench.app_mut().unsaved = true;
@@ -584,6 +589,44 @@ fn a_button_drops_a_menu_that_the_keyboard_walks() {
         bench.key(Shortcut::Plain, Key::Enter);
         assert_eq!(bench.app().state.0.last().map(String::as_str), Some("far"));
         assert!(!bench.has("Rename"));
+    });
+}
+
+#[test]
+fn a_picture_marks_a_menu_row_and_shows_large_in_a_tip() {
+    on_each(|setup| {
+        use crate::app::hosted::Image;
+        use crate::components::menu::{MenuRow, RowMark};
+        let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).expect("two pixels");
+        let mut bench = setup().page(image, |image, ctx| {
+            ctx.body(false, |ui| {
+                let items = [MenuRow::new("pen", "Pen")
+                    .mark(RowMark::Picture(image))
+                    .into()];
+                ui.menu("add", &items, |ui| ui.button(90.0, "Add"));
+                ui.tip_picture(rect_of(40.0, 200.0, 30.0, 30.0), "A pen", image, 160.0);
+            });
+        });
+        assert!(bench.pictures().is_empty());
+        bench.press("Add");
+        let row = bench.part("Pen").rect;
+        let [mark] = bench.pictures() else {
+            panic!("{:?}", bench.pictures());
+        };
+        // Not stretched, and inside its row.
+        assert!((mark.rect.width - 2.0 * mark.rect.height).abs() < 0.01);
+        assert!(mark.rect.x >= row.x && mark.rect.right() < row.right());
+        bench.press("Add");
+        assert!(bench.pictures().is_empty());
+        bench.point_at(Point::new(50.0, 210.0));
+        for _ in 0..4 {
+            bench.step_after(0.5);
+        }
+        assert!(bench.shows("A pen"));
+        let [large] = bench.pictures() else {
+            panic!("{:?}", bench.pictures());
+        };
+        assert_eq!((large.rect.width, large.rect.height), (160.0, 80.0));
     });
 }
 

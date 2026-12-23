@@ -2,6 +2,7 @@
 //! asked once per change, and a hit that belongs to another app kept as one.
 
 use super::*;
+use crate::components::painting::at;
 use crate::components::search::{Provider, VerbInvocation};
 
 struct Songs;
@@ -1207,9 +1208,9 @@ fn scoped_well_keeps_language_click_out_of_text_and_reports_persistent_picks() {
         .find(|(label, _)| label == "Search")
         .unwrap()
         .1;
-    assert!(language.right() <= search.left());
+    assert!(language.right() <= search.x);
     for pressed in [true, false] {
-        draw(&mut state, &picks, click(language.center(), pressed));
+        draw(&mut state, &picks, click(at(language.center()), pressed));
     }
     assert!(state.scope_open);
     assert!(
@@ -1228,8 +1229,8 @@ fn scoped_well_keeps_language_click_out_of_text_and_reports_persistent_picks() {
         .find(|(label, _)| label == "Turkish")
         .unwrap()
         .1;
-    draw(&mut state, &picks, click(turkish.center(), true));
-    let event = draw(&mut state, &picks, click(turkish.center(), false)).0;
+    draw(&mut state, &picks, click(at(turkish.center()), true));
+    let event = draw(&mut state, &picks, click(at(turkish.center()), false)).0;
     assert_eq!(event, ShellEvent::Facet(0, 1));
     picks[0] = 1;
     draw(&mut state, &picks, vec![]);

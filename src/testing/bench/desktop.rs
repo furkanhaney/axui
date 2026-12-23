@@ -9,7 +9,7 @@ use crate::app::runtime::hosting::{HostContext, HostedApp};
 use crate::app::runtime::{AppSpec, Harness, KitApp, Shelled};
 use crate::components::menu::Item;
 use crate::components::titlebar::Mark;
-use crate::design::icons::Icon;
+use crate::design::icons::{logical, Icon};
 use crate::design::theme::Theme;
 use crate::design::typography::Token;
 use crate::surface::Rect;
@@ -234,8 +234,8 @@ fn screen(size: (f32, f32)) -> egui::Rect {
 /// What leaves a page of this size, or is on top of something else.
 pub(super) fn fit_faults(tree: &TreeUpdate, size: (f32, f32)) -> Vec<String> {
     use crate::testing::accessibility::{fits_screen_faults, text_fits_screen_faults};
-    let mut faults = fits_screen_faults(tree, screen(size));
-    faults.extend(text_fits_screen_faults(tree, screen(size)));
+    let mut faults = fits_screen_faults(tree, logical(screen(size)));
+    faults.extend(text_fits_screen_faults(tree, logical(screen(size))));
     faults
 }
 
@@ -368,6 +368,7 @@ fn seen(ctx: &egui::Context, out: egui::FullOutput, asked: bool) -> Seen {
             egui::ViewportCommand::Close => closes = true,
             egui::ViewportCommand::CancelClose => stays = true,
             egui::ViewportCommand::Fullscreen(on) => did.push(Did::Fullscreen(*on)),
+            egui::ViewportCommand::StartDrag => did.push(Did::DraggedWindow),
             egui::ViewportCommand::Title(title) => did.push(Did::Titled(title.clone())),
             egui::ViewportCommand::Screenshot(_) => did.push(Did::AskedForPicture),
             _ => {}
