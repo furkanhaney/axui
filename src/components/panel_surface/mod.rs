@@ -22,7 +22,9 @@
 //!    A dismissal the user cannot reverse is a trap, not a feature.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
+#[cfg(not(test))]
+use std::sync::OnceLock;
 
 /// What a panel permits. Undeclared verbs do not render.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -162,6 +164,15 @@ struct Registry {
     caps: BTreeMap<String, PanelCaps>,
 }
 
+/// A test has one of its own, which no other can restore a layout into.
+#[cfg(test)]
+fn registry() -> &'static Mutex<Registry> {
+    thread_local! {
+        static R: &'static Mutex<Registry> = Box::leak(Box::default());
+    }
+    R.with(|registry| *registry)
+}
+#[cfg(not(test))]
 fn registry() -> &'static Mutex<Registry> {
     static R: OnceLock<Mutex<Registry>> = OnceLock::new();
     R.get_or_init(|| Mutex::new(Registry::default()))
