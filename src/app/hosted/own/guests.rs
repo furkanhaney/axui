@@ -1,14 +1,15 @@
 //! What an app asks while it starts, and other apps inside its window.
 //!
-//! Hosts list their guests as `AppRegistration`s, which make an app for the
-//! desktop's toolkit. One written to `crate::app::hosted` can be had back out of
-//! that and drawn here; one that draws with the toolkit itself cannot.
+//! A `Registration` makes an app that can be drawn here. The older
+//! `AppRegistration` makes one for the desktop's toolkit: if it is written to
+//! `crate::app::hosted` it can be had back out of that, and if it draws with the
+//! toolkit itself it cannot.
 use super::core::{Core, Remembered, State};
 use crate::app::hosted::backend::{Keep, Resident, Start, Window};
 use crate::app::hosted::desktop::Through;
-use crate::app::hosted::{App, Context, Saved};
-use crate::app::runtime::hosting::{AppRegistration, HostedApp};
-use crate::app::runtime::{Harness, KitApp};
+use crate::app::hosted::{listed, App, Context, Host, Maker, Registration, Saved};
+use crate::app::runtime::hosting::{create_unseen, HostedApp};
+use crate::app::runtime::{Harness, KitApp, Renderer};
 use crate::components::menu::Menu;
 use crate::design::{palette, theme::Theme};
 use crate::text::strings::Lang;
@@ -21,34 +22,46 @@ use std::rc::Rc;
 pub struct Starting<'a> {
     pub core: &'a Rc<Core>,
     /// What was saved the last time.
-    pub values: &'a BTreeMap<String, String>,
+    pub values: &'a dyn eframe::Storage,
 }
 impl Start for Starting<'_> {
     fn saved(&self, key: &str) -> Option<String> {
-        self.values.get(key).cloned()
+        self.values.get_string(key)
     }
     fn set_theme(&self, theme: Theme) {
         palette::set_current_theme(theme.id());
     }
     fn admit(
         &self,
-        registration: AppRegistration,
+        registration: Registration,
         harness: Harness,
         args: Vec<OsString>,
     ) -> Result<Box<dyn Resident>, String> {
         let spec = registration.spec;
+        if spec.renderer == Renderer::Wgpu {
+            return Err(format!("{} requires a Wgpu host", spec.name));
+        }
         for face in spec.fonts {
             let bytes = face.bytes.to_vec();
             self.core.with(|s| s.text.add_face(face.family, bytes));
         }
-        // A registration wants a window of the toolkit's to start in. This one
-        // is never shown: only the app is taken from it.
-        let mut creation = eframe::CreationContext::_new_kittest(egui::Context::default());
-        let stored = Stored(self.values);
-        creation.storage = Some(&stored);
         let mut memory = Remembered::default();
         let mut app = apart(self.core, &mut memory, || {
-            HostedApp::create(registration, &creation, harness, args)
+            HostedApp::enter(
+                registration,
+                Some(self.values),
+                |stored| match registration.create {
+                    Maker::Toolkit(create) => create_unseen(create, stored, harness, args),
+                    Maker::Neutral(create) => {
+                        let nothing = Stored(&BTreeMap::new());
+                        let start = Starting {
+                            core: self.core,
+                            values: stored.unwrap_or(&nothing),
+                        };
+                        Ok(listed(create(&Host(&start), harness, args)?))
+                    }
+                },
+            )
         })?;
         if app.neutral().is_none() {
             return Err(format!(
@@ -138,7 +151,7 @@ impl Window for Here {
 }
 
 /// Saved values, for an app that starts.
-struct Stored<'a>(&'a BTreeMap<String, String>);
+pub struct Stored<'a>(pub &'a BTreeMap<String, String>);
 impl eframe::Storage for Stored<'_> {
     fn get_string(&self, key: &str) -> Option<String> {
         self.0.get(key).cloned()

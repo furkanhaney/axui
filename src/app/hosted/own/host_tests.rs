@@ -1,14 +1,14 @@
 //! What a window has around its page: other apps, its tabs, the mark and what
 //! it opens, and being asked to close. And what the page may do to the window.
 use super::core::Kind;
-use super::guests::{Starting, Values};
+use super::guests::{Starting, Stored, Values};
 use super::input::{Event, Mods, Press};
 use super::list::Shape;
 use super::saved;
 use super::tests::{key, over, Bench, Played, DOWN, ESC, UP};
 use crate::app::hosted::{
-    App, Context, Guest, Host, Key, Offered, OpenTab, Passage, Place, Saved, Shortcut, Ui,
-    WindowTabs,
+    App, Context, Guest, Host, Key, Offered, OpenTab, Passage, Place, Registration, Saved,
+    Shortcut, Ui, WindowTabs,
 };
 use crate::app::runtime::hosting::{AppRegistration, HostContext};
 use crate::app::runtime::{AppSpec, Harness, KitApp};
@@ -116,10 +116,19 @@ fn housed(values: &BTreeMap<String, String>) -> Played<Outer> {
     bench.size.0 = 700.0;
     let start = Starting {
         core: &bench.core,
-        values,
+        values: &Stored(values),
     };
+    // One of each kind of registration.
     let admit = |(name, id)| {
-        let app = registered(name, id);
+        let old = registered(name, id);
+        let app = if name == "One" {
+            old.into()
+        } else {
+            Registration::new(old.spec, |host, _, _| {
+                let words = host.saved("words").unwrap_or_default();
+                Ok(Box::new(Inner { words }))
+            })
+        };
         Host(&start).admit(app, Harness::default(), Vec::new())
     };
     let guests = [("One", "test.one"), ("Two", "test.two")];
@@ -188,7 +197,7 @@ fn an_app_that_draws_with_egui_is_refused_by_name() {
     let bench = Bench::new();
     let start = Starting {
         core: &bench.core,
-        values: &BTreeMap::new(),
+        values: &Stored(&BTreeMap::new()),
     };
     let old = AppRegistration {
         create: |_, _, _| Ok(Box::new(Old)),

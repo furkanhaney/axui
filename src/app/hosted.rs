@@ -2,7 +2,7 @@
 //! `parts` names the toolkit underneath: every call goes through `backend`'s
 //! traits, and `desktop` is the one that implements them today.
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
-use crate::app::runtime::{hosting::AppRegistration, Harness};
+use crate::app::runtime::Harness;
 use crate::components::menu::Menu;
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
@@ -32,7 +32,9 @@ mod mesh;
 ))]
 mod own;
 mod parts;
+mod registration;
 use backend::{Control, Field, Keep, Nest, Page, Panel, Parts, Start, Window, Words};
+pub(in crate::app) use desktop::listed;
 #[cfg(target_os = "android")]
 pub use desktop::run_android;
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
@@ -46,6 +48,8 @@ pub use parts::{
     Button, By, Captured, Caret, Charted, Colours, Cursor, Document, Embedded, Entry, Frame, Given,
     Handled, Held, Notice, OpenTab, Passage, Place, Row, Span, Taken, Thing, Trace, Waker,
 };
+pub(in crate::app) use registration::Maker;
+pub use registration::{Create, Registration};
 
 pub trait App {
     /// Describes the page and acts on what its parts answer. A page may be
@@ -161,13 +165,15 @@ impl Host<'_> {
         self.0.set_theme(theme);
     }
     /// Starts another app as a page of this one's window. Give it a harness
-    /// that takes no screenshot.
+    /// that takes no screenshot. It takes a [`Registration`], and the older
+    /// `AppRegistration` too.
     pub fn admit(
         &self,
-        registration: AppRegistration,
+        registration: impl Into<Registration>,
         harness: Harness,
         args: Vec<OsString>,
     ) -> Result<Guest, String> {
+        let registration = registration.into();
         let spec = registration.spec;
         let resident = self.0.admit(registration, harness, args)?;
         Ok(Guest { spec, resident })

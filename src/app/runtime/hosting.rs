@@ -4,6 +4,7 @@
 //! supplies real registrations, selects a page, and calls its normal KitApp API.
 
 use super::{AppSpec, Harness, KitApp, Renderer};
+use crate::app::hosted::{self, Maker, Registration};
 use eframe::Storage as _;
 use std::ffi::OsString;
 
@@ -102,15 +103,14 @@ pub struct HostedApp {
 }
 
 impl HostedApp {
+    /// Takes an [`AppRegistration`] or a neutral [`Registration`].
     pub fn create(
-        registration: AppRegistration,
+        registration: impl Into<Registration>,
         creation: &eframe::CreationContext<'_>,
         harness: Harness,
         args: Vec<OsString>,
     ) -> Result<Self, String> {
-        if registration.spec.app_id.is_empty() {
-            return Err("hosted application requires a stable app_id".into());
-        }
+        let registration = registration.into();
         if registration.spec.renderer == Renderer::Wgpu {
             #[cfg(feature = "wgpu")]
             let available = creation.wgpu_render_state.is_some();
@@ -120,7 +120,43 @@ impl HostedApp {
                 return Err(format!("{} requires a Wgpu host", registration.spec.name));
             }
         }
-        let storage = creation.storage.map(|storage| ReadStorage {
+        // What the standalone runner gives an app before `new`, minus the shared fonts
+        // and theme the host already installed: the app's own named faces (a family of
+        // its own, so no other app's text changes).
+        for face in registration.spec.fonts {
+            creation
+                .egui_ctx
+                .add_font(egui::epaint::text::FontInsert::new(
+                    face.name,
+                    egui::FontData::from_static(face.bytes),
+                    vec![egui::epaint::text::InsertFontFamily {
+                        family: egui::FontFamily::Name(face.family.into()),
+                        priority: egui::epaint::text::FontPriority::Highest,
+                    }],
+                ));
+        }
+        Self::enter(registration, creation.storage, |storage| {
+            let host = HostContext { creation, storage };
+            match registration.create {
+                Maker::Toolkit(create) => create(host, harness, args),
+                Maker::Neutral(create) => {
+                    Ok(hosted::listed(create(&(&host).into(), harness, args)?))
+                }
+            }
+        })
+    }
+
+    /// What every window does around making a guest: its values are read under
+    /// its own name, and its palettes installed (ids of its own).
+    pub(in crate::app) fn enter(
+        registration: Registration,
+        storage: Option<&dyn eframe::Storage>,
+        make: impl FnOnce(Option<&dyn eframe::Storage>) -> Result<Box<dyn KitApp>, String>,
+    ) -> Result<Self, String> {
+        if registration.spec.app_id.is_empty() {
+            return Err("hosted application requires a stable app_id".into());
+        }
+        let storage = storage.map(|storage| ReadStorage {
             app_id: registration.spec.app_id,
             storage,
             legacy_keys: registration.legacy_keys,
@@ -142,32 +178,10 @@ impl HostedApp {
                     .collect()
             })
             .unwrap_or_default();
-        // What the standalone runner gives an app before `new`, minus the shared fonts
-        // and theme the host already installed: the app's own named faces (a family of
-        // its own, so no other app's text changes) and its palettes (ids of its own).
-        for face in registration.spec.fonts {
-            creation
-                .egui_ctx
-                .add_font(egui::epaint::text::FontInsert::new(
-                    face.name,
-                    egui::FontData::from_static(face.bytes),
-                    vec![egui::epaint::text::InsertFontFamily {
-                        family: egui::FontFamily::Name(face.family.into()),
-                        priority: egui::epaint::text::FontPriority::Highest,
-                    }],
-                ));
-        }
         if let Some(palettes) = registration.spec.host_palettes {
             crate::design::palette::install_host_palettes(palettes);
         }
-        let inner = (registration.create)(
-            HostContext {
-                creation,
-                storage: storage.as_ref().map(|s| s as &dyn eframe::Storage),
-            },
-            harness,
-            args,
-        )?;
+        let inner = make(storage.as_ref().map(|s| s as &dyn eframe::Storage))?;
         Ok(Self {
             spec: registration.spec,
             inner,
@@ -178,6 +192,27 @@ impl HostedApp {
     pub fn spec(&self) -> &AppSpec {
         &self.spec
     }
+}
+
+/// Runs an [`AppRegistration`]'s constructor in a window that is not the
+/// toolkit's. It is handed an empty one that is never shown, because eframe makes
+/// its context no other way. A [`Registration::new`] needs none of this.
+#[cfg(all(
+    feature = "own-backend",
+    not(any(target_os = "android", target_arch = "wasm32"))
+))]
+pub(in crate::app) fn create_unseen(
+    create: AppFactory,
+    storage: Option<&dyn eframe::Storage>,
+    harness: Harness,
+    args: Vec<OsString>,
+) -> Result<Box<dyn KitApp>, String> {
+    let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
+    let host = HostContext {
+        creation: &creation,
+        storage,
+    };
+    create(host, harness, args)
 }
 
 impl eframe::App for HostedApp {

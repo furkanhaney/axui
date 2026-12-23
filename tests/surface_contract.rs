@@ -2917,6 +2917,66 @@ mod desktop {
         assert_eq!(ENDED.get(), 1);
     }
 
+    /// The registration that names no toolkit keeps the same things.
+    #[test]
+    fn a_neutral_registration_makes_a_guest_that_keeps_its_own_values() {
+        use axui::app::hosted::{App, Host, Registration, Saved};
+        use axui::app::runtime::hosting::{HostContext, HostedApp, NamespacedStorage};
+        use axui::app::runtime::{AppSpec, Harness, KitApp as _};
+        use eframe::{App as _, Storage};
+
+        struct Inner(String);
+        impl App for Inner {
+            fn frame(&mut self, _: &Context<'_>) {}
+            fn dirty(&self) -> bool {
+                self.0 == "old"
+            }
+            fn save(&self, saved: &mut Saved<'_>) {
+                saved.set("words", "new".to_owned());
+            }
+        }
+        #[derive(Default)]
+        struct Store(std::collections::HashMap<String, String>);
+        impl Storage for Store {
+            fn get_string(&self, key: &str) -> Option<String> {
+                self.0.get(key).cloned()
+            }
+            fn set_string(&mut self, key: &str, value: String) {
+                self.0.insert(key.to_owned(), value);
+            }
+            fn flush(&mut self) {}
+        }
+
+        let spec = AppSpec {
+            name: "Inner",
+            app_id: "test.neutral",
+            ..AppSpec::default()
+        };
+        let registration = Registration::new(spec, |host, _, _| {
+            Ok(Box::new(Inner(host.saved("words").unwrap_or_default())))
+        })
+        .legacy_keys(&["words"]);
+        let mut store = Store::default();
+        store.set_string("words", "old".to_owned());
+        let admitted = |store: &Store| {
+            let mut creation = eframe::CreationContext::_new_kittest(egui::Context::default());
+            creation.storage = Some(store);
+            let context = HostContext {
+                creation: &creation,
+                storage: Some(store),
+            };
+            let guest = Host::from(&context).admit(registration, Harness::default(), Vec::new());
+            assert_eq!(guest.expect("a guest").spec().name, "Inner");
+            HostedApp::create(registration, &creation, Harness::default(), Vec::new()).unwrap()
+        };
+        let mut first = admitted(&store);
+        assert!(first.dirty(), "it read the key it had before");
+        first.save(&mut store);
+        let inner = NamespacedStorage::new("test.neutral", &mut store);
+        assert_eq!(inner.get_string("words").as_deref(), Some("new"));
+        assert!(!admitted(&store).dirty(), "then its own");
+    }
+
     /// A button over a card is pressed in its place, and by the keyboard too.
     #[test]
     fn a_button_over_a_card_is_pressed_alone_by_pointer_and_by_keyboard() {

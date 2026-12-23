@@ -11,11 +11,10 @@
 use super::{
     Captured, Caret, Charted, Colours, Cursor, Divider, Document, Edge, Embedded, Entry,
     FieldResponse, Frame, Ground, Handled, Held, Image, Input, Key, KeyMove, Landing, Mesh, Notice,
-    OpenTab, Passage, Piece, Place, Row, Saved, Shortcut, Span, Sweep, Thing, Touched, Trace,
-    Typed, Waker,
+    OpenTab, Passage, Piece, Place, Registration, Row, Saved, Shortcut, Span, Sweep, Thing,
+    Touched, Trace, Typed, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
-use crate::app::runtime::hosting::AppRegistration;
 use crate::app::runtime::Harness;
 use crate::components::chart::ChartSpec;
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -50,7 +49,7 @@ pub trait Start {
     fn set_theme(&self, theme: Theme);
     fn admit(
         &self,
-        _registration: AppRegistration,
+        _registration: Registration,
         _harness: Harness,
         _args: Vec<OsString>,
     ) -> Result<Box<dyn Resident>, String> {
