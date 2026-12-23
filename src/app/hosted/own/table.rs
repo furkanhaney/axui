@@ -312,6 +312,7 @@ impl List<'_> {
         pane.core.with(|s| s.mark(Some(self.selected == Some(row))));
         pane.tell(own, |said| {
             said.role = Some(Role::Row);
+            said.presses = true;
             // The first is the titles'.
             said.cell = Some((place + 1, None));
         });

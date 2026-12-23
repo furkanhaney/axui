@@ -168,6 +168,12 @@ fn edge(pane: &Pane<'_>, part: Rect, divider: Divider<'_>, size: &mut f32) -> Ed
     let ends = (divider.least, divider.most.max(divider.least));
     // The clamp also sets one that is no number.
     *size = if size.is_nan() { ends.0 } else { *size }.clamp(ends.0, ends.1);
+    if let Some(to) = pane
+        .core
+        .with(|s| s.asked_number(own, f64::from(*size), 0.0))
+    {
+        *size = (to as f32).clamp(ends.0, ends.1);
+    }
     let at = |size: f32, half: f32| {
         if divider.down {
             Rect {

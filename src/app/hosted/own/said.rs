@@ -39,6 +39,10 @@ pub struct Said {
     pub open: Option<bool>,
     /// It is there and cannot be used now, though the page is not switched off.
     pub off: bool,
+    /// It can be pressed, though it is no button.
+    pub presses: bool,
+    /// It has a menu of its own.
+    pub menu: bool,
     /// Its words can be chosen, not changed.
     pub fixed: bool,
     /// What comes into it is said at once.

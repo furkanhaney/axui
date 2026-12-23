@@ -19,8 +19,9 @@ use super::text::Text;
 use crate::app::hosted::{Given, Input, Key, KeyMove, Load, Shortcut, Taken, Trace, Typed, Waker};
 use crate::components::pane::PaneDrag;
 use crate::surface::{Point, Rect};
+use accesskit::ActionRequest;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -314,6 +315,10 @@ pub struct State {
 
     /// Someone hears the page, so what is said of it may cost something.
     pub heard_out: bool,
+    /// What assistive technology asks for, in order, and what of it this frame
+    /// is to answer.
+    pub asked: VecDeque<ActionRequest>,
+    pub asking: Option<ActionRequest>,
     /// The groups around the part being drawn, the innermost last.
     around: Vec<Id>,
     queue: Vec<Event>,
@@ -408,6 +413,8 @@ impl State {
             filter: String::new(),
             sidebar_file: None,
             heard_out: false,
+            asked: VecDeque::new(),
+            asking: None,
             around: Vec::new(),
             queue: Vec::new(),
             last: Vec::new(),
@@ -446,7 +453,7 @@ impl State {
     }
     /// Whether events wait for a frame of their own.
     pub fn waiting(&self) -> bool {
-        !self.queue.is_empty()
+        !self.queue.is_empty() || !self.asked.is_empty()
     }
 
     fn start(&mut self, size: (f32, f32), scale: f32, now: f64) {
@@ -465,6 +472,7 @@ impl State {
         self.text.next_frame();
         self.keep_focus_in_front();
         self.take_events();
+        self.take_ask();
     }
 
     /// Takes the events of one frame. A press and its release are never in
@@ -714,7 +722,7 @@ impl State {
     }
 
     /// The layer Tab stays in: that of the topmost sheet or menu.
-    fn front_layer(regions: &[Region]) -> u8 {
+    pub fn front_layer(regions: &[Region]) -> u8 {
         regions
             .iter()
             .filter(|region| region.kind == Kind::Ground && region.layer > layer::FLOATING)
@@ -752,6 +760,15 @@ impl State {
         }
         self.focus = Some(id);
         self.again(Duration::ZERO);
+    }
+    /// Gives a part the keyboard and brings it into sight, as Tab does.
+    pub fn bring_focus(&mut self, id: Id) {
+        self.focus = Some(id);
+        self.focus_moved = true;
+    }
+    /// The page as it was drawn last.
+    pub fn last(&self) -> &[Region] {
+        &self.last
     }
     pub fn drop_focus(&mut self) {
         self.focus = None;
@@ -907,7 +924,7 @@ impl State {
         let (primary, other) = (click(Button::Primary), click(Button::Secondary));
         let hears = region_kind.types() || region_kind == Kind::Tree;
         let key = focused && !hears && self.activating();
-        Response {
+        let mut response = Response {
             hover: over,
             held: over.filter(|_| held),
             began: self.pressed.filter(|_| held),
@@ -917,7 +934,9 @@ impl State {
             drag: self.pointer.filter(|_| held),
             focused,
             key,
-        }
+        };
+        self.answer_ask(id, whole, &mut response);
+        response
     }
 
     /// Enter or Space, pressed anew: one held down does not press a button
@@ -944,6 +963,10 @@ impl State {
     /// Whether the last press became a drag.
     pub fn went_far(&self) -> bool {
         self.far
+    }
+    /// Forgets that the last press became a drag, for one that is no press.
+    pub fn forget_drag(&mut self) {
+        self.far &= self.held.is_some();
     }
     /// Puts a part's region over the ones that came after it.
     pub fn raise(&mut self, id: Id) {

@@ -136,6 +136,7 @@ impl Rail<'_, '_> {
         let response = self.pane.sense_as(own, rect, Kind::Button, &name, false);
         core.with(|s| {
             s.mark(Some(tab.selected));
+            s.say(own, |said| said.menu = true);
             // One that was just chosen comes into sight.
             let now = f32::from(u8::from(tab.selected));
             if s.kept.insert(own, now) != Some(now) && tab.selected {

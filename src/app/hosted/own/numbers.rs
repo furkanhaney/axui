@@ -121,6 +121,14 @@ impl Pane<'_> {
         let run = self.brush().lay_out(face, &words(before), None);
         let width = (run.width + 2.0 * PAD).max(LEAST.0);
         let rect = self.flow.place(width, LEAST.1.max(run.height));
+        self.core.with(|s| {
+            if let Some(to) = s.asked_number(own, *value, shown.step) {
+                *value = within(rounded(to, shown.step), shown);
+                if let Some(editor) = s.fields.get_mut(&own) {
+                    editor.agree(&written(*value, shown.step));
+                }
+            }
+        });
         let typing = self.core.with(|s| s.has_focus(own)) && self.enabled;
         if typing {
             self.typed(own, rect, &name, face, shown, value);

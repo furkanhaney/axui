@@ -38,8 +38,17 @@ fn put(pane: &Pane<'_>, own: Id, response: &Response) -> Option<f32> {
     })
 }
 
-/// What the arrows, Home and End make of a value.
-fn typed(pane: &Pane<'_>, response: &Response, value: f64, step: f64, ends: (f64, f64)) -> f64 {
+/// What the arrows, Home and End make of a value, or who asks for another.
+fn typed(
+    pane: &Pane<'_>,
+    (own, response): (Id, &Response),
+    value: f64,
+    step: f64,
+    ends: (f64, f64),
+) -> f64 {
+    if let Some(to) = pane.core.with(|s| s.asked_number(own, value, step)) {
+        return to;
+    }
     if !response.focused {
         return value;
     }
@@ -100,7 +109,7 @@ fn reading(pane: &mut Pane<'_>, line: &Line<'_>, value: f64) -> (f64, Response) 
         let part = ((x - left) / (right - left)).clamp(0.0, 1.0);
         next = low + f64::from(part) * span;
     }
-    next = typed(pane, &response, next, line.step, line.ends);
+    next = typed(pane, (own, &response), next, line.step, line.ends);
     let (least, most) = (low.min(high), high.max(low));
     next = next.clamp(least, most);
     if line.whole {
@@ -238,7 +247,7 @@ pub fn stops(
         let part = ((x - left) / (right - left)).clamp(0.0, 1.0);
         next = f64::from((part * steps).round());
     }
-    let next = typed(pane, &response, next, 1.0, (0.0, last as f64));
+    let next = typed(pane, (own, &response), next, 1.0, (0.0, last as f64));
     let next = (next.clamp(0.0, last as f64) as usize).min(last);
     told(pane, own, of(next, last), Some(stops[next].1.to_owned()));
 
@@ -321,7 +330,7 @@ pub fn places(pane: &mut Pane<'_>, label: &str, at: &mut usize, last: usize) -> 
         let part = ((x - left) / (right - left)).clamp(0.0, 1.0);
         next = (f64::from(part) * last as f64).round();
     }
-    let next = typed(pane, &response, next, 1.0, (0.0, last as f64));
+    let next = typed(pane, (own, &response), next, 1.0, (0.0, last as f64));
     let next = (next.clamp(0.0, last as f64) as usize).min(last);
     told(pane, own, of(next, last), None);
 

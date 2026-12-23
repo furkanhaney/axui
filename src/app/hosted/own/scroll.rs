@@ -171,6 +171,9 @@ pub fn show(
             None => s.reveal = earlier,
         }
         wheel(s, super::brush::overlap(room, pane.clip), most, &mut next);
+        let (across, down) = s.asked_scroll(group);
+        next.0 += across * inner.width;
+        next.1 += down * inner.height;
     });
     if bar > 0.0 {
         let corner = if across { bar } else { 0.0 };
@@ -367,6 +370,12 @@ pub fn rails(
             s.kept.get(&bar_id).copied().unwrap_or(hold)
         });
         to = (along - hold - before) / play * most;
+    }
+    if let Some(asked) = pane
+        .core
+        .with(|s| s.asked_number(bar_id, f64::from(at), f64::from(STEP)))
+    {
+        to = asked as f32;
     }
     if response.focused {
         to = keys(pane, down, to, most, view);

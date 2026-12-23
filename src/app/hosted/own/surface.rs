@@ -86,7 +86,8 @@ impl Pictures for Pane<'_> {
         self.paint(rect, paint);
     }
     fn target(&mut self, rect: Rect, name: &str) -> Pointer {
-        let (_, response) = self.sense(rect, Kind::Picture, name, false);
+        let (own, response) = self.sense(rect, Kind::Picture, name, false);
+        self.tell(own, |said| said.presses = true);
         Pointer {
             hover: response.hover,
             click: response.click,
@@ -118,6 +119,7 @@ impl Pictures for Pane<'_> {
         /// How far a press may go and still be a click.
         const STRAY: f32 = 6.0;
         let (id, response) = self.sense(rect, Kind::Picture, name, false);
+        self.tell(id, |said| said.presses = true);
         let wheel = self.wheel(&response);
         self.core.with(|s| {
             let began = s.pressed_now();

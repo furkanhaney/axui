@@ -164,6 +164,7 @@ pub fn context(core: &Core, part: Id, response: &Response, items: &[Item<'_>]) -
     if items.is_empty() {
         return None;
     }
+    core.with(|s| s.say(part, |said| said.menu = true));
     if let Some(at) = response.other_click {
         core.with(|s| s.context = Some((part, at)));
     }

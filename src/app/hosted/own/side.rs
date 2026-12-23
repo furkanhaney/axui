@@ -97,7 +97,10 @@ fn edge(pane: &mut Pane<'_>, own: Id, role: &str, mode: PaneMode) -> (Id, Respon
     let id = id(own, "edge");
     let name = format!("Resize {role}");
     let handle = pane.sense_as(id, grab, Kind::Label, &name, false);
-    pane.tell(id, |said| said.role = Some(Role::Splitter));
+    pane.tell(id, |said| {
+        said.role = Some(Role::Splitter);
+        said.presses = mode == PaneMode::Hidden;
+    });
     let hot = handle.hover.is_some() || handle.drag.is_some();
     let pal = palette::current();
     let brush = pane.brush();

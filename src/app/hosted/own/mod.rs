@@ -24,14 +24,17 @@
 //! - `parts`, `surface` and `page` are the interface apps are written to;
 //! - `shell` is the title bar and what else surrounds every page, with `mark`
 //!   and `switcher` for what its mark opens, and `guests` puts other apps in it;
-//! - `said` is what a part says of itself to who does not see it, and `tree`
-//!   the page made of that;
+//! - `said` is what a part says of itself to who does not see it, `tree` the
+//!   page made of that, and `asks` what is asked back;
 //! - `window`, `view`, `keys` and `saved` are the desktop. Only these name a
 //!   windowing library, so the rest can move to a host without one.
 use super::{App, Host};
 use crate::app::runtime::{seam, AppSpec, Harness, Seam};
 use std::ffi::OsString;
 
+#[cfg(test)]
+mod ask_tests;
+mod asks;
 mod brush;
 mod capture;
 mod cards;

@@ -284,6 +284,8 @@ impl Line<'_, '_, '_> {
             s.mark(Some(chosen));
             s.say(own, |said| {
                 said.role = Some(Role::TreeItem);
+                said.presses = Explorer::is_entry(row);
+                said.menu = said.presses;
                 said.level = Some(row.depth);
                 said.open = row.is_dir.then_some(row.open);
             });

@@ -1,9 +1,10 @@
 //! The page as the system's assistive technology reads it. It is made of what
 //! every part of a frame said of itself, in the order they were drawn.
+use super::asks::actions;
 use super::core::{Id, Kind, Region, State, ROOT};
 use super::said::Said;
 use crate::surface::Rect;
-use accesskit::{Action, Affine, Live, Node, NodeId, Role, Toggled, Tree, TreeUpdate};
+use accesskit::{Affine, Live, Node, NodeId, Role, Toggled, Tree, TreeUpdate};
 use std::collections::{HashMap, HashSet};
 
 /// The whole tree of the frame drawn last.
@@ -156,8 +157,8 @@ fn node(region: &Region) -> Node {
     if said.off || !region.enabled && region.kind != Kind::Group {
         node.set_disabled();
     }
-    if region.focusable {
-        node.add_action(Action::Focus);
+    for action in actions(region) {
+        node.add_action(action);
     }
     node
 }

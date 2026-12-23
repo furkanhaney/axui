@@ -198,6 +198,12 @@ impl Editor {
         } else {
             self.document.cancel_preedit();
         }
+        if let Some((given, all)) = s.asked_words(id) {
+            if all {
+                self.document.select_all();
+            }
+            self.replace(&given, style);
+        }
         if self.document.text() != words {
             if style.private {
                 wipe(words);
@@ -341,6 +347,14 @@ impl Editor {
             moved.reveal(s.text.system(), caret);
         }
         submitted
+    }
+
+    /// Puts `words` in place of the chosen ones, also where they are none.
+    fn replace(&mut self, words: &str, style: &Style<'_>) {
+        if words.is_empty() && !style.read_only {
+            self.document.insert("");
+        }
+        self.insert(words, style);
     }
 
     fn insert(&mut self, words: &str, style: &Style<'_>) {
