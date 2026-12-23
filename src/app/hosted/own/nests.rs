@@ -298,7 +298,14 @@ impl Pane<'_> {
                 let shape: Shape<'_> = if way == Way::Down { down } else { along };
                 let met = self.core.with(|s| s.regions.len());
                 let own = id(self.id, ("tip", self.next_id()));
-                let rect = self.part(NONE, shape, draw);
+                let rect = if wraps {
+                    // Its parts go on to the next line by themselves, which
+                    // they would not do in a part of their own.
+                    draw(self);
+                    self.core.with(|s| s.room_since(met))
+                } else {
+                    self.part(NONE, shape, draw)
+                };
                 self.core.with(|s| {
                     s.about_all(met, own, rect, tip);
                     if s.over(rect).is_some() {

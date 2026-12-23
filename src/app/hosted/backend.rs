@@ -472,6 +472,13 @@ pub enum Spot<'a> {
     Next(f32, f32),
     /// In the page's flow, on a raised card that lifts when pointed at.
     Card(f32, f32),
+    /// In the page's flow, for one that cannot act now and says why, as
+    /// [`Control::Refusing`].
+    Refusing {
+        width: f32,
+        height: f32,
+        why: &'a str,
+    },
     /// Over what is drawn there already, taking no room of its own.
     Over { rect: Rect, tooltip: &'a str },
 }

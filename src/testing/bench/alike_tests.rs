@@ -684,6 +684,15 @@ fn a_tip_around_several_parts_is_told_of_a_group_around_them() {
                     ui.button(80.0, "Two");
                 });
                 ui.tip("Only this", |ui| _ = ui.button(80.0, "Three"));
+                ui.wrapped(6.0, |ui| {
+                    ui.button(80.0, "Before");
+                    ui.tip("Those three", |ui| {
+                        for name in ["Four", "Five", "Six"] {
+                            ui.button(150.0, name);
+                        }
+                    });
+                    ui.button(80.0, "After");
+                });
             });
         });
         let nodes = &bench.tree().nodes;
@@ -697,6 +706,11 @@ fn a_tip_around_several_parts_is_told_of_a_group_around_them() {
         let group = (Role::Group, Some("Both at once".to_owned()));
         assert_eq!((around("One"), around("Two")), (group.clone(), group));
         assert_ne!(around("Three").0, Role::Group);
+        let three = (Role::Group, Some("Those three".to_owned()));
+        assert!(["Four", "Five", "Six"].iter().all(|n| around(n) == three));
+        assert!(["Before", "After"].iter().all(|n| around(n).0 != Role::Group));
+        let one = nodes.iter().filter(|(_, n)| n.description() == Some("Those three"));
+        assert_eq!(one.count(), 1);
         let about = |name: &str| bench.part(name).about;
         assert_eq!((about("One"), about("Two")), (None, None));
         assert_eq!(about("Three").as_deref(), Some("Only this"));

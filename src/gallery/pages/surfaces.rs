@@ -29,7 +29,6 @@ pub(super) const PAGE: Page = Page {
         "components::panel::overstage_popup",
         "components::panel::overstage_flyout_panel",
         "components::panel::overstage_instrument_card",
-        "components::panel::campaign_card_frame",
         "components::panel::fleet_machine_panel",
         "components::panel::new_project_form",
         "components::panel::scene_builder_observations_dock",
@@ -228,7 +227,6 @@ fn pair(ui: &mut Ui, _state: &mut State) {
 // example: app_frames
 fn app_frames(ui: &mut Ui, _state: &mut State) {
     let named = [
-        ("campaign_card_frame", kit::panel::campaign_card_frame()),
         ("fleet_machine_panel", kit::panel::fleet_machine_panel()),
         ("new_project_form", kit::panel::new_project_form()),
         (

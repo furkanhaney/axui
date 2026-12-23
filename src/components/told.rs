@@ -65,45 +65,105 @@ pub(crate) fn so_far(ui: &egui::Ui) -> usize {
         .viewport(|v| v.this_pass.widgets.get_layer(layer).count())
 }
 
-/// Draws what a tip is about, and says the tip of it: of the one part drawn, or
-/// of a group around them where there are several.
+/// The room the parts after the first `met` take together.
 #[cfg(feature = "app")]
-pub(crate) fn about(ui: &mut egui::Ui, words: &str, draw: impl FnOnce(&mut egui::Ui)) -> Response {
-    let met = so_far(ui);
-    // Parts find the group they are in as they are drawn, so whether there is
-    // one is known from the last time.
-    let several = ui.next_auto_id().with("axui.told.several");
-    let known = ui.data(|d| d.get_temp::<bool>(several)).unwrap_or(false);
-    let shown = ui.scope(|ui| {
-        if known {
-            group(ui, words);
-        }
-        draw(ui);
-    });
-    let (own, rect) = (shown.response.id, shown.response.rect);
-    let ids = spoken(ui, met, |_| true);
-    let ids: Vec<Id> = ids.into_iter().filter(|&id| id != own).collect();
-    let now = ids.len() > 1;
-    if known {
-        enclose(ui, own, rect);
-    } else if let [only] = ids[..] {
-        describe(ui.ctx(), only, words);
-    }
-    if now != known {
-        ui.data_mut(|d| d.insert_temp(several, now));
-        crate::components::draw_again(ui.ctx(), "a tip found what it is about");
-    }
-    shown.response
+fn room_since(ui: &egui::Ui, met: usize) -> egui::Rect {
+    let layer = ui.layer_id();
+    ui.ctx().viewport(|v| {
+        let parts = v.this_pass.widgets.get_layer(layer).skip(met);
+        parts.fold(egui::Rect::NOTHING, |all, part| all.union(part.rect))
+    })
 }
+
+/// Draws what a tip is about, and says the tip of it: of the one part drawn, or
+/// of a group around them where there are several. Answers their room, and an id
+/// for the tip.
 #[cfg(feature = "app")]
-fn group(ui: &egui::Ui, words: &str) {
+pub(crate) fn about(
+    ui: &mut egui::Ui,
+    words: &str,
+    draw: impl FnOnce(&mut egui::Ui),
+) -> (egui::Rect, Id) {
+    let met = so_far(ui);
+    let wraps = ui.layout().main_wrap();
+    let held = held_by(ui);
+    let (rect, own) = if wraps {
+        // Its parts go on to the next line by themselves, which they would not
+        // do in a part of their own.
+        draw(ui);
+        (room_since(ui, met), ui.unique_id().with(("tip", met)))
+    } else {
+        let shown = ui.scope(|ui| draw(ui)).response;
+        (shown.rect, shown.id)
+    };
+    let ids = spoken(ui, met, |_| true);
+    let mut ids = ids.into_iter().filter(|&id| id != own);
+    match (ids.next(), ids.next()) {
+        (Some(only), None) => describe(ui.ctx(), only, words),
+        (Some(_), Some(_)) => {
+            if wraps {
+                gather(ui, held, own);
+            }
+            group(ui, own, words);
+            enclose(ui, own, rect);
+        }
+        _ => {}
+    }
+    (rect, own)
+}
+
+#[cfg(feature = "app")]
+fn group(ui: &egui::Ui, own: Id, words: &str) {
     #[cfg(feature = "accesskit")]
-    tell(ui.ctx(), ui.unique_id(), |node| {
+    tell(ui.ctx(), own, |node| {
         node.set_role(Role::Group);
         node.set_description(words);
     });
     #[cfg(not(feature = "accesskit"))]
-    let _ = (ui, words);
+    let _ = (ui, own, words);
+}
+
+/// How many parts `ui` is told to hold yet.
+#[cfg(feature = "app")]
+fn held_by(ui: &egui::Ui) -> usize {
+    #[cfg(feature = "accesskit")]
+    return ui.ctx().viewport(|v| {
+        let state = v.this_pass.accesskit_state.as_ref();
+        let node = state.and_then(|state| state.nodes.get(&ui.unique_id()));
+        node.map_or(0, |node| node.children().len())
+    });
+    #[cfg(not(feature = "accesskit"))]
+    {
+        let _ = ui;
+        0
+    }
+}
+
+/// Has the new part `own` hold what `ui` holds past the first `before`, in their
+/// place. egui takes what holds a part from where that is drawn.
+#[cfg(feature = "app")]
+fn gather(ui: &egui::Ui, before: usize, own: Id) {
+    #[cfg(feature = "accesskit")]
+    {
+        let (ctx, around) = (ui.ctx(), ui.unique_id());
+        let node_id = egui::accesskit::NodeId(own.value());
+        let mut within = Vec::new();
+        tell(ctx, around, |node| {
+            let mut all = node.children().to_vec();
+            within = all.split_off(before.min(all.len()));
+            all.push(node_id);
+            node.set_children(all);
+        });
+        tell(ctx, own, |node| node.set_children(within));
+        // Being new, it was also put in the window itself.
+        tell(ctx, egui::accesskit_root_id(), |node| {
+            let held = node.children().iter().copied();
+            let others: Vec<_> = held.filter(|&child| child != node_id).collect();
+            node.set_children(others);
+        });
+    }
+    #[cfg(not(feature = "accesskit"))]
+    let _ = (ui, before, own);
 }
 /// Says where a part is that was told of before it was laid out.
 fn enclose(ui: &egui::Ui, id: Id, rect: egui::Rect) {

@@ -18,7 +18,6 @@ pub(super) const PAGE: Page = Page {
     api: &[
         "components::panel::danger_banner",
         "components::panel::feedback_strip",
-        "components::panel::notification_toast",
         "components::notification::show",
         "components::notification::Toast",
         "components::notification::Corner",
@@ -45,12 +44,6 @@ pub(super) const PAGE: Page = Page {
             title: "Feedback strip",
             about: "The result of something the reader just did, shown inside the editor.",
             run: strip,
-        },
-        Example {
-            id: "card",
-            title: "Toast card frames",
-            about: "The frame alone, for a notification you lay out yourself: normal and error.",
-            run: card,
         },
         Example {
             id: "toasts",
@@ -81,18 +74,6 @@ fn strip(ui: &mut Ui, state: &mut State) {
             ui.set_width(ui.available_width());
             ui.label("Ran 12 checks: 11 passed, 1 skipped.");
         });
-    }
-}
-// end
-
-// example: card
-fn card(ui: &mut Ui, _state: &mut State) {
-    for (error, text) in [
-        (false, "Project saved."),
-        (true, "Could not reach the server."),
-    ] {
-        kit::panel::notification_toast(error).show(ui, |ui| ui.label(text));
-        ui.add_space(6.0);
     }
 }
 // end

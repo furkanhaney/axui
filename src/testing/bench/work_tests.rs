@@ -334,3 +334,75 @@ fn a_search_of_the_pages_own_has_its_words_and_hangs_a_list_under_itself() {
         assert!(bench.app().state.words.is_empty() && !bench.shows("Tasks"));
     });
 }
+
+/// A colour, a switch that may refuse, and buttons that wrap.
+#[derive(Default)]
+struct Tools {
+    rgba: [u8; 4],
+    why: Option<&'static str>,
+    switched: usize,
+}
+
+fn tools(tools: &mut Tools, ctx: &crate::app::hosted::Context<'_>) {
+    ctx.body(false, |ui| {
+        ui.color_and_opacity("Ink", &mut tools.rgba);
+        let paint = |_: &mut dyn crate::surface::Canvas, _, _| {};
+        let on = ui.painted_toggle_unless(tools.why, 30.0, 18.0, "Complete", false, paint);
+        tools.switched += usize::from(on);
+        ui.column(200.0, |ui| {
+            ui.wrapped(6.0, |ui| {
+                for name in ["One", "Two", "Three"] {
+                    ui.tip("What it is", |ui| {
+                        ui.button(80.0, name);
+                    });
+                }
+            });
+        });
+    });
+}
+
+#[test]
+fn a_colour_seen_through_is_picked_from_a_picture_and_keeps_its_opacity() {
+    on_each(|setup| {
+        let first = Tools {
+            rgba: [200, 40, 40, 90],
+            ..Tools::default()
+        };
+        let mut bench = setup().page(first, tools);
+        bench.press("Ink");
+        bench.settle();
+        assert_eq!(bench.app().state.rgba, [200, 40, 40, 90], "only opened");
+        let red = bench.part("Red").rect;
+        bench.click(Point::new(red.x + 20.0, red.y - 100.0));
+        bench.settle();
+        let [r, g, b, a] = bench.app().state.rgba;
+        assert_ne!([r, g, b], [200, 40, 40]);
+        assert_eq!(a, 90);
+    });
+}
+
+#[test]
+fn a_painted_switch_refuses_with_its_reason() {
+    on_each(|setup| {
+        let mut bench = setup().page(Tools::default(), tools);
+        bench.press("Complete");
+        assert_eq!(bench.app().state.switched, 1);
+        bench.app_mut().state.why = Some("Nothing is drawn yet");
+        bench.settle();
+        let part = bench.part("Complete");
+        assert!(part.off && part.on == Some(false), "{part:?}");
+        bench.click(part.rect.center());
+        bench.settle();
+        assert_eq!(bench.app().state.switched, 1);
+    });
+}
+
+#[test]
+fn parts_with_a_tip_go_on_to_the_next_line() {
+    on_each(|setup| {
+        let bench = setup().page(Tools::default(), tools);
+        let [one, two, three] = ["One", "Two", "Three"].map(|name| bench.part(name).rect);
+        assert_eq!((two.y, two.x), (one.y, one.right() + 6.0));
+        assert_eq!((three.x, three.y), (one.x, one.bottom() + 6.0));
+    });
+}

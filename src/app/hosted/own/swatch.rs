@@ -30,7 +30,7 @@ pub fn color(pane: &mut Pane<'_>, label: &str, rgb: &mut [u8; 3]) -> bool {
     rgb.copy_from_slice(&rgba[..3]);
     changed
 }
-/// [`color`] for one that may be seen through: only its four numbers.
+/// [`color`] for one that may be seen through, which has a fourth number.
 pub fn see_through(pane: &mut Pane<'_>, label: &str, rgba: &mut [u8; 4]) -> bool {
     swatch(pane, label, rgba, false)
 }
@@ -136,13 +136,11 @@ fn picker(pane: &Pane<'_>, swatch: Id, under: Rect, rgba: &mut [u8; 4], opaque: 
     inside.clip = window;
     core.inside(ground, || {
         inside.words(Words::Plain, &to_hex(*rgba));
-        if opaque {
-            let [r, g, b, a] = *rgba;
-            let mut rgb = [r, g, b];
-            shades(&mut inside, id(swatch, "hue"), &mut rgb);
-            let [r, g, b] = rgb;
-            *rgba = [r, g, b, a];
-        }
+        let [r, g, b, a] = *rgba;
+        let mut rgb = [r, g, b];
+        shades(&mut inside, id(swatch, "hue"), &mut rgb);
+        let [r, g, b] = rgb;
+        *rgba = [r, g, b, a];
         let names = ["Red", "Green", "Blue", "Alpha"];
         let count = if opaque { 3 } else { 4 };
         for (channel, name) in rgba.iter_mut().zip(names).take(count) {

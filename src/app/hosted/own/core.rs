@@ -1011,6 +1011,20 @@ impl State {
             }
         })
     }
+    /// The room the parts after the first `met` take together.
+    pub fn room_since(&self, met: usize) -> Rect {
+        let since = self.regions.iter().skip(met).map(|region| region.whole);
+        let all = since.reduce(|a, b| {
+            let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+            Rect {
+                x,
+                y,
+                width: a.right().max(b.right()) - x,
+                height: a.bottom().max(b.bottom()) - y,
+            }
+        });
+        all.unwrap_or_default()
+    }
     /// Says a tip of the last part put at exactly `rect`.
     pub fn about_at(&mut self, rect: Rect, words: &str) {
         let there = |r: &&mut Region| r.whole == rect && !r.name.is_empty();

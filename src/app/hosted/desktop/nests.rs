@@ -132,10 +132,12 @@ pub fn lay(ui: &mut egui::Ui, how: Nest<'_>, draw: Draw<'_>) {
                 .show(ui, |ui| draw(ui));
         }
         Nest::Tip(tip) => {
-            let shown = components::told::about(ui, tip, |ui| draw(ui));
+            let (rect, id) = components::told::about(ui, tip, |ui| draw(ui));
             // Over the content, or a button in it would keep the pointer to itself.
-            ui.interact(shown.rect, shown.id.with("tip"), Sense::hover())
-                .on_hover_text(tip);
+            if rect.is_positive() {
+                ui.interact(rect, id.with("tip"), Sense::hover())
+                    .on_hover_text(tip);
+            }
         }
         Nest::Sliding { id, bar } => {
             use egui::scroll_area::ScrollBarVisibility as Bar;
