@@ -226,6 +226,17 @@ pub(crate) fn popup_frame() -> egui::Frame {
     egui::Frame::popup(&style)
 }
 
+/// [`popup_frame`] for a menu that hangs free of what opened it: with an edge all round, or
+/// it does not stand out from a dark page.
+fn free_frame() -> egui::Frame {
+    popup_frame()
+        .corner_radius(CHIP_ROUNDING)
+        .stroke(egui::Stroke::new(
+            1.0,
+            crate::design::palette::current().edge,
+        ))
+}
+
 fn attached_menu<R>(
     ui: &mut Ui,
     key: &str,
@@ -688,7 +699,7 @@ pub fn context(response: &egui::Response, items: &[Item<'_>]) -> Option<String> 
     let mut chosen = None;
     egui::Popup::context_menu(response)
         .style(popup_style)
-        .frame(popup_frame())
+        .frame(free_frame())
         // A row that is chosen closes it; one that refuses says why.
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| walked_rows(ui, items, &mut chosen));
@@ -779,7 +790,7 @@ impl Under {
             .sense(egui::Sense::hover())
             .gap(2.0)
             .style(popup_style)
-            .frame(popup_frame())
+            .frame(free_frame())
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
     }
     /// The keyboard goes back to where it opened the menu, once it is put away.

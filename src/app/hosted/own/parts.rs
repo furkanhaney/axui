@@ -34,8 +34,8 @@ use crate::app::hosted::backend::{
 };
 use crate::app::hosted::{
     Captured, Caret, Charted, Chip, Colours, Cursor, Divider, Document, Embedded, FieldResponse,
-    Ground, Handled, Image, Landing, Mesh, Passage, Piece, Row, Span, SplitPressed, SplitTool,
-    Sweep, Touched, Trace, Waker,
+    Ground, Handled, Image, Landing, Mesh, Passage, Piece, Row, Slid, Span, SplitPressed,
+    SplitTool, Sweep, Touched, Trace, Waker,
 };
 use crate::components::chart::{ChartSpec, Mode};
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -527,8 +527,8 @@ impl Parts for Pane<'_> {
     fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool {
         sliders::amount(self, &amount, value)
     }
-    fn amount_once(&mut self, amount: Amount<'_>, value: i32) -> Option<i32> {
-        sliders::amount_once(self, &amount, value)
+    fn amount_slid(&mut self, amount: Amount<'_>, value: i32) -> Option<Slid> {
+        sliders::amount_slid(self, &amount, value)
     }
     fn radio_line(&mut self, label: &str, hint: Option<&str>, chosen: bool) -> bool {
         settings::radio_line(self, label, hint, chosen)

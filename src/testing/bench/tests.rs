@@ -726,6 +726,32 @@ fn a_setting_is_heard_around_its_control() {
 }
 
 #[test]
+fn a_slider_is_heard_while_it_moves_and_once_it_settles() {
+    on_each(|setup| {
+        let start = (20, Vec::new());
+        let mut bench = setup().page(start, |(value, heard), ctx| {
+            ctx.body(false, |ui| {
+                let slid = ui.amount_live("Volume", *value, 0..=100, 5, |v| format!("{v}%"));
+                if let Some(slid) = slid {
+                    *value = slid.value;
+                    heard.push(slid);
+                }
+                ui.button(90.0, "Beside");
+            });
+        });
+        let track = bench.part("Volume").rect;
+        let at = |share: f32| Point::new(track.x + track.width * share, track.center().y);
+        bench.drag(at(0.2), at(0.6));
+        let (value, heard) = &bench.app().state;
+        assert!(*value > 20);
+        assert!(heard.len() > 1 && !heard[0].settled);
+        assert_eq!(heard.iter().filter(|slid| slid.settled).count(), 1);
+        let last = heard.last().expect("it was heard");
+        assert!(last.settled && last.value == *value);
+    });
+}
+
+#[test]
 fn columns_wrap_too() {
     on_each(|setup| {
         let bench = setup().page((), |(), ctx| {

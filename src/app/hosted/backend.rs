@@ -621,8 +621,9 @@ pub trait Parts: Pictures {
     fn theme_thumbnail(&mut self, rect: Rect, theme: Theme);
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool;
     fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool;
-    /// Answers the number the person settled on, if it is not `value`.
-    fn amount_once(&mut self, amount: Amount<'_>, value: i32) -> Option<i32>;
+    /// Answers when it moved, and when the person let it go. What they moved it
+    /// to is shown until then, whatever `value` is.
+    fn amount_slid(&mut self, amount: Amount<'_>, value: i32) -> Option<super::Slid>;
     fn radio_line(&mut self, label: &str, hint: Option<&str>, chosen: bool) -> bool;
     fn slider_line(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize>;
     fn split_tool(&mut self, tool: super::SplitTool<'_>) -> super::SplitPressed;

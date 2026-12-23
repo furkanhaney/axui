@@ -207,7 +207,7 @@ pub fn dropped_box(
         pane.sense_as(id(own, "ground"), rect, Kind::Ground, "", false);
         let (brush, pal) = (Brush::new(core, window), palette::current());
         let radius = Radius::Inset.pt();
-        brush.fill(rect, radius, pal.panel);
+        brush.fill(rect, radius, pal.well);
         brush.outline(rect, radius, 1.0, pal.edge);
         let room = Rect {
             height: f32::INFINITY,

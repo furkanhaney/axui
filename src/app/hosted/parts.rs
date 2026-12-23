@@ -239,6 +239,14 @@ impl<'a> Passage<'a> {
     }
 }
 
+/// What [`Ui::amount_live`] answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slid {
+    pub value: i32,
+    /// The person let it go, or turned to something else.
+    pub settled: bool,
+}
+
 /// What [`Context::held`] answers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Held {
@@ -1449,6 +1457,20 @@ impl Ui<'_> {
         step: i32,
         shown: impl Fn(i32) -> String,
     ) -> Option<i32> {
+        let slid = self.amount_live(label, value, ends, step, shown)?;
+        (slid.settled && slid.value != value).then_some(slid.value)
+    }
+    /// [`Ui::amount`] that also says when the person is done, for a volume that
+    /// is heard while it moves and saved once: every change is answered, and the
+    /// last number once more, settled.
+    pub fn amount_live(
+        &mut self,
+        label: &str,
+        value: i32,
+        ends: RangeInclusive<i32>,
+        step: i32,
+        shown: impl Fn(i32) -> String,
+    ) -> Option<Slid> {
         let amount = Amount {
             label,
             least: *ends.start(),
@@ -1456,7 +1478,7 @@ impl Ui<'_> {
             step: step.max(1),
             shown: &shown,
         };
-        self.0.amount_once(amount, value)
+        self.0.amount_slid(amount, value)
     }
     /// A place between 0 and `most` on a continuous line, such as the time in
     /// a film, shown beside the track as `shown` puts it. An arrow key moves

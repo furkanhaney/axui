@@ -48,7 +48,8 @@ pub use listing::{Divider, Ground, Landing, Load, Piece, Sweep, Touched};
 pub use mesh::{Corner, Mesh};
 pub use parts::{
     Button, By, Captured, Caret, Charted, Colours, Cursor, Document, Embedded, Entry, Frame, Given,
-    Handled, Held, Notice, OpenTab, Passage, Place, Row, Span, Taken, Thing, Trace, Waker, Wording,
+    Handled, Held, Notice, OpenTab, Passage, Place, Row, Slid, Span, Taken, Thing, Trace, Waker,
+    Wording,
 };
 pub(in crate::app) use registration::Maker;
 pub use registration::{Create, Registration};

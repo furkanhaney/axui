@@ -6,6 +6,7 @@ use super::pane::Pane;
 use super::said::Number;
 use super::text::Face;
 use crate::app::hosted::backend::Amount;
+use crate::app::hosted::Slid;
 use crate::app::hosted::{Key, Shortcut};
 use crate::components::BAND_CONTROL_H;
 use crate::design::geometry::Radius;
@@ -168,9 +169,9 @@ pub fn amount(pane: &mut Pane<'_>, amount: &Amount<'_>, value: &mut i32) -> bool
     std::mem::replace(value, next) != next
 }
 
-/// [`amount`], answering only what the person settles on: once it is let go, or
+/// [`amount`], answering also what the person settles on: once it is let go, or
 /// the keyboard goes elsewhere.
-pub fn amount_once(pane: &mut Pane<'_>, amount: &Amount<'_>, value: i32) -> Option<i32> {
+pub fn amount_slid(pane: &mut Pane<'_>, amount: &Amount<'_>, value: i32) -> Option<Slid> {
     let own = id(pane.id, ("once", amount.label));
     let held = pane.core.with(|s| s.settling.get(&own).copied());
     let now = held.map_or(value, |(value, _)| value);
@@ -179,12 +180,20 @@ pub fn amount_once(pane: &mut Pane<'_>, amount: &Amount<'_>, value: i32) -> Opti
     let let_go = held.is_some_and(|(_, dragged)| !drags && (dragged || !response.focused));
     if response.click.is_some() || let_go {
         pane.core.with(|s| s.settling.remove(&own));
-        return (next != value).then_some(next);
+        let settled = Slid {
+            value: next,
+            settled: true,
+        };
+        return (held.is_some() || next != value).then_some(settled);
     }
-    if next != now {
-        pane.core.with(|s| s.settling.insert(own, (next, drags)));
+    if next == now {
+        return None;
     }
-    None
+    pane.core.with(|s| s.settling.insert(own, (next, drags)));
+    Some(Slid {
+        value: next,
+        settled: false,
+    })
 }
 
 pub fn position(

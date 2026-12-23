@@ -2094,7 +2094,7 @@ impl Parts for egui::Ui {
         components::controls::slider_reading(self, A11y(amount.label), value, ends, step, &shown)
             .changed()
     }
-    fn amount_once(&mut self, amount: Amount<'_>, value: i32) -> Option<i32> {
+    fn amount_slid(&mut self, amount: Amount<'_>, value: i32) -> Option<super::Slid> {
         #[allow(clippy::cast_possible_truncation, reason = "the slider's own i32")]
         let shown = |v: f64| (amount.shown)(v as i32);
         let ends = amount.least..=amount.most;
@@ -2107,12 +2107,20 @@ impl Parts for egui::Ui {
         let taken = r.is_pointer_button_down_on() || r.has_focus();
         if r.drag_stopped() || r.clicked() || (held.is_some() && !taken) {
             self.data_mut(|d| d.remove::<i32>(id));
-            return (now != value).then_some(now);
+            let settled = super::Slid {
+                value: now,
+                settled: true,
+            };
+            return (held.is_some() || now != value).then_some(settled);
         }
-        if r.changed() {
-            self.data_mut(|d| d.insert_temp(id, now));
+        if !r.changed() {
+            return None;
         }
-        None
+        self.data_mut(|d| d.insert_temp(id, now));
+        Some(super::Slid {
+            value: now,
+            settled: false,
+        })
     }
     fn radio_line(&mut self, label: &str, hint: Option<&str>, chosen: bool) -> bool {
         components::settings::radio_line(self, label, hint, chosen)
