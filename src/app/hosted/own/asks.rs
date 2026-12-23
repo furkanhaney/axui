@@ -137,6 +137,19 @@ impl State {
         }
     }
 
+    /// The number a part was asked to have outright.
+    pub fn asked_value(&mut self, id: Id) -> Option<f64> {
+        let ask = self.asking.as_ref().filter(|ask| ask.target.0 == id)?;
+        match (ask.action, &ask.data) {
+            (Action::SetValue, Some(ActionData::NumericValue(to))) if to.is_finite() => {
+                let to = *to;
+                self.asking = None;
+                Some(to)
+            }
+            _ => None,
+        }
+    }
+
     /// The number a part was asked to have, `now` being the one it has.
     pub fn asked_number(&mut self, id: Id, now: f64, step: f64) -> Option<f64> {
         const MOVES: [Action; 3] = [Action::SetValue, Action::Increment, Action::Decrement];

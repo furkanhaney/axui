@@ -219,6 +219,15 @@ fn of(step: usize, last: usize) -> Number {
     }
 }
 
+/// The stop that stands for the nearest value.
+fn nearest(stops: &[(f64, &str)], value: f64) -> usize {
+    let away = |stop: &usize| (stops[*stop].0 - value).abs();
+    let stops = 0..stops.len();
+    stops
+        .min_by(|a, b| away(a).total_cmp(&away(b)))
+        .unwrap_or(0)
+}
+
 /// A line that rests only at its stops, with a word under each. Answers a
 /// newly chosen one.
 pub fn stops(
@@ -247,9 +256,20 @@ pub fn stops(
         let part = ((x - left) / (right - left)).clamp(0.0, 1.0);
         next = f64::from((part * steps).round());
     }
-    let next = typed(pane, (own, &response), next, 1.0, (0.0, last as f64));
+    let next = match pane.core.with(|s| s.asked_value(own)) {
+        Some(value) => nearest(stops, value) as f64,
+        None => typed(pane, (own, &response), next, 1.0, (0.0, last as f64)),
+    };
     let next = (next.clamp(0.0, last as f64) as usize).min(last);
-    told(pane, own, of(next, last), Some(stops[next].1.to_owned()));
+    // Heard as what it stands for, not as which stop it is.
+    let values = || stops.iter().map(|&(value, _)| value);
+    let number = Number {
+        now: stops[next].0,
+        least: values().fold(f64::INFINITY, f64::min),
+        most: values().fold(f64::NEG_INFINITY, f64::max),
+        step: 1.0,
+    };
+    told(pane, own, number, Some(stops[next].1.to_owned()));
 
     let pal = palette::current();
     let brush = pane.brush();
