@@ -349,7 +349,7 @@ const BOARD: Rect = Rect {
 #[test]
 fn a_target_is_a_tab_stop_with_a_ring_and_leaves_the_page_every_key() {
     on_each(|setup| {
-        for kind in 0..3 {
+        for kind in 0..4 {
             let state = (kind, false, 0, Vec::new(), Vec::new());
             let mut bench = setup().page(state, |(kind, off, clicks, heard, moves), ctx| {
                 heard.extend(ctx.input());
@@ -358,6 +358,7 @@ fn a_target_is_a_tab_stop_with_a_ring_and_leaves_the_page_every_key() {
                     let click = match *kind {
                         0 => ui.target(BOARD, "Board").click,
                         1 => ui.stroke_target(BOARD, "Board").pressed.map(|p| p.at),
+                        2 => ui.work_target(BOARD, "Board").clicked.map(|c| c.1),
                         _ => ui.grab_target(BOARD, "Board").click,
                     };
                     *clicks += i32::from(click.is_some());

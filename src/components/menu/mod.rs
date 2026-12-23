@@ -84,6 +84,7 @@ pub struct MenuRow<'a> {
     pub(crate) mark: Option<RowMark<'a>>,
     pub(crate) keys: Option<&'a str>,
     pub(crate) why: Option<&'a str>,
+    pub(crate) about: Option<&'a str>,
     pub(crate) grave: bool,
     pub(crate) chosen: Option<bool>,
 }
@@ -97,6 +98,7 @@ impl<'a> MenuRow<'a> {
             mark: None,
             keys: None,
             why: None,
+            about: None,
             grave: false,
             chosen: None,
         }
@@ -129,6 +131,12 @@ impl<'a> MenuRow<'a> {
     #[must_use]
     pub const fn unless(mut self, why: Option<&'a str>) -> Self {
         self.why = why;
+        self
+    }
+    /// What it does, where the label does not say enough.
+    #[must_use]
+    pub const fn about(mut self, about: &'a str) -> Self {
+        self.about = Some(about);
         self
     }
     /// It destroys something.
@@ -663,7 +671,13 @@ fn detailed(ui: &mut Ui, row: &MenuRow<'_>) -> (egui::Response, bool) {
             let state = crate::components::Availability::Blocked(blocked);
             crate::components::gate(ui, &response, row.heard(), &state)
         }
-        None => response.clicked(),
+        None => {
+            if let Some(about) = row.about {
+                crate::components::told::describe_control(&response, about);
+                response.clone().on_hover_text(about);
+            }
+            response.clicked()
+        }
     };
     heard_as(
         &response,
@@ -739,6 +753,39 @@ pub(crate) fn dropped(
     chosen
 }
 
+/// The menu `items` at a point of the page, which opens there when it is told `at`.
+/// Answers whether it is open and the id of a chosen row.
+#[cfg(feature = "app")]
+pub(crate) fn dropped_at(
+    ui: &Ui,
+    id: Id,
+    at: Option<egui::Pos2>,
+    items: &[Item<'_>],
+) -> (bool, Option<String>) {
+    let (ctx, place) = (ui.ctx(), id.with("place"));
+    let at = at.filter(|_| !items.is_empty());
+    if let Some(at) = at {
+        ctx.data_mut(|data| data.insert_temp(place, at));
+    }
+    let Some(from) = ctx.data(|data| data.get_temp::<egui::Pos2>(place)) else {
+        return (false, None);
+    };
+    let menu = under(ctx, id, at.is_some());
+    let mut chosen = None;
+    egui::Popup::new(id, ctx.clone(), from, ui.layer_id())
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .open_memory(at.map(|_| egui::SetOpenCommand::Bool(true)))
+        .sense(egui::Sense::hover())
+        .gap(0.0)
+        .style(popup_style)
+        .frame(free_frame())
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| walked_rows(ui, items, &mut chosen));
+    menu.leave(ctx);
+    (egui::Popup::is_id_open(ctx, id), chosen)
+}
+
 /// A box under `opener`, which was `pressed`, for what `draw` shows until it answers to
 /// put the box away. Answers whether it is open.
 #[cfg(feature = "app")]
@@ -782,7 +829,10 @@ struct Under {
 
 #[cfg(feature = "app")]
 fn opened_under(opener: &egui::Response, pressed: bool) -> Under {
-    let (ctx, id) = (&opener.ctx, opener.id.with("dropped"));
+    under(&opener.ctx, opener.id.with("dropped"), pressed)
+}
+#[cfg(feature = "app")]
+fn under(ctx: &egui::Context, id: Id, pressed: bool) -> Under {
     if pressed {
         let focused = ctx.memory(egui::Memory::focused);
         ctx.data_mut(|data| data.insert_temp(id.with("from"), focused));

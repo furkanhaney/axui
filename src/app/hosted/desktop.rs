@@ -7,8 +7,8 @@ use super::backend::{
 use super::{
     App, Button, By, Captured, Caret, Charted, Choice, Colours, Context, Cursor, Divider, Document,
     Edge, Embedded, Entry, FieldResponse, Given, Ground, Handled, Held, Host, Image, Input, Key,
-    KeyMove, Landing, Load, Mesh, Notice, OpenTab, Passage, Piece, Place, Row, Saved, Shortcut,
-    Span, Sweep, Taken, Thing, Touched, Trace, Typed, Ui, Waker,
+    KeyMove, Landing, Load, Mesh, Notice, OpenTab, Opened, Passage, Piece, Place, Row, Saved,
+    Shortcut, Span, Sweep, Taken, Thing, Touched, Trace, Typed, Ui, Waker, Work,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::{is_guest, HostContext, HostedApp};
@@ -55,6 +55,7 @@ mod nests;
 #[cfg(feature = "wgpu")]
 mod scene;
 mod target;
+mod work;
 use layout::with_tabs;
 
 /// How far a drawing may reach past its room, for a border around it.
@@ -1294,6 +1295,9 @@ impl Parts for egui::Ui {
             }
         })
     }
+    fn work_target(&mut self, r: Rect, name: &str) -> Work {
+        work::target(self, r, name)
+    }
     fn embed(&mut self, r: Rect, name: &str) -> Embedded {
         let on = self.is_enabled();
         let resp = self.allocate_rect(native(r), egui::Sense::click_and_drag());
@@ -2300,6 +2304,11 @@ impl Parts for egui::Ui {
     ) -> Option<String> {
         let (opener, pressed) = layout::opener(self, ("menu", id), draw);
         components::menu::dropped(&opener, pressed, items)
+    }
+    fn menu_at(&mut self, id: &str, place: Option<Point>, items: &[Item<'_>]) -> Opened {
+        let own = self.id().with(("menu at", id));
+        let (open, chosen) = components::menu::dropped_at(self, own, place.map(at), items);
+        Opened { open, chosen }
     }
     fn drop_down(
         &mut self,

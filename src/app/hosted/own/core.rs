@@ -16,7 +16,9 @@ use super::said::{Role, Said};
 use super::scroll::Scrolled;
 use super::table::Memory;
 use super::text::Text;
-use crate::app::hosted::{Given, Input, Key, KeyMove, Load, Shortcut, Taken, Trace, Typed, Waker};
+use crate::app::hosted::{
+    Given, Input, Key, KeyMove, Load, Pull, Shortcut, Taken, Trace, Typed, Waker,
+};
 use crate::components::pane::PaneDrag;
 use crate::surface::{Point, Rect};
 use accesskit::ActionRequest;
@@ -382,6 +384,8 @@ pub struct State {
     held: Option<Held>,
     /// The pointer went far enough from the last press for that to be a drag.
     far: bool,
+    /// The press whose button came up this frame.
+    ended: Option<Held>,
     turned_far: bool,
     pressed: Option<(Button, Point)>,
     clicked: Option<(Id, Button, Point)>,
@@ -482,6 +486,7 @@ impl State {
             tipped: false,
             held: None,
             far: false,
+            ended: None,
             turned_far: false,
             pressed: None,
             clicked: None,
@@ -540,6 +545,7 @@ impl State {
         self.heard.clear();
         self.pressed = None;
         self.clicked = None;
+        self.ended = None;
         self.double = false;
         self.released = false;
         self.returned = false;
@@ -558,7 +564,8 @@ impl State {
         let mut taken = 0;
         while let Some(&event) = self.queue.get(taken) {
             let button = matches!(event, Event::Button(..));
-            if button && (self.pressed.is_some() || self.clicked.is_some()) {
+            let done = self.clicked.is_some() || self.ended.is_some();
+            if button && (self.pressed.is_some() || done) {
                 break;
             }
             // The last of a drag is shown before it ends.
@@ -645,7 +652,8 @@ impl State {
                     return;
                 }
                 self.released |= button == Button::Primary;
-                let on = self.held.take().and_then(|held| held.on);
+                self.ended = self.held.take();
+                let on = self.ended.as_ref().and_then(|held| held.on);
                 if let (Some(on), Some(at)) = (on, self.pointer) {
                     if self.hit(at) == Some(on) {
                         self.clicked = Some((on, button, at));
@@ -1030,6 +1038,33 @@ impl State {
         pressed
     }
 
+    /// What the press on `id` drags, or the click it came to and where its button
+    /// had gone down.
+    pub fn pull(&self, id: Id) -> (Option<Pull>, Option<(Button, Point)>) {
+        let on = |held: &&Held| held.on == Some(id);
+        let held = self.held.as_ref().filter(on);
+        let ended = self.ended.as_ref().filter(on);
+        if !self.far {
+            let clicked = self.clicked.as_ref().is_some_and(|(on, ..)| *on == id);
+            let click = ended
+                .filter(|_| clicked)
+                .map(|held| (held.button, held.from));
+            return (None, click);
+        }
+        let pull = held.or(ended).zip(self.pointer).map(|(press, at)| Pull {
+            button: press.button,
+            from: press.from,
+            at,
+            moved: if self.turned_far {
+                (at.x - press.from.x, at.y - press.from.y)
+            } else {
+                self.moved
+            },
+            began: self.turned_far,
+            let_go: held.is_none(),
+        });
+        (pull, None)
+    }
     /// Where the press began that drags `id` with the primary button.
     pub fn dragged(&self, id: Id) -> Option<Point> {
         let held = self.held.as_ref().filter(|_| self.far)?;

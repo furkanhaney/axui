@@ -121,6 +121,7 @@ mod tree_pages;
 mod tree_tests;
 mod view;
 mod window;
+mod work;
 
 fn asked(spec: &AppSpec) -> Seam {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
