@@ -1025,6 +1025,31 @@ mod desktop {
     }
 
     #[test]
+    fn plain_words_and_headings_wear_the_theme() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let draw = |page: &mut axui::app::hosted::Ui<'_>| {
+            page.label("plain");
+            page.heading("heading");
+            page.title("title");
+        };
+        let pal = axui::design::palette::current();
+        let mut seen = Vec::new();
+        for shape in frame(&ctx, Vec::new(), draw, true).shapes {
+            if let egui::Shape::Text(t) = shape.shape {
+                let ink = t.galley.job.sections[0].format.color;
+                seen.push((t.galley.text().to_owned(), ink));
+            }
+        }
+        let want = [
+            ("plain", pal.fg_dim),
+            ("heading", pal.fg),
+            ("title", pal.fg),
+        ];
+        assert_eq!(seen, want.map(|(text, ink)| (text.to_owned(), ink)));
+    }
+
+    #[test]
     fn words_painted_between_two_pixels_are_moved_onto_one() {
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);

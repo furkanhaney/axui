@@ -1563,16 +1563,20 @@ impl Parts for egui::Ui {
         let pal = palette::current();
         match kind {
             Words::Plain => {
-                self.label(text);
+                self.colored_label(pal.fg_dim, text);
             }
             Words::Heading => {
-                self.heading(text);
+                self.label(egui::RichText::new(text).heading().color(pal.fg));
             }
             Words::GuideTitle => self
-                .heading(text)
+                .label(egui::RichText::new(text).heading().color(pal.fg))
                 .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text)),
             Words::Title => {
-                self.label(egui::RichText::new(text).font(Token::ScreenTitle.font_id()));
+                self.label(
+                    egui::RichText::new(text)
+                        .font(Token::ScreenTitle.font_id())
+                        .color(pal.fg),
+                );
             }
             Words::Written(style) => {
                 crate::text::controls::label(self, text, style);
