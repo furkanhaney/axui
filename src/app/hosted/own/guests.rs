@@ -11,7 +11,9 @@ use crate::app::hosted::{listed, App, Context, Host, Maker, Registration, Saved}
 use crate::app::runtime::hosting::{create_unseen, HostedApp};
 use crate::app::runtime::{Harness, KitApp, Renderer};
 use crate::components::menu::Menu;
+#[cfg(feature = "accesskit")]
 use crate::components::titlebar::Mark;
+#[cfg(feature = "accesskit")]
 use crate::design::icons::Icon;
 use crate::design::{palette, theme::Theme};
 use crate::text::strings::Lang;

@@ -269,6 +269,7 @@ pub fn a11y_label(resp: &egui::Response, label: &str) {
 
 /// Says that `ui` is a dialog the page waits on, and what it is called.
 #[cfg_attr(not(feature = "accesskit"), allow(unused_variables))]
+#[cfg(feature = "app")]
 pub(crate) fn a11y_dialog(ui: &egui::Ui, name: Option<&str>) {
     #[cfg(feature = "accesskit")]
     ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
