@@ -41,6 +41,21 @@ pub struct NumberField<'a, T: egui::emath::Numeric> {
     worded: Option<Worded<'a>>,
 }
 
+/// The widest a list of choices grows beyond its field.
+const LIST_WIDEST: f32 = 420.0;
+
+/// An open list shows its options whole, where its field had to shorten one.
+fn list_width<'a>(ui: &egui::Ui, field: f32, labels: impl Iterator<Item = &'a str>) -> f32 {
+    let around = 2.0 * f32::from(crate::design::geometry::Pad::Tight.pt()) + 24.0;
+    let widest = labels
+        .map(|label| {
+            let run = Token::Body.layout_no_wrap(ui.painter(), label, egui::Color32::PLACEHOLDER);
+            run.size().x + around
+        })
+        .fold(field, f32::max);
+    widest.min(LIST_WIDEST.max(field))
+}
+
 /// How a number is shown, and how what was typed is read.
 type Worded<'a> = (&'a dyn Fn(f64) -> String, &'a dyn Fn(&str) -> Option<f64>);
 
@@ -257,7 +272,11 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
         .style(crate::components::menu::popup_style)
         .frame(frame)
         .gap(4.0)
-        .width(width)
+        .width(list_width(
+            ui,
+            width,
+            choices.iter().map(|(_, label)| *label),
+        ))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);

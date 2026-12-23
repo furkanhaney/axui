@@ -502,11 +502,53 @@ pub fn gate_widget(
     // activation and focus force it open so a keyboard user is never left guessing why
     // nothing happened. Reasons are borrowed per frame from live state, never cached, so
     // what is on screen cannot outlive the condition that produced it.
+    // A click puts hover tips away, so a refused one takes the focus and the reason
+    // stays until the person goes on.
+    if resp.clicked() {
+        resp.request_focus();
+    }
     if resp.clicked() || resp.has_focus() {
-        resp.show_tooltip_text(help.clone());
+        show_reason(ui, resp, &help);
+        return false;
     }
     crate::components::tooltip(resp.clone(), &help);
     false
+}
+
+/// The reason under a refusing control, or over it at the page's end. It is only painted:
+/// egui gives any floating area the clicks meant for what it covers, such as the button
+/// below this one.
+fn show_reason(ui: &egui::Ui, resp: &egui::Response, help: &str) {
+    const APART: f32 = 4.0;
+    let pal = crate::design::palette::current();
+    let layer = egui::LayerId::new(egui::Order::Tooltip, resp.id.with("reason"));
+    let painter = ui.ctx().layer_painter(layer);
+    let format = Token::Body.text_format_with_color(pal.fg);
+    let widest = ui.spacing().tooltip_width;
+    let galley = painter.layout_job(egui::text::LayoutJob {
+        wrap: egui::text::TextWrapping::wrap_at_width(widest),
+        ..egui::text::LayoutJob::single_section(help.to_owned(), format)
+    });
+    let pad = Vec2::splat(f32::from(crate::design::geometry::Pad::Tight.pt()));
+    let size = galley.size() + 2.0 * pad;
+    let page = ui.ctx().content_rect();
+    let below = resp.rect.bottom() + APART;
+    let top = if below + size.y > page.bottom() {
+        resp.rect.top() - APART - size.y
+    } else {
+        below
+    };
+    let left = resp.rect.left().min(page.right() - size.x).max(page.left());
+    let rect = Rect::from_min_size(egui::pos2(left, top), size);
+    let radius = crate::design::geometry::Radius::Inset.pt();
+    painter.rect(
+        rect,
+        radius,
+        pal.well,
+        Stroke::new(1.0, pal.edge),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(rect.min + pad, galley, pal.fg);
 }
 
 /// The primary action button: accent-soft pill warming toward the accent on hover.

@@ -1,8 +1,8 @@
 //! Hosted apps over egui and eframe. Everything that ties
 //! [`super`] to a toolkit is in this file.
 use super::backend::{
-    Amount, Control, Draw, Field, Keep, Nest, Page, Panel, Parts, Quantity, Reading, Resident,
-    Said, Spot, Start, Window, Words,
+    Amount, Control, Draw, Field, Keep, Look, Nest, Page, Panel, Parts, Quantity, Reading,
+    Resident, Said, Spot, Start, Window, Words,
 };
 use super::{
     App, Button, By, Captured, Caret, Charted, Colours, Context, Cursor, Divider, Document, Edge,
@@ -1859,6 +1859,18 @@ impl Parts for egui::Ui {
     fn press(&mut self, control: Control<'_>) -> Row {
         let quiet = ToolbarActionKind::Neutral;
         let r = match control {
+            Control::Refusing { look, label, why } => {
+                let r = match look {
+                    Look::Primary(width) => components::button_primary(self, width, label),
+                    Look::Act(kind) => components::chip(self, label, kind),
+                };
+                let state = components::Availability::Blocked(components::Blocked {
+                    reason: why,
+                    remediation: None,
+                });
+                components::gate(self, &r, label, &state);
+                r
+            }
             Control::Tool {
                 icon,
                 label,

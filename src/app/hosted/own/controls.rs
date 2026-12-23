@@ -7,6 +7,7 @@ use super::icons;
 use super::pane::Pane;
 use super::said::Role;
 use super::text::{Face, Run};
+use crate::app::hosted::backend::Look;
 use crate::app::hosted::Row;
 use crate::components::{lerp_color, ChipKind, DialogFooter, ToolbarActionKind};
 use crate::components::{BAND_CHIP_COUNT_GAP, BAND_CONTROL_H};
@@ -46,6 +47,10 @@ pub fn answer(response: &Response) -> Row {
 }
 
 pub fn button(pane: &mut Pane<'_>, width: f32, label: &str, primary: bool) -> Row {
+    answer(&pressed(pane, width, label, primary).2)
+}
+
+fn pressed(pane: &mut Pane<'_>, width: f32, label: &str, primary: bool) -> (Id, Rect, Response) {
     let rect = pane.flow.place(width, Height::Button.pt());
     let radius = rect.height / 2.0;
     let (id, response) = pane.sense(rect, Kind::Button, label, false);
@@ -63,7 +68,7 @@ pub fn button(pane: &mut Pane<'_>, width: f32, label: &str, primary: bool) -> Ro
     focus_ring(&brush, rect, radius, &response);
     let words = brush.within(rect);
     words.text(rect.center(), MIDDLE, Token::Control, label, pal.fg);
-    answer(&response)
+    (id, rect, response)
 }
 
 /// A toolbar button, with a word or without.
@@ -194,6 +199,33 @@ pub fn chip(pane: &mut Pane<'_>, label: &str, count: Option<&str>, selected: boo
 
 /// A small button that says how grave it is.
 pub fn act(pane: &mut Pane<'_>, label: &str, kind: ChipKind) -> Row {
+    answer(&acted(pane, label, kind).2)
+}
+
+/// One that cannot act now, and says why.
+pub fn refusing(pane: &mut Pane<'_>, look: Look, label: &str, why: &str) -> Row {
+    let (id, rect, response) = match look {
+        Look::Primary(width) => pressed(pane, width, label, true),
+        Look::Act(kind) => acted(pane, label, kind),
+    };
+    pane.tell(id, |said| said.off = true);
+    let (pal, brush) = (palette::current(), pane.brush());
+    let radius = rect.height / 2.0;
+    brush.fill(rect, radius, pal.bg.gamma_multiply(0.55));
+    if response.held.is_some() || response.activated() {
+        brush.outline(rect, radius, 1.4, pal.danger.gamma_multiply(0.85));
+    }
+    say(pane, rect, &response, why);
+    if response.activated() {
+        pane.core.with(|s| s.focus_on(id));
+    }
+    if response.focused {
+        pane.core.with(|s| s.tip(rect, why));
+    }
+    answer(&response)
+}
+
+fn acted(pane: &mut Pane<'_>, label: &str, kind: ChipKind) -> (Id, Rect, Response) {
     let height = Height::Chip.pt();
     let radius = height / 2.0;
     let words = pane.brush().lay_out(Token::Control.into(), label, None);
@@ -223,7 +255,7 @@ pub fn act(pane: &mut Pane<'_>, label: &str, kind: ChipKind) -> Row {
     brush.outline(rect, radius, 1.0, ring);
     focus_ring(&brush, rect, radius, &response);
     brush.text(rect.center(), MIDDLE, Token::Control, label, ink);
-    answer(&response)
+    (id, rect, response)
 }
 
 /// Words that open a page in the person's browser.
