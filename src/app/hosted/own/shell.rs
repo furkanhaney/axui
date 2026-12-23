@@ -334,7 +334,13 @@ impl Shell {
             ..window
         };
         let own = id(0, ("menu", menu.label));
-        match menu::rows(core, own, menu.label, &menu.items, corner, page) {
+        let from = Rect {
+            x: corner.x,
+            y: corner.y,
+            width: 0.0,
+            height: 0.0,
+        };
+        match menu::rows(core, own, menu.label, &menu.items, from, page) {
             Picked::Nothing => None,
             Picked::Away => {
                 self.menu = None;

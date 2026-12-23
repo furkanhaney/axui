@@ -80,7 +80,10 @@ pub use egui::accesskit::{Action, Live, Node, NodeId, Role, Toggled, TreeUpdate}
 /// The roles a person OPERATES. Purely presentational nodes stay out: the gate is "nothing
 /// you can operate is nameless", not "every node has prose", and a label that names a static
 /// heading tells a screen-reader user nothing they did not already hear.
-pub const INTERACTIVE: [Role; 12] = [
+pub const INTERACTIVE: [Role; 15] = [
+    Role::MenuItem,
+    Role::MenuItemCheckBox,
+    Role::MenuItemRadio,
     Role::Button,
     Role::DefaultButton,
     Role::CheckBox,

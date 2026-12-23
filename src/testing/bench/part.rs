@@ -80,3 +80,22 @@ pub struct Painted {
     /// Its outline, and how wide that is.
     pub line: Option<([u8; 4], f32)>,
 }
+
+/// An image as it was painted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Picture {
+    pub(super) own: u64,
+    pub rect: Rect,
+    /// The part of the page that could show it. It is cut off outside it.
+    pub clip: Rect,
+    /// Its pixels stay squares when it is enlarged.
+    pub crisp: bool,
+    /// How many of the page's painted boxes lie behind it.
+    pub above: usize,
+}
+impl Picture {
+    /// Whether `other` shows the same image, elsewhere or in another frame.
+    pub fn is(&self, other: &Picture) -> bool {
+        self.own == other.own
+    }
+}

@@ -11,11 +11,11 @@ pub struct Clipboard {
     news: Option<Copied>,
 }
 
-/// What was copied: words, or a picture of this many pixels.
+/// What was copied: words, or a picture: its size and pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Copied {
     Words(String),
-    Picture(usize, usize),
+    Picture(usize, usize, Vec<u8>),
 }
 
 #[derive(Default)]
@@ -68,12 +68,12 @@ impl Clipboard {
         let image = arboard::ImageData {
             width,
             height,
-            bytes: pixels.into(),
+            bytes: pixels.as_slice().into(),
         };
         if let Some(Err(error)) = self.system().map(|open| open.set_image(image)) {
             complain(&error);
         }
-        self.news = Some(Copied::Picture(width, height));
+        self.news = Some(Copied::Picture(width, height, pixels));
         // What was copied before is no longer what is pasted.
         self.own.clear();
     }

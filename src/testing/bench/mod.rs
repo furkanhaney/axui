@@ -25,14 +25,14 @@ mod part;
 #[cfg(test)]
 mod tests;
 
-use crate::app::hosted::{App, Context, Host, Key, Registration, Shortcut};
+use crate::app::hosted::{App, Context, Host, Image, Key, Registration, Shortcut};
 use crate::app::runtime::{AppSpec, Harness};
 use crate::design::icons::Icon;
 use crate::design::theme::Theme;
 use crate::design::typography::Token;
 use crate::surface::{Point, Rect};
 pub use crate::testing::accessibility::TreeUpdate;
-pub use part::{Kind, Painted, Part};
+pub use part::{Kind, Painted, Part, Picture};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -48,6 +48,9 @@ pub enum Mouse {
     /// The one that opens a menu.
     Other,
     Middle,
+    /// The ones at the side.
+    Back,
+    Forward,
 }
 
 /// What the app asked of its window or of the system.
@@ -115,6 +118,10 @@ enum Act {
     Key(Key, bool),
     Text(String),
     Paste(String),
+    /// Two fingers that move apart, by this factor.
+    Pinch(f32),
+    /// Presses the part of this number, as a screen reader does.
+    Press(u64),
     /// Brings the part of this number into view.
     Reveal(u64),
     Focus(u64),
@@ -124,6 +131,7 @@ enum Act {
     /// Another window got it.
     Deactivate,
     AskToClose,
+    Fullscreen(bool),
 }
 
 /// What a frame left behind.
@@ -132,6 +140,8 @@ struct Seen {
     parts: Vec<Part>,
     drawn: Vec<Drawn>,
     painted: Vec<Painted>,
+    pictures: Vec<Picture>,
+    copied: Option<Image>,
     /// From the back to the front.
     layers: Vec<Layer>,
     /// The page as it is handed to a screen reader.
@@ -157,6 +167,7 @@ trait Driver<A> {
     fn dirty(&self) -> bool;
     fn mark(&self) -> Option<Icon>;
     fn has_letter(&self, style: Token, letter: char) -> bool;
+    fn font_families(&self) -> BTreeMap<String, Vec<String>>;
 }
 
 /// How a [`Bench`] is set up. Say what the app needs, then start it.
@@ -304,6 +315,7 @@ pub struct Bench<A> {
     now: f64,
     seen: Seen,
     did: Vec<Did>,
+    copied: Option<Image>,
     /// What has happened so far in a frame of [`Bench::at_once`].
     gathered: Option<Vec<Act>>,
     hidden: bool,
@@ -318,6 +330,7 @@ impl<A> Bench<A> {
             now: 0.0,
             seen: Seen::default(),
             did: Vec::new(),
+            copied: None,
             gathered: None,
             hidden: false,
         };
@@ -335,6 +348,12 @@ impl<A> Bench<A> {
     /// Draws one frame.
     pub fn step(&mut self) {
         self.show(Vec::new());
+    }
+    /// Draws one frame that comes this long after the last, in seconds: for a
+    /// page that moves by the clock. Other frames are a quarter second apart.
+    pub fn step_after(&mut self, seconds: f64) {
+        self.now += seconds - PACE;
+        self.step();
     }
     /// Draws `count` frames.
     pub fn steps(&mut self, count: usize) {
@@ -393,6 +412,7 @@ impl<A> Bench<A> {
             self.driver.frame(acts, self.held, self.size, self.now)
         };
         self.did.append(&mut seen.did);
+        self.copied = seen.copied.take().or(self.copied.take());
         self.seen = seen;
     }
     fn acts(&mut self, acts: impl IntoIterator<Item = Act>) {
@@ -452,6 +472,10 @@ impl<A> Bench<A> {
     pub fn painted(&self) -> &[Painted] {
         &self.seen.painted
     }
+    /// Every [`Image`] on the page, from the back to the front.
+    pub fn pictures(&self) -> &[Picture] {
+        &self.seen.pictures
+    }
     /// The page as a screen reader gets it, for the checks in
     /// [`accessibility`](crate::testing::accessibility).
     pub fn tree(&self) -> &TreeUpdate {
@@ -503,6 +527,10 @@ impl<A> Bench<A> {
         self.focus_part(&part);
     }
     /// Gives a part that was looked up the keyboard.
+    /// Presses a part as a screen reader does, without the pointer.
+    pub fn press_aloud(&mut self, part: &Part) {
+        self.acts([Act::Press(part.own)]);
+    }
     pub fn focus_part(&mut self, part: &Part) {
         self.acts([Act::Focus(part.own)]);
     }
@@ -577,6 +605,18 @@ impl<A> Bench<A> {
     }
 
     /// Presses a key and lets it go. It types nothing: see [`Self::type_text`].
+    /// Moves two fingers apart where the pointer is, or together when `factor`
+    /// is less than 1.
+    pub fn pinch(&mut self, factor: f32) {
+        self.acts([Act::Pinch(factor)]);
+    }
+    /// A key goes down and stays down, until [`Self::key_up`].
+    pub fn key_down(&mut self, key: Key) {
+        self.acts([Act::Key(key, true)]);
+    }
+    pub fn key_up(&mut self, key: Key) {
+        self.acts([Act::Key(key, false)]);
+    }
     pub fn key(&mut self, held: Shortcut, key: Key) {
         self.holding(held, |bench| {
             bench.acts([Act::Key(key, true), Act::Key(key, false)]);
@@ -645,6 +685,10 @@ impl<A> Bench<A> {
     pub fn ask_to_close(&mut self) {
         self.acts([Act::AskToClose]);
     }
+    /// The window is made to fill the screen, or no longer does.
+    pub fn fullscreen(&mut self, on: bool) {
+        self.acts([Act::Fullscreen(on)]);
+    }
     pub fn resize(&mut self, width: f32, height: f32) {
         self.size = (width, height);
         self.settle();
@@ -660,6 +704,10 @@ impl<A> Bench<A> {
             _ => None,
         })
     }
+    /// The picture that was copied last, for its pixels.
+    pub fn copied_image(&self) -> Option<&Image> {
+        self.copied.as_ref()
+    }
     /// Has the app save, and gives what it saved: see [`Setup::saved`].
     pub fn save(&mut self) -> Values {
         self.driver.save()
@@ -674,6 +722,11 @@ impl<A> Bench<A> {
         let letters = text.chars().filter(|letter| !letter.is_whitespace());
         let missing = letters.filter(|letter| !self.driver.has_letter(style, *letter));
         missing.collect()
+    }
+    /// The fonts at hand by the name of their family, in the order they are
+    /// tried for a letter.
+    pub fn font_families(&self) -> BTreeMap<String, Vec<String>> {
+        self.driver.font_families()
     }
     /// Whether a host would say that closing the app loses something.
     pub fn dirty(&self) -> bool {

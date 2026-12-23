@@ -69,10 +69,13 @@ pub(crate) mod list;
 mod listing;
 #[cfg(test)]
 mod listing_tests;
+#[cfg(test)]
+mod menu_tests;
 mod lists;
 mod mark;
 mod marks;
 mod menu;
+mod menu_rows;
 mod nests;
 mod notices;
 mod numbers;

@@ -204,6 +204,9 @@ impl<A> Still<A> {
         let inside = &mut self.inside;
         self.core.settled(size, 1.0, now, |core| inside.draw(core))
     }
+    pub fn families(&self) -> BTreeMap<String, Vec<String>> {
+        self.core.with(|s| s.text.families())
+    }
     pub fn behind(&mut self, size: (f32, f32), now: f64) -> Output {
         let inside = &mut self.inside;
         self.core

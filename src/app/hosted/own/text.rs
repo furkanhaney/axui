@@ -220,6 +220,23 @@ impl Text {
         self.faces.contains_key(name)
     }
 
+    /// The fonts at hand by what asks for them, each with the ones it falls
+    /// back to. An added face stands alone.
+    #[cfg(feature = "accesskit")]
+    pub fn families(&self) -> std::collections::BTreeMap<String, Vec<String>> {
+        let named: Vec<String> = fonts().iter().filter_map(|bytes| called(bytes)).collect();
+        let (mono, plain): (Vec<_>, Vec<_>) =
+            named.into_iter().partition(|name| name.contains("Mono"));
+        let first = [mono.clone(), plain.clone()].concat();
+        let added = self
+            .faces
+            .keys()
+            .map(|name| (name.clone(), vec![name.clone()]));
+        let own = [("Proportional", plain), ("Monospace", first)];
+        let own = own.map(|(name, fonts)| (name.to_owned(), fonts));
+        added.chain(own).collect()
+    }
+
     /// [`Text::run`] in an added face, or with rows on another side.
     pub fn set(&mut self, words: &str, face: Face, setting: Setting<'_>, scale: f32) -> Rc<Run> {
         let Setting {
@@ -442,6 +459,16 @@ fn fonts() -> Vec<Vec<u8>> {
     let mut fonts = crate::text::controls::bundled_fonts();
     fonts.extend(crate::design::typography::symbol_fonts());
     fonts
+}
+
+/// What a font is called, with its weight.
+#[cfg(feature = "accesskit")]
+fn called(bytes: &[u8]) -> Option<String> {
+    let face = ttf_parser::Face::parse(bytes, 0).ok()?;
+    let full = |name: &ttf_parser::name::Name<'_>| {
+        name.name_id == ttf_parser::name_id::FULL_NAME && name.is_unicode()
+    };
+    face.names().into_iter().find(full)?.to_string()
 }
 
 /// A font's ascent and descent for a size of 1.

@@ -15,8 +15,10 @@
 //! `interact_size.y` before any chip exists.
 
 use crate::design::geometry::{Height, Pad, Radius};
+use crate::design::icons::Icon;
 use crate::design::typography::Token;
-use egui::{Rect, Ui};
+use crate::surface::{Canvas, Ink};
+use egui::{Id, Rect, Ui};
 
 mod keyboard;
 
@@ -48,7 +50,86 @@ pub enum Item<'a> {
         label: &'a str,
         on: bool,
     },
+    /// An action with more to say than its label.
+    Row(MenuRow<'a>),
+    /// Says what the rows under it have in common. It is not chosen.
+    Heading(&'a str),
+    /// A row that opens a menu of its own. Use it in [`Ui::menu`] and in the
+    /// menu of a part, not in the title bar's, whose keys do not open it.
+    ///
+    /// [`Ui::menu`]: crate::app::hosted::Ui::menu
+    More(&'a str, Vec<Item<'a>>),
     Separator,
+}
+
+/// What a [`MenuRow`] has before its label.
+#[derive(Clone, Copy)]
+pub enum RowMark<'a> {
+    Icon(Icon),
+    /// A dot of a colour the person knows it by.
+    Dot(Ink),
+    /// The app's own small picture. It gets a square.
+    Drawn(&'a dyn Fn(&mut dyn Canvas, crate::surface::Rect)),
+}
+
+/// An [`Item::Row`]. Say only what the row needs.
+#[derive(Clone, Copy)]
+pub struct MenuRow<'a> {
+    pub id: &'a str,
+    pub label: &'a str,
+    pub(crate) mark: Option<RowMark<'a>>,
+    pub(crate) keys: Option<&'a str>,
+    pub(crate) why: Option<&'a str>,
+    pub(crate) grave: bool,
+    pub(crate) chosen: Option<bool>,
+}
+impl<'a> MenuRow<'a> {
+    #[must_use]
+    pub const fn new(id: &'a str, label: &'a str) -> Self {
+        Self {
+            id,
+            label,
+            mark: None,
+            keys: None,
+            why: None,
+            grave: false,
+            chosen: None,
+        }
+    }
+    #[must_use]
+    pub const fn mark(mut self, mark: RowMark<'a>) -> Self {
+        self.mark = Some(mark);
+        self
+    }
+    /// The keys that do the same.
+    #[must_use]
+    pub const fn keys(mut self, keys: &'a str) -> Self {
+        self.keys = Some(keys);
+        self
+    }
+    /// It refuses while there is a reason `why`, and says it.
+    #[must_use]
+    pub const fn unless(mut self, why: Option<&'a str>) -> Self {
+        self.why = why;
+        self
+    }
+    /// It destroys something.
+    #[must_use]
+    pub const fn grave(mut self) -> Self {
+        self.grave = true;
+        self
+    }
+    /// It is one of a choice, and whether it is the one now.
+    #[must_use]
+    pub const fn chosen(mut self, chosen: bool) -> Self {
+        self.chosen = Some(chosen);
+        self
+    }
+}
+impl<'a> From<MenuRow<'a>> for Item<'a> {
+    fn from(row: MenuRow<'a>) -> Self {
+        Self::Row(row)
+    }
 }
 
 impl<'a> Item<'a> {
@@ -392,18 +473,17 @@ pub fn bar(ui: &mut Ui, band: Rect, menus: &[Menu<'_>]) -> Option<String> {
 /// One dropped menu's rows, wherever they are dropped: under a chip, under the compact
 /// chip's submenu, or under a right-click ([`context`]). Written once because three
 /// copies of a `match` over [`Item`] is three places for a row kind to go missing.
-fn rows(ui: &mut Ui, items: &[Item<'_>], chosen: &mut Option<String>) {
-    keyboard_rows(ui, items, chosen, None);
-}
-
+/// Answers the rows that can have the keyboard.
 fn keyboard_rows(
     ui: &mut Ui,
     items: &[Item<'_>],
     chosen: &mut Option<String>,
     keyboard: Option<&keyboard::Keyboard>,
-) {
+) -> Vec<egui::Response> {
     ui.set_min_width(200.0);
     ui.style_mut().override_font_id = Some(Token::Control.font_id());
+    let pal = crate::design::palette::current();
+    let mut stops = Vec::new();
     for (index, item) in items.iter().enumerate() {
         match item {
             Item::Separator => {
@@ -432,10 +512,43 @@ fn keyboard_rows(
                 if let Some(keyboard) = keyboard {
                     keyboard.focus(&response, keyboard.row == Some(index) && *enabled);
                 }
+                heard_as(&response, Heard::Action);
+                if *enabled {
+                    stops.push(response.clone());
+                }
                 if response.clicked() {
                     *chosen = Some((*id).to_owned());
                     ui.close();
                 }
+            }
+            Item::Heading(words) => {
+                ui.add_space(4.0);
+                ui.label(Token::Overline.rich(*words, pal));
+            }
+            Item::Row(row) => {
+                let response = detailed(ui, row);
+                if let Some(keyboard) = keyboard {
+                    keyboard.focus(&response.0, keyboard.row == Some(index));
+                }
+                if response.1 {
+                    *chosen = Some(row.id.to_owned());
+                    ui.close();
+                }
+                stops.push(response.0);
+            }
+            Item::More(label, items) => {
+                let words = Token::Control.rich(*label, pal);
+                let button = egui::containers::menu::SubMenuButton::new(words);
+                let (response, _) = button.ui(ui, |ui| walked_rows(ui, items, chosen));
+                crate::components::focus_ring(ui.painter(), &response, Radius::Inset);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, *label)
+                });
+                heard_as(&response, Heard::Action);
+                if let Some(keyboard) = keyboard {
+                    keyboard.focus(&response, keyboard.row == Some(index));
+                }
+                stops.push(response);
             }
             Item::Toggle { id, label, on } => {
                 let mut checked = *on;
@@ -449,13 +562,105 @@ fn keyboard_rows(
                 if let Some(keyboard) = keyboard {
                     keyboard.focus(&response, keyboard.row == Some(index));
                 }
+                heard_as(&response, Heard::Switch);
                 if response.clicked() {
                     *chosen = Some((*id).to_owned());
                     ui.close();
                 }
+                stops.push(response);
             }
         }
     }
+    stops
+}
+
+/// Draws a [`MenuRow`] and answers whether it was chosen.
+fn detailed(ui: &mut Ui, row: &MenuRow<'_>) -> (egui::Response, bool) {
+    const MARK: f32 = 18.0;
+    let pal = crate::design::palette::current();
+    let ink = if row.grave { pal.danger } else { pal.fg };
+    let words = Token::Control.rich(row.label, pal).color(ink);
+    let mark = Id::new("menu-row-mark");
+    let button = match row.mark {
+        Some(_) => {
+            let room = egui::Atom::custom(mark, egui::Vec2::splat(MARK));
+            egui::Button::new((room, words))
+        }
+        None => egui::Button::new(words),
+    };
+    let button = button
+        .shortcut_text(row.keys.unwrap_or_default())
+        .selected(row.chosen == Some(true));
+    let drawn = button.atom_ui(ui);
+    if let (Some(rect), Some(kind)) = (drawn.rect(mark), row.mark) {
+        let painter = ui.painter();
+        match kind {
+            RowMark::Icon(icon) => crate::design::icons::draw_icon(painter, rect, icon, ink),
+            RowMark::Dot(ink) => {
+                let ink = crate::components::painting::color(ink);
+                painter.circle_filled(rect.center(), MARK * 0.25, ink);
+            }
+            RowMark::Drawn(paint) => {
+                let inside = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+                let mut canvas = crate::components::painting::Painting(inside);
+                paint(&mut canvas, crate::design::icons::logical(rect));
+            }
+        }
+    }
+    let response = drawn.response;
+    let on = ui.is_enabled();
+    response.widget_info(|| match row.chosen {
+        Some(chosen) => {
+            egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, on, chosen, row.label)
+        }
+        None => egui::WidgetInfo::labeled(egui::WidgetType::Button, on, row.label),
+    });
+    #[cfg(feature = "accesskit")]
+    if let Some(keys) = row.keys {
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_keyboard_shortcut(keys);
+        });
+    }
+    let clicked = match row.why {
+        Some(reason) => {
+            let blocked = crate::components::Blocked {
+                reason,
+                remediation: None,
+            };
+            let state = crate::components::Availability::Blocked(blocked);
+            crate::components::gate(ui, &response, row.label, &state)
+        }
+        None => response.clicked(),
+    };
+    heard_as(
+        &response,
+        match row.chosen {
+            Some(_) => Heard::Choice,
+            None => Heard::Action,
+        },
+    );
+    crate::components::focus_ring(ui.painter(), &response, Radius::Inset);
+    (response, clicked)
+}
+
+enum Heard {
+    Action,
+    Switch,
+    Choice,
+}
+
+/// Tells a screen reader which kind of row this is.
+#[cfg_attr(not(feature = "accesskit"), allow(unused_variables))]
+fn heard_as(row: &egui::Response, heard: Heard) {
+    #[cfg(feature = "accesskit")]
+    row.ctx.accesskit_node_builder(row.id, |node| {
+        use egui::accesskit::Role;
+        node.set_role(match heard {
+            Heard::Action => Role::MenuItem,
+            Heard::Switch => Role::MenuItemCheckBox,
+            Heard::Choice => Role::MenuItemRadio,
+        });
+    });
 }
 
 /// The right-click menu, from the same data as the bar's.
@@ -477,8 +682,91 @@ pub fn context(response: &egui::Response, items: &[Item<'_>]) -> Option<String> 
     egui::Popup::context_menu(response)
         .style(popup_style)
         .frame(popup_frame())
-        .show(|ui| rows(ui, items, &mut chosen));
+        // A row that is chosen closes it; one that refuses says why.
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| walked_rows(ui, items, &mut chosen));
     chosen
+}
+
+/// The same menu under `opener`, which opens and closes it when `pressed`.
+#[cfg(feature = "app")]
+pub(crate) fn dropped(
+    opener: &egui::Response,
+    pressed: bool,
+    items: &[Item<'_>],
+) -> Option<String> {
+    let (ctx, id) = (opener.ctx.clone(), opener.id.with("dropped"));
+    let from = id.with("from");
+    let mut chosen = None;
+    if pressed {
+        let focused = ctx.memory(egui::Memory::focused);
+        ctx.data_mut(|data| data.insert_temp(from, focused));
+    }
+    let was_open = egui::Popup::is_id_open(&ctx, id);
+    let toggle = pressed.then_some(egui::SetOpenCommand::Toggle);
+    egui::Popup::from_response(opener)
+        .id(id)
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .open_memory(toggle)
+        .gap(2.0)
+        .style(popup_style)
+        .frame(popup_frame())
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| walked_rows(ui, items, &mut chosen));
+    let by_keyboard = !ctx.input(|i| i.pointer.any_click());
+    if was_open && by_keyboard && !egui::Popup::is_id_open(&ctx, id) {
+        // The keyboard goes back to where it opened the menu.
+        let held: Option<Option<egui::Id>> = ctx.data(|data| data.get_temp(from));
+        if let Some(held) = held.flatten() {
+            ctx.memory_mut(|memory| memory.request_focus(held));
+        }
+    }
+    chosen
+}
+
+/// How tall a menu grows before it scrolls.
+const TALLEST: f32 = 420.0;
+
+/// [`rows`] that the arrows and Tab walk, and that scroll when there are many.
+/// Opened from the keyboard, the first row has it.
+fn walked_rows(ui: &mut Ui, items: &[Item<'_>], chosen: &mut Option<String>) {
+    let seen = ui.id().with("menu-seen");
+    let frame = ui.ctx().cumulative_pass_nr();
+    let last = ui.data(|data| data.get_temp::<u64>(seen));
+    ui.data_mut(|data| data.insert_temp(seen, frame));
+    let fresh = last.is_none_or(|last| last + 1 < frame);
+    let pointer = ui.input(|i| i.pointer.any_click() || i.pointer.is_decidedly_dragging());
+    let mut stops = Vec::new();
+    let tallest = TALLEST.min(ui.ctx().content_rect().height() - 40.0);
+    crate::components::scroll::ScrollArea::vertical()
+        .id_salt("menu-rows")
+        .max_height(tallest.max(CHIP_H))
+        .show(ui, |ui| stops = keyboard_rows(ui, items, chosen, None));
+    if fresh && !pointer {
+        if let Some(first) = stops.first() {
+            first.request_focus();
+        }
+        return;
+    }
+    let Some(at) = stops.iter().position(egui::Response::has_focus) else {
+        return;
+    };
+    let filter = egui::EventFilter {
+        tab: true,
+        vertical_arrows: true,
+        ..Default::default()
+    };
+    ui.memory_mut(|memory| memory.set_focus_lock_filter(stops[at].id, filter));
+    let count = |ui: &Ui, held, key| ui.input_mut(|i| i.count_and_consume_key(held, key));
+    let plain = egui::Modifiers::NONE;
+    let back =
+        count(ui, egui::Modifiers::SHIFT, egui::Key::Tab) + count(ui, plain, egui::Key::ArrowUp);
+    let on = count(ui, plain, egui::Key::Tab) + count(ui, plain, egui::Key::ArrowDown);
+    if back + on > 0 {
+        let to = (at + on + back * (stops.len() - 1)) % stops.len();
+        stops[to].request_focus();
+    }
 }
 
 /// The rows every text surface has, in the order every text surface has had

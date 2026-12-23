@@ -334,6 +334,8 @@ pub struct State {
     pub ghost: bool,
     /// The part whose own menu or list is open, and where.
     pub context: Option<(Id, Point)>,
+    /// What is open of the menu that is.
+    pub path: super::menu::Path,
     /// What the open list is searched for.
     pub filter: String,
     /// Another place for the sidebar's file, for tests.
@@ -445,6 +447,7 @@ impl State {
             sweep: None,
             ghost: false,
             context: None,
+            path: super::menu::Path::default(),
             filter: String::new(),
             sidebar_file: None,
             title: None,
@@ -796,7 +799,7 @@ impl State {
     /// has it from the start, and what had it before gets it back later.
     pub fn focus_on(&mut self, id: Id) {
         let kept = self.under.last().map_or(layer::PAGE, |&(layer, _)| layer);
-        if (layer::SHEET..=layer::MENU).contains(&self.layer) && self.layer > kept {
+        if (layer::SHEET..layer::OVER).contains(&self.layer) && self.layer > kept {
             self.under.push((self.layer, self.focus));
         }
         self.focus = Some(id);
@@ -1020,6 +1023,13 @@ impl State {
     /// Where the pointer is while a button is down, wherever that is.
     pub fn stroke(&self) -> Option<Point> {
         self.pointer.filter(|_| self.held.is_some())
+    }
+    /// The pointer clicked something this frame.
+    pub fn clicked_now(&self) -> bool {
+        self.clicked.is_some()
+    }
+    pub fn pointer_moved(&self) -> bool {
+        self.moved_at == self.now
     }
     pub fn pressed_now(&self) -> bool {
         self.pressed.is_some()

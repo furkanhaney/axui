@@ -1017,7 +1017,7 @@ mod family_menus {
             .iter()
             .map(|item| match item {
                 Item::Action { id, .. } | Item::Toggle { id, .. } => *id,
-                Item::Separator => "|",
+                _ => "|",
             })
             .collect()
     }
@@ -1074,7 +1074,7 @@ mod family_menus {
             for item in &menu.items {
                 let id = match item {
                     Item::Action { id, .. } | Item::Toggle { id, .. } => *id,
-                    Item::Separator => continue,
+                    _ => continue,
                 };
                 assert!(id.starts_with("kit."), "{id} is not the kit's to own");
             }

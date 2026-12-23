@@ -426,6 +426,23 @@ impl Parts for Pane<'_> {
     ) -> Handled {
         cards::handle(self, height, (name, chosen), menu, draw)
     }
+    fn menu(
+        &mut self,
+        id: &str,
+        items: &[Item<'_>],
+        draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
+    ) -> Option<String> {
+        let own = super::core::id(self.id, ("menu", id));
+        let known = self.core.with(|s| s.regions.len());
+        let pressed = draw(self);
+        // What it drops from is the first thing there that can be pressed.
+        let opener = self.core.with(|s| {
+            let mut new = s.regions.iter().skip(known);
+            let found = new.find(|region| region.kind == Kind::Button);
+            found.map(|region| (region.id, region.whole))
+        });
+        super::menu::dropped(self.core, own, pressed, opener, items)
+    }
     fn piece(
         &mut self,
         piece: Piece<'_>,

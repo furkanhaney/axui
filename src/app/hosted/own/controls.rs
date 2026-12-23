@@ -208,6 +208,13 @@ pub fn refusing(pane: &mut Pane<'_>, look: Look, label: &str, why: &str) -> Row 
         Look::Primary(width) => pressed(pane, width, label, true),
         Look::Act(kind) => acted(pane, label, kind),
     };
+    refuse(pane, id, rect, &response, why);
+    answer(&response)
+}
+
+/// Shows that a part put on the page refuses, and `why` once somebody tries it.
+/// It can still be reached, for who wants to know.
+pub fn refuse(pane: &Pane<'_>, id: Id, rect: Rect, response: &Response, why: &str) {
     pane.tell(id, |said| said.off = true);
     let (pal, brush) = (palette::current(), pane.brush());
     let radius = rect.height / 2.0;
@@ -215,14 +222,13 @@ pub fn refusing(pane: &mut Pane<'_>, look: Look, label: &str, why: &str) -> Row 
     if response.held.is_some() || response.activated() {
         brush.outline(rect, radius, 1.4, pal.danger.gamma_multiply(0.85));
     }
-    say(pane, rect, &response, why);
+    say(pane, rect, response, why);
     if response.activated() {
         pane.core.with(|s| s.focus_on(id));
     }
     if response.focused {
         pane.core.with(|s| s.explain(rect, why));
     }
-    answer(&response)
 }
 
 fn acted(pane: &mut Pane<'_>, label: &str, kind: ChipKind) -> (Id, Rect, Response) {

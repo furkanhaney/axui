@@ -1,7 +1,7 @@
 //! The portable drawing contract, `crate::surface`, over the brush.
 use super::brush::{overlap, Anchor, Brush, END, MIDDLE, START};
 use super::colors;
-use super::core::{Kind, Response};
+use super::core::Kind;
 use super::facets::{Corner, Facets};
 use super::input::Button;
 use super::pane::Pane;

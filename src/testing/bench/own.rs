@@ -1,6 +1,6 @@
 //! The bench on Axui's own backend, without the window that shows it.
 use super::{
-    desktop, rect_of, Act, Did, Drawn, Driver, Guest, Layer, Mouse, Painted, Seen, Values,
+    desktop, rect_of, Act, Did, Drawn, Driver, Guest, Layer, Mouse, Painted, Picture, Seen, Values,
 };
 use crate::app::hosted::own::clipboard::Copied;
 use crate::app::hosted::own::core::{Output, Shot};
@@ -9,7 +9,7 @@ use crate::app::hosted::own::list::{Item as Shown, Shape};
 use crate::app::hosted::own::raster::{Area, Round};
 use crate::app::hosted::own::still::Still;
 use crate::app::hosted::own::tree::tree;
-use crate::app::hosted::{App, By, Host, Key, KeyMove, Registration, Shortcut};
+use crate::app::hosted::{App, By, Host, Image, Key, KeyMove, Registration, Shortcut};
 use crate::app::runtime::{AppSpec, Harness};
 use crate::components::menu::Item;
 use crate::design::icons::Icon;
@@ -92,12 +92,14 @@ impl<A> Own<A> {
             Act::Point(at) => vec![Event::Moved(at)],
             Act::Leave => vec![Event::Left],
             Act::Button(button, down) => {
-                let button = match button {
-                    Mouse::Main => Button::Primary,
-                    Mouse::Other => Button::Secondary,
-                    Mouse::Middle => Button::Middle,
-                };
-                vec![Event::Button(button, down)]
+                let side = |forward| Event::Side { forward, down };
+                vec![match button {
+                    Mouse::Main => Event::Button(Button::Primary, down),
+                    Mouse::Other => Event::Button(Button::Secondary, down),
+                    Mouse::Middle => Event::Button(Button::Middle, down),
+                    Mouse::Back => side(false),
+                    Mouse::Forward => side(true),
+                }]
             }
             Act::Wheel(x, y) => vec![Event::Turn(By::Points, x, y), Event::rolled(x, y, mods)],
             Act::Key(key, down) => strike(key, down, mods),
@@ -109,6 +111,15 @@ impl<A> Own<A> {
                     ..Mods::default()
                 };
                 [strike(Key::V, true, with), strike(Key::V, false, with)].concat()
+            }
+            Act::Pinch(factor) => vec![Event::Zoom(factor)],
+            Act::Press(own) => {
+                self.page.core.with(|s| s.ask(ask(Action::Click, own)));
+                Vec::new()
+            }
+            Act::Fullscreen(on) => {
+                self.page.core.with(|s| s.fullscreen = on);
+                Vec::new()
             }
             Act::Reveal(own) => {
                 self.page
@@ -144,12 +155,16 @@ impl<A> Own<A> {
         }
     }
 
-    /// What the frame asked of its window and of the system.
-    fn did(&mut self, out: &Output) -> Vec<Did> {
-        let mut did = Vec::new();
+    /// What the frame asked of its window and of the system, and the picture it
+    /// copied.
+    fn did(&mut self, out: &Output) -> (Vec<Did>, Option<Image>) {
+        let (mut did, mut copied) = (Vec::new(), None);
         did.extend(match self.page.core.with(|s| s.clipboard.take_news()) {
             Some(Copied::Words(words)) => Some(Did::Copied(words)),
-            Some(Copied::Picture(width, height)) => Some(Did::CopiedImage(width, height)),
+            Some(Copied::Picture(width, height, pixels)) => {
+                copied = Image::new(width, height, pixels);
+                Some(Did::CopiedImage(width, height))
+            }
             None => None,
         });
         did.extend(out.links.iter().cloned().map(Did::Opened));
@@ -163,11 +178,11 @@ impl<A> Own<A> {
             (true, None) => Some(self.close()),
             (false, _) => None,
         });
-        did
+        (did, copied)
     }
 
     fn seen(&mut self, out: &Output) -> Seen {
-        let mut did = self.did(out);
+        let (mut did, copied) = self.did(out);
         let due = self.page.core.with(|s| matches!(s.shot, Shot::Due(_)));
         if due && !std::mem::replace(&mut self.pictured, due) {
             did.push(Did::AskedForPicture);
@@ -180,6 +195,8 @@ impl<A> Own<A> {
                 parts: desktop::parts(&tree),
                 drawn: s.items.iter().filter_map(|i| drawn(i, s.scale)).collect(),
                 painted: painted(&s.items, s.scale),
+                pictures: pictures(&s.items, s.scale),
+                copied,
                 layers: s.items.iter().filter_map(|i| layer(i, s.scale)).collect(),
                 tree: Some(tree),
                 did,
@@ -240,12 +257,16 @@ impl<A> Driver<A> for Own<A> {
     fn has_letter(&self, style: Token, letter: char) -> bool {
         self.page.has_letter(style, letter)
     }
+    fn font_families(&self) -> BTreeMap<String, Vec<String>> {
+        self.page.families()
+    }
     fn menus(&self) -> Vec<String> {
         let menus = self.page.inside.menus();
         let items = menus.iter().flat_map(|menu| &menu.items);
         let named = items.filter_map(|item| match item {
             Item::Action { id, .. } | Item::Toggle { id, .. } => Some(id.to_string()),
-            Item::Separator => None,
+            Item::Row(row) => Some(row.id.to_owned()),
+            Item::Separator | Item::Heading(_) | Item::More(..) => None,
         });
         named.collect()
     }
@@ -290,18 +311,40 @@ fn painted(items: &[Shown], scale: f32) -> Vec<Painted> {
         }
         before = before.filter(|_| line.is_none());
         boxes.push(Painted {
-            rect: rect_of(
-                round.left / scale,
-                round.top / scale,
-                (round.right - round.left) / scale,
-                (round.bottom - round.top) / scale,
-            ),
+            rect: placed(round, scale),
             clip: place(item.clip, scale),
             fill,
             line,
         });
     }
     boxes
+}
+
+/// The images of a list, told apart by where their pixels are kept.
+fn pictures(items: &[Shown], scale: f32) -> Vec<Picture> {
+    let mut found = Vec::new();
+    for (at, item) in items.iter().enumerate() {
+        let Shape::Picture(image, round, _) = &item.shape else {
+            continue;
+        };
+        found.push(Picture {
+            own: std::sync::Arc::as_ptr(image) as usize as u64,
+            rect: placed(round, scale),
+            clip: place(item.clip, scale),
+            crisp: image.crisp,
+            above: painted(&items[..at], scale).len(),
+        });
+    }
+    found
+}
+fn placed(round: &Round, scale: f32) -> Rect {
+    let (width, height) = (round.right - round.left, round.bottom - round.top);
+    rect_of(
+        round.left / scale,
+        round.top / scale,
+        width / scale,
+        height / scale,
+    )
 }
 fn is_disc(round: &Round) -> bool {
     let (width, height) = (round.right - round.left, round.bottom - round.top);
