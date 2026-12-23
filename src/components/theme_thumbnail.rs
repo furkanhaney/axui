@@ -113,7 +113,11 @@ pub(crate) fn paint_on(canvas: &mut dyn Canvas, rect: Rect, p: &Palette) {
 
 fn tabs(canvas: &mut dyn Canvas, strip: Rect, s: f32, p: &Palette) {
     let middle = strip.center().y;
-    canvas.disc(Point::new(strip.x + 9.0 * s, middle), 3.5 * s, ink(p.accent));
+    canvas.disc(
+        Point::new(strip.x + 9.0 * s, middle),
+        3.5 * s,
+        ink(p.accent),
+    );
     let tab = area(strip.x + 18.0 * s, strip.y, 46.0 * s, strip.height);
     canvas.fill(tab, 0.0, ink(p.bg));
     canvas.fill(area(tab.x, tab.y, tab.width, 1.5 * s), 0.0, ink(p.accent));

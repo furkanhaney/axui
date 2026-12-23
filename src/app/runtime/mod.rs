@@ -452,6 +452,17 @@ fn section(out: &mut String, heading: &str, rows: &[(&str, &str)]) {
     }
 }
 
+/// What a host that takes its own pictures does next for a film.
+#[cfg(feature = "own-backend")]
+pub(crate) enum Film {
+    /// None was asked for, or it has no end yet.
+    Off,
+    Waiting,
+    /// Write this frame here.
+    Next(PathBuf),
+    Done,
+}
+
 /// `RASAT_RECORD=<dir>`: a film, one PNG per frame, `f00000.png` onward.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recording {
@@ -748,6 +759,37 @@ impl Harness {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
         }
         false
+    }
+
+    /// [`Harness::record`] for a host that takes its pictures itself and has
+    /// each on disk before the next frame. `landed` says one was written since
+    /// the last call.
+    #[cfg(feature = "own-backend")]
+    pub(crate) fn film(&mut self, landed: bool, seek: &mut dyn FnMut(f64)) -> Film {
+        let Some(total) = self.record.as_ref().and_then(Recording::total_frames) else {
+            return Film::Off;
+        };
+        self.frames = self.frames.saturating_add(1);
+        let Some(recording) = self.record.as_mut() else {
+            return Film::Off;
+        };
+        recording.written += u64::from(landed);
+        if recording.written >= total {
+            let to = recording.dir.display();
+            eprintln!("recorded {} frames to {to}", recording.written);
+            return Film::Done;
+        }
+        // One still on its way is not asked for twice.
+        if self.frames < SETTLE_FRAMES / 2 || recording.issued > recording.written {
+            return Film::Waiting;
+        }
+        if recording.issued == 0 {
+            std::fs::create_dir_all(&recording.dir).expect("record dir is creatable");
+        }
+        seek(recording.from + recording.issued as f64 / recording.fps);
+        let frame = format!("f{:05}.png", recording.issued);
+        recording.issued += 1;
+        Film::Next(recording.dir.join(frame))
     }
 
     /// Count the frame, and on the first one re-request the harness size and

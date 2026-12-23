@@ -3,8 +3,7 @@
 use crate::text::backend as cosmic_text;
 use cosmic_text::{
     Attrs, Buffer, Color, Cursor, Edit, Editor, Family, FeatureTag, FontFeatures, FontSystem,
-    Metrics, Selection, SwashCache,
-    Wrap,
+    Metrics, Selection, SwashCache, Wrap,
 };
 use std::{ops::Range, sync::Arc};
 

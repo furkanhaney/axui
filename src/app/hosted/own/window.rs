@@ -321,7 +321,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
             return;
         };
         match view.write(&path) {
-            Ok(()) => eprintln!("wrote {}", path.display()),
+            Ok(()) => {}
             Err(error) => self.fail(events, format!("{}: {error}", path.display())),
         }
     }

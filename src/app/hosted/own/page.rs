@@ -7,7 +7,7 @@ use crate::app::hosted::backend::{Draw, Field, Page, Panel};
 use crate::app::hosted::{
     Held, Image, Input, Key, KeyMove, Notice, OpenTab, Shortcut, Thing, Typed, Waker,
 };
-use crate::app::runtime::Harness;
+use crate::app::runtime::{Film, Harness};
 use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
@@ -159,6 +159,9 @@ impl Page for Core {
         self.with(|s| {
             s.again(Duration::ZERO);
             if matches!(s.shot, Shot::Written) {
+                if let Some(path) = &harness.shot {
+                    eprintln!("wrote {}", path.display());
+                }
                 s.out.close = true;
                 return true;
             }
@@ -167,6 +170,28 @@ impl Page for Core {
             }
             false
         })
+    }
+
+    fn record(&self, harness: &mut Harness, seek: &mut dyn FnMut(f64)) -> bool {
+        let landed = self.with(|s| {
+            if matches!(s.shot, Shot::Written) {
+                s.shot = Shot::None;
+                return true;
+            }
+            false
+        });
+        let film = harness.film(landed, seek);
+        let done = matches!(film, Film::Done);
+        self.with(|s| match film {
+            Film::Off => {}
+            Film::Waiting => s.again(Duration::ZERO),
+            Film::Next(path) => {
+                s.shot = Shot::Due(path);
+                s.again(Duration::ZERO);
+            }
+            Film::Done => s.out.close = true,
+        });
+        done
     }
 
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>) {

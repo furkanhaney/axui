@@ -656,3 +656,62 @@ fn a_shot_waits_for_the_page_to_settle_and_then_closes_it() {
     bench.frame(&[], |ctx| assert!(ctx.capture(&mut harness)));
     assert!(bench.out.close);
 }
+
+#[test]
+fn a_film_takes_one_picture_for_each_time_and_then_closes() {
+    let dir = std::env::temp_dir().join(format!("axui-film-{}", std::process::id()));
+    let to = dir.display().to_string();
+    let mut harness = Harness::parse(|name| match name {
+        "RASAT_RECORD" => Some(to.clone().into()),
+        "RASAT_RECORD_TO" => Some("0.3".into()),
+        "RASAT_RECORD_FPS" => Some("10".into()),
+        _ => None,
+    });
+    let mut bench = Bench::new();
+    let (mut times, mut files) = (Vec::new(), Vec::new());
+    for _ in 0..50 {
+        bench.frame(&[], |ctx| {
+            ctx.record(&mut harness, |at| times.push(at));
+        });
+        let taken = bench.core.with(|s| match std::mem::take(&mut s.shot) {
+            Shot::Due(path) => {
+                s.shot = Shot::Written;
+                Some(path)
+            }
+            _ => None,
+        });
+        files.extend(taken);
+        if bench.out.close {
+            break;
+        }
+    }
+    let _ = std::fs::remove_dir(&dir);
+    assert!(bench.out.close);
+    assert_eq!(times, [0.0, 0.1, 0.2]);
+    let names = ["f00000.png", "f00001.png", "f00002.png"].map(|name| dir.join(name));
+    assert_eq!(files, names);
+}
+
+#[test]
+fn what_is_read_out_lets_the_pointer_through_and_a_meter_explains_itself() {
+    let mut bench = Bench::new();
+    let mut hits = 0;
+    let mut page = |bench: &mut Bench, events: &[Event]| {
+        bench.page(events, false, |ui| {
+            hits += usize::from(ui.tile(AREA, tile("Under")));
+            ui.spoken(AREA, "Name");
+            ui.meter(AREA, "Load", 3.0, 10.0, "how busy it is");
+        });
+    };
+    page(&mut bench, &[]);
+    let there = over(&bench.named("Load"));
+    page(&mut bench, &[there, DOWN]);
+    page(&mut bench, &[UP]);
+    for _ in 0..3 {
+        page(&mut bench, &[]);
+    }
+    let told = bench.core.with(|s| s.tip.as_ref().map(|tip| tip.1.clone()));
+    assert_eq!(told.as_deref(), Some("how busy it is"));
+    assert_eq!(bench.named("Name").kind, Kind::Label);
+    assert_eq!(hits, 1);
+}

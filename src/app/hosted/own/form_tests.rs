@@ -677,3 +677,21 @@ fn tab_leaves_a_field_that_asks_for_the_keyboard() {
     assert!(give(&[]));
     assert!(!give(&[key(Key::Tab)]));
 }
+
+#[test]
+fn prose_that_types_tabs_keeps_the_keyboard() {
+    let mut bench = Bench::new();
+    let mut words = String::from("a");
+    let mut page = |bench: &mut Bench, events: &[Event]| {
+        bench.page(events, false, |ui| {
+            ui.enter(Entry::new("Words", 200.0).lines_with_tabs(3), &mut words);
+        });
+    };
+    page(&mut bench, &[]);
+    let field = over(&bench.named("Words"));
+    page(&mut bench, &[field, DOWN, UP]);
+    page(&mut bench, &[key(Key::End)]);
+    page(&mut bench, &[key(TAB)]);
+    page(&mut bench, &[Event::Text('b')]);
+    assert_eq!(words, "a\tb");
+}

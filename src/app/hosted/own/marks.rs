@@ -1,11 +1,12 @@
 //! Small parts: a box to tick, a ring that turns, and a heading that folds
 //! what is under it.
-use super::brush::START;
+use super::brush::{overlap, END, START};
 use super::controls::{focus_ring, warmth};
-use super::core::Kind;
+use super::core::{id, Kind};
 use super::flow::ROW;
 use super::pane::Pane;
 use super::text::Face;
+use crate::app::hosted::backend::Reading;
 use crate::design::geometry::Radius;
 use crate::design::{palette, typography::Token};
 use crate::surface::{Point, Rect};
@@ -72,7 +73,7 @@ pub fn spinner(pane: &mut Pane<'_>, label: &str) {
 }
 
 /// Answers whether it is open now.
-pub fn fold(pane: &mut Pane<'_>, title: &str, open: &mut bool) -> bool {
+pub fn fold(pane: &mut Pane<'_>, title: &str, status: Option<&str>, open: &mut bool) -> bool {
     let rect = pane.flow.place(pane.flow.left().width, ROW);
     let (own, response) = pane.sense(rect, Kind::Button, title, false);
     pane.core.with(|s| s.mark(Some(*open)));
@@ -97,6 +98,30 @@ pub fn fold(pane: &mut Pane<'_>, title: &str, open: &mut bool) -> bool {
     brush.shape(&arrow.map(|(x, y)| c.offset(x, y)), ink);
     let words = Point::new(rect.x + 15.0, rect.center().y);
     brush.text(words, START, Token::Overline, title, ink);
+    if let Some(status) = status {
+        let end = Point::new(rect.right() - 2.0, rect.center().y);
+        brush.text(end, END, Token::Metadata, status, pal.fg_faint);
+    }
     *open ^= response.activated();
     *open
+}
+
+/// Names something drawn. The pointer goes through it to what is under it, and
+/// resting on a meter says what it means.
+pub fn read_out(pane: &Pane<'_>, reading: &Reading<'_>) {
+    let rect = reading.rect;
+    let part = id(pane.id, (reading.name, rect.x.to_bits(), rect.y.to_bits()));
+    let kind = match reading.measured {
+        Some(_) => Kind::Value,
+        None => Kind::Label,
+    };
+    pane.sense_as(part, rect, kind, reading.name, true);
+    if let Some((.., about)) = reading.measured {
+        let seen = overlap(rect, pane.clip);
+        pane.core.with(|s| {
+            if pane.enabled && !about.is_empty() && s.over(seen).is_some() {
+                s.tip(rect, about);
+            }
+        });
+    }
 }

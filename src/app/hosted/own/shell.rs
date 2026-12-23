@@ -436,7 +436,7 @@ fn window_buttons(pane: &mut Pane<'_>, x: f32) {
 /// The words for what the pointer rests on, under it and inside the window.
 fn tip(core: &Core) {
     const PAD: f32 = 7.0;
-    let Some((rect, words)) = core.with(|s| s.tip.take()) else {
+    let Some((rect, words)) = core.with(|s| s.tip.clone()) else {
         return;
     };
     let window = core.with(|s| s.window());

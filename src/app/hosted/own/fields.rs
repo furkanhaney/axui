@@ -227,12 +227,18 @@ fn prose(pane: &mut Pane<'_>, entry: &Entry<'_>, lines: usize, words: &mut Strin
     let style = Style {
         presentation: Presentation::Paragraphs,
         wrap: true,
+        tabs: entry.tabs,
         ..line(entry.hint)
     };
     let tall = style.face.line.unwrap_or(style.face.size) * lines.max(1) as f32;
+    let kind = if entry.tabs {
+        Kind::Document
+    } else {
+        Kind::Field
+    };
     let width = entry.width.min(pane.flow.left().width).max(0.0);
     let rect = pane.flow.place(width, tall + 2.0 * pad);
-    let (own, response) = pane.sense(rect, Kind::Field, entry.label, false);
+    let (own, response) = pane.sense(rect, kind, entry.label, false);
     ask(pane, own, entry.focus, &response);
     let pal = palette::current();
     let brush = pane.brush();

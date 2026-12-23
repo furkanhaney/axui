@@ -24,11 +24,11 @@ use egui::{Id, Pos2, Rect, Sense, Stroke};
 use crate::components::menu::{self, Item};
 
 mod layout;
+#[cfg(test)]
+pub(crate) use layout::store;
 #[cfg(feature = "own-backend")]
 pub(crate) use layout::toggle_hidden;
 pub(crate) use layout::{change_mode, current, load, shown_again, HANDLE};
-#[cfg(test)]
-pub(crate) use layout::store;
 pub use layout::{PaneDrag, PaneLayout, PaneMode, PaneSpec, Side, HIDDEN_WIDTH};
 
 /// What one frame of a pane answers.

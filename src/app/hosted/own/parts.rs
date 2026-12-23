@@ -30,7 +30,7 @@ use super::swatch;
 use super::table;
 use super::text::Face;
 use crate::app::hosted::backend::{
-    Amount, Control, Draw, Field, Nest, Parts, Quantity, Spot, Words,
+    Amount, Control, Draw, Field, Nest, Parts, Quantity, Reading, Spot, Words,
 };
 use crate::app::hosted::{
     Captured, Caret, Charted, Colours, Cursor, Divider, Document, Embedded, FieldResponse, Ground,
@@ -229,8 +229,11 @@ impl Parts for Pane<'_> {
     fn spinner(&mut self, label: &str) {
         marks::spinner(self, label);
     }
-    fn fold(&mut self, title: &str, open: &mut bool) -> bool {
-        marks::fold(self, title, open)
+    fn fold(&mut self, title: &str, status: Option<&str>, open: &mut bool) -> bool {
+        marks::fold(self, title, status, open)
+    }
+    fn read_out(&mut self, reading: &Reading<'_>) {
+        marks::read_out(self, reading);
     }
     fn text_height(&self, style: Token, text: &str, width: f32) -> f32 {
         prose::height(self, style.into(), text, width)
