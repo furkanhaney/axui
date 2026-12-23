@@ -36,7 +36,12 @@ impl Pane<'_> {
             width: (room.width - 2.0 * pad.0).max(0.0),
             height: (room.height - 2.0 * pad.1).max(0.0),
         };
-        let flow = self.padded(id, pad, shape(inside, rows), draw);
+        let mut flow = shape(inside, rows);
+        if flow.way == Way::Back {
+            // It fills from where the row it is in has got to.
+            flow = flow.ending_at(self.flow.left().right() - pad.0);
+        }
+        let flow = self.padded(id, pad, flow, draw);
         let (width, height) = flow.used();
         let (width, height) = (width + 2.0 * pad.0, height + 2.0 * pad.1);
         let mut sizes = vec![width, height];
@@ -152,8 +157,15 @@ impl Pane<'_> {
             bar: if bar { Bar::Plain } else { Bar::Hidden },
             sticks: false,
         };
-        // A page lays a row out in it, so it needs no row of its own.
-        let (width, height) = scroll::show(self, own, room, ways, &mut |pane| draw(pane));
+        // In a row its content goes on as one, and in a page as a page.
+        let in_row = self.flow.way != Way::Down;
+        let (width, height) = scroll::show(self, own, room, ways, &mut |pane| {
+            if in_row {
+                pane.along(false, false, draw);
+            } else {
+                draw(pane);
+            }
+        });
         self.flow.place(width.min(room.width), height + under);
     }
 

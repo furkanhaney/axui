@@ -7,7 +7,8 @@ use super::list::Shape;
 use super::saved;
 use super::tests::{key, over, Bench, Played, DOWN, ESC, UP};
 use crate::app::hosted::{
-    App, Context, Guest, Host, Key, Offered, OpenTab, Passage, Saved, Shortcut, Ui, WindowTabs,
+    App, Context, Guest, Host, Key, Offered, OpenTab, Passage, Place, Saved, Shortcut, Ui,
+    WindowTabs,
 };
 use crate::app::runtime::hosting::{AppRegistration, HostContext};
 use crate::app::runtime::{AppSpec, Harness, KitApp};
@@ -488,6 +489,68 @@ fn a_long_line_slides_with_a_bar_and_a_tag_is_no_button() {
     let regions = bench.regions();
     assert_eq!(regions.iter().filter(|r| r.kind == Kind::Bar).count(), 1);
     assert!(regions.iter().any(|r| r.name == "12/12" && !r.focusable));
+}
+
+#[test]
+fn what_slides_goes_on_as_the_row_it_stands_in() {
+    let mut bench = Bench::new();
+    for _ in 0..3 {
+        bench.page(&[], false, |ui| {
+            ui.line(400.0, 30.0, |ui| {
+                ui.sliding("path", |ui| {
+                    ui.tag("one", Ink::GOOD);
+                    ui.tag("two", Ink::GOOD);
+                });
+            });
+        });
+    }
+    let regions = bench.regions();
+    let of = |name: &str| regions.iter().find(|r| r.name == name).unwrap().rect;
+    assert_eq!(of("one").y, of("two").y);
+    assert!(of("two").x > of("one").right());
+}
+
+#[test]
+fn a_part_with_a_tip_keeps_its_place_in_a_row_from_the_far_end() {
+    let mut bench = Bench::new();
+    let mut drawn = Vec::new();
+    for _ in 0..3 {
+        drawn.clear();
+        bench.page(&[], false, |ui| {
+            ui.line(400.0, 30.0, |ui| {
+                let room = ui.room();
+                ui.trailing(|ui| {
+                    for name in ["last", "first"] {
+                        ui.tip("what it does", |ui| {
+                            ui.painted(28.0, 28.0, name, |_, rect, _| drawn.push(rect));
+                        });
+                    }
+                });
+                drawn.push(room);
+            });
+        });
+    }
+    let [last, first, room] = drawn[..] else {
+        panic!("{drawn:?}")
+    };
+    assert_eq!(last.right(), room.right());
+    assert!(first.right() < last.x && first.x > last.x - 50.0);
+}
+
+#[test]
+fn a_floating_part_breaks_its_words() {
+    let mut bench = Bench::new();
+    let mut width = 0.0;
+    let long = "words that go on ".repeat(20);
+    for _ in 0..3 {
+        bench.frame(&[], |ctx| {
+            ctx.floating("note", Place::TopLeft(6.0, 7.0), |ui| {
+                width = ui.width();
+                ui.label(&long);
+            });
+        });
+    }
+    assert!(width <= 600.0, "{width}");
 }
 
 #[test]

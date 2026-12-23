@@ -29,6 +29,9 @@ fn within(rect: Rect, pad: (f32, f32)) -> Rect {
     }
 }
 
+/// The width a floating part breaks its words to.
+const FLOATING_WIDTH: f32 = 600.0;
+
 impl Core {
     /// Takes a strip `size` wide or tall from the part of the window that is
     /// left.
@@ -247,7 +250,7 @@ impl Core {
         };
         self.on_layer(layer, || {
             let room = Rect {
-                width: window.width,
+                width: window.width.min(FLOATING_WIDTH),
                 height: window.height,
                 ..rect
             };

@@ -96,6 +96,16 @@ impl Flow {
             cells: None,
         }
     }
+    /// The same, moved so that its far end is here.
+    pub fn ending_at(self, right: f32) -> Self {
+        let by = right - self.room.right();
+        let room = Rect {
+            x: self.room.x + by,
+            ..self.room
+        };
+        let at = Point::new(self.at.x + by, self.at.y);
+        Self { room, at, ..self }
+    }
     /// A grid of cells, whose columns had these widths the last time.
     pub fn in_columns(self, count: usize, expected: &[f32]) -> Self {
         let cells = Cells {

@@ -147,8 +147,7 @@ impl Parts for Pane<'_> {
             Words::Styled(token, None) => (token, token.color(pal)),
             Words::Styled(token, Some(ink)) => (token, colors::of(ink)),
             Words::Title => (Token::ScreenTitle, pal.fg),
-            // The desktop sets these in its toolkit's own grey, on the font's
-            // own lines, which are closer than a page's text.
+            // On the font's own lines, which are closer than a page's text.
             Words::Plain => {
                 let face = Face::plain(Token::Body.spec().size);
                 return self.write(face, text, pal.fg_dim);
