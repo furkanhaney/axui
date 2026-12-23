@@ -716,3 +716,40 @@ fn a_choice_says_what_its_options_do_and_why_it_refuses() {
         assert_eq!(bench.part("Role").value.as_deref(), Some("Edge"));
     });
 }
+
+#[test]
+fn an_open_choice_is_at_least_as_wide_as_its_field() {
+    use crate::app::hosted::Choice;
+    for places in 0..2 {
+        on_each(|setup| {
+            let mut bench = setup().size(900.0, 600.0).page(places, |&mut places, ctx| {
+                let page = |ui: &mut crate::app::hosted::Ui<'_>| {
+                    let options = ["Role: Solid part", "Role: Parent edge"];
+                    let about = ["It fills its outline.", "It only bounds another."];
+                    ui.choose(Choice::new("Role", &options, Some(0)).about(&about));
+                };
+                ctx.body(false, |ui| match places {
+                    0 => page(ui),
+                    _ => ui.wrapped(8.0, |ui| {
+                        for beside in ["Parent", "Role"] {
+                            ui.keyed(beside, |ui| {
+                                ui.line(240.0, 30.0, |ui| {
+                                    ui.column(240.0, |ui| ui.tip("What it is", page));
+                                });
+                            });
+                        }
+                    }),
+                });
+            });
+            let fields = bench.parts().iter().filter(|part| part.name == "Role");
+            let field = fields.last().expect("a field").rect;
+            bench.click(field.center());
+            bench.settle();
+            let row = bench.part("Role: Parent edge").rect;
+            assert!(
+                row.width >= field.width - 16.0,
+                "{places}: {row:?} {field:?}"
+            );
+        });
+    }
+}

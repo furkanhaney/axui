@@ -327,17 +327,17 @@ pub(crate) fn choice_of<T: Clone + PartialEq>(
             .corner_radius(crate::design::geometry::Radius::Surface.pt())
             .inner_margin(crate::design::geometry::Pad::Tight.pt())
     };
+    let list = list_width(ui, width, choices.iter().map(|offered| offered.label));
     let popup = egui::Popup::menu(&response)
         .style(crate::components::menu::popup_style)
         .frame(frame)
         .gap(4.0)
-        .width(list_width(
-            ui,
-            width,
-            choices.iter().map(|offered| offered.label),
-        ))
+        .width(list)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
+            // The popup would shrink to its options. Its edge is outside its padding.
+            let around = 2.0 * (f32::from(crate::design::geometry::Pad::Tight.pt()) + 1.0);
+            ui.set_width(list - around);
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             if choices.len() > 12 {
                 crate::components::controls::search_field(
