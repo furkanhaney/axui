@@ -28,6 +28,7 @@ mod tests;
 use crate::app::hosted::{App, Context, Host, Key, Registration, Shortcut};
 use crate::app::runtime::{AppSpec, Harness};
 use crate::design::icons::Icon;
+use crate::design::theme::Theme;
 use crate::design::typography::Token;
 use crate::surface::{Point, Rect};
 pub use crate::testing::accessibility::TreeUpdate;
@@ -83,6 +84,25 @@ impl Drawn {
     }
 }
 
+/// Why the person cannot tell which part has the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FocusFault {
+    /// There is no ring around it.
+    NoRing,
+    /// Nothing of it can be seen on the page.
+    OffPage,
+    /// Something much larger was painted over it.
+    Covered,
+}
+
+/// Anything that was painted, as far as it can be seen.
+#[derive(Clone, Copy)]
+struct Layer {
+    rect: Rect,
+    /// Only an outline, which hides nothing behind it.
+    hollow: bool,
+}
+
 /// One thing that happens to the app.
 #[derive(Clone, Debug)]
 enum Act {
@@ -112,6 +132,8 @@ struct Seen {
     parts: Vec<Part>,
     drawn: Vec<Drawn>,
     painted: Vec<Painted>,
+    /// From the back to the front.
+    layers: Vec<Layer>,
     /// The page as it is handed to a screen reader.
     tree: Option<TreeUpdate>,
     did: Vec<Did>,
@@ -122,6 +144,11 @@ struct Seen {
 /// What runs the app: one for each backend.
 trait Driver<A> {
     fn frame(&mut self, acts: Vec<Act>, held: Shortcut, size: (f32, f32), now: f64) -> Seen;
+    /// A frame of the window while another page is in front of this one.
+    fn behind(&mut self, size: (f32, f32), now: f64) -> Seen;
+    /// The host brings the page back to the front.
+    fn in_front(&mut self);
+    fn wear(&mut self, theme: Theme);
     fn app(&self) -> &A;
     fn app_mut(&mut self) -> &mut A;
     fn save(&mut self) -> Values;
@@ -223,6 +250,45 @@ fn rect_of(x: f32, y: f32, width: f32, height: f32) -> Rect {
     }
 }
 
+fn shared(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.max(b.x), a.y.max(b.y));
+    let (right, bottom) = (a.right().min(b.right()), a.bottom().min(b.bottom()));
+    rect_of(x, y, (right - x).max(0.0), (bottom - y).max(0.0))
+}
+
+fn area(rect: Rect) -> f32 {
+    rect.width * rect.height
+}
+
+fn focus_faults(rect: Rect, seen: &Seen, size: (f32, f32)) -> Vec<FocusFault> {
+    let accent = crate::design::palette::current().accent;
+    let accent = accent.to_srgba_unmultiplied();
+    let (x, y) = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+    let around = |r: Rect| r.x <= x && x <= r.right() && r.y <= y && y <= r.bottom();
+    let ringed = seen.painted.iter().any(|painted| {
+        let ring = |(color, width)| color == accent && width >= 2.0 - f32::EPSILON;
+        painted.line.is_some_and(ring) && around(painted.rect)
+    });
+    let mut faults = Vec::new();
+    if !ringed {
+        faults.push(FocusFault::NoRing);
+    }
+    // What is much larger is not its own paint: a card, or the page's ground.
+    let foreign = |layer: &&Layer| area(layer.rect) >= 4.0 * area(rect).max(1.0);
+    let over = seen
+        .layers
+        .iter()
+        .filter(|layer| area(shared(layer.rect, rect)) > 0.0 && !(layer.hollow && foreign(layer)));
+    let on_page = shared(rect, rect_of(0.0, 0.0, size.0, size.1));
+    match over.last() {
+        Some(_) if area(on_page) <= 0.0 => faults.push(FocusFault::OffPage),
+        Some(top) if foreign(&top) => faults.push(FocusFault::Covered),
+        Some(_) => {}
+        None => faults.push(FocusFault::OffPage),
+    }
+    faults
+}
+
 /// How long one frame lasts for the app, in seconds. Two clicks some frames
 /// apart are two clicks, and what glides has arrived when it has settled.
 const PACE: f64 = 0.25;
@@ -240,6 +306,7 @@ pub struct Bench<A> {
     did: Vec<Did>,
     /// What has happened so far in a frame of [`Bench::at_once`].
     gathered: Option<Vec<Act>>,
+    hidden: bool,
 }
 
 impl<A> Bench<A> {
@@ -252,6 +319,7 @@ impl<A> Bench<A> {
             seen: Seen::default(),
             did: Vec::new(),
             gathered: None,
+            hidden: false,
         };
         bench.settle();
         bench
@@ -318,7 +386,12 @@ impl<A> Bench<A> {
     }
     fn show(&mut self, acts: Vec<Act>) {
         self.now += PACE;
-        let mut seen = self.driver.frame(acts, self.held, self.size, self.now);
+        let mut seen = if self.hidden {
+            assert!(acts.is_empty(), "a hidden page cannot be used: {acts:?}");
+            self.driver.behind(self.size, self.now)
+        } else {
+            self.driver.frame(acts, self.held, self.size, self.now)
+        };
         self.did.append(&mut seen.did);
         self.seen = seen;
     }
@@ -386,6 +459,18 @@ impl<A> Bench<A> {
             .tree
             .as_ref()
             .expect("every frame describes itself")
+    }
+    /// Why the person cannot tell that the part with the keyboard has it, as
+    /// WCAG 2.4.7 and 2.4.11 ask. Panics if no part has it.
+    pub fn focus_faults(&self) -> Vec<FocusFault> {
+        let part = self.focused().expect("no part has the keyboard");
+        focus_faults(part.rect, &self.seen, self.size)
+    }
+    /// What a person cannot reach or read on a page of this size: controls and
+    /// words that leave it, controls over each other or without a name. A page
+    /// that scrolls has some.
+    pub fn fit_faults(&self) -> Vec<String> {
+        desktop::fit_faults(self.tree(), self.size)
     }
     /// Whether `words` can be seen somewhere, in one run of text.
     pub fn shows(&self, words: &str) -> bool {
@@ -530,6 +615,23 @@ impl<A> Bench<A> {
     /// Another window comes to the front. This one is still drawn.
     pub fn deactivate(&mut self) {
         self.acts([Act::Deactivate]);
+    }
+    /// Another page comes in front of this one, as in a host with tabs: only
+    /// its work in the background goes on. It shows nothing until
+    /// [`Self::unhide`].
+    pub fn hide(&mut self) {
+        self.hidden = true;
+        self.settle();
+    }
+    pub fn unhide(&mut self) {
+        self.hidden = false;
+        self.driver.in_front();
+        self.settle();
+    }
+    /// Puts another theme on, as when the person changes it in the settings.
+    pub fn wear(&mut self, theme: Theme) {
+        self.driver.wear(theme);
+        self.settle();
     }
     /// Whether the page stopped asking for frames, or [`Self::settle`] gave up.
     pub fn settled(&self) -> bool {

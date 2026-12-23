@@ -276,3 +276,188 @@ fn a_part_that_is_not_there_says_what_is() {
     });
     bench.part("Italic");
 }
+
+#[test]
+fn a_hidden_page_works_on_and_shows_nothing() {
+    #[derive(Default)]
+    struct Clock {
+        shown: usize,
+        behind: usize,
+        woken: usize,
+    }
+    impl App for Clock {
+        fn frame(&mut self, ctx: &Context<'_>) {
+            self.shown += 1;
+            ctx.body(false, |ui| {
+                ui.button(80.0, "Start");
+            });
+        }
+        fn background(&mut self, _: &Context<'_>) {
+            self.behind += 1;
+        }
+        fn on_activate(&mut self, _: &Context<'_>) {
+            self.woken += 1;
+        }
+    }
+    let mut bench = Setup::new().start(|_| Clock::default());
+    let (shown, woken) = (bench.app().shown, bench.app().woken);
+    assert_eq!(bench.app().behind, 0);
+    bench.hide();
+    assert!(!bench.has("Start") && bench.app().behind > 0);
+    assert_eq!((bench.app().shown, bench.app().woken), (shown, woken));
+    bench.unhide();
+    assert!(bench.has("Start") && bench.app().shown > shown);
+    assert_eq!(bench.app().woken, woken + 1);
+}
+
+#[derive(Default)]
+struct Controls {
+    words: String,
+    find: String,
+    on: bool,
+    whole: i32,
+    exact: f64,
+    rgb: [u8; 3],
+    stop: usize,
+}
+fn controls(all: &mut Controls, ctx: &Context<'_>) {
+    use crate::components::ChipKind;
+    ctx.body(false, |ui| {
+        let Controls {
+            words, on, whole, ..
+        } = all;
+        ui.enter(Entry::new("Title", 200.0), words);
+        ui.search(&mut all.find, "Find", false);
+        ui.button(120.0, "Keep");
+        ui.primary(120.0, "Save");
+        ui.action_chip("Delete", ChipKind::Danger);
+        ui.icon_button(Icon::Search, "Set up", "Changes how it works");
+        ui.checkbox("Bold", on);
+        ui.switch("Wrap", "Long lines go on below", on);
+        ui.switch_line("Sound", None, *on);
+        ui.setting("Backup", "Every night", None, *on);
+        ui.toggle_chip("Rust", *on);
+        ui.radio_line("Loud", None, *on);
+        ui.segments(&[("Day", true), ("Week", false)]);
+        ui.tab("Page", false);
+        ui.list_item("Row", false);
+        ui.link("Help", "https://example.org");
+        ui.choice("Kind", &["Small", "Large"], Some(0), "None");
+        ui.slider("Speed", &mut all.stop, 10);
+        ui.slider_line("Size", &[(0.0, "S"), (1.0, "L")], 0);
+        ui.amount("Volume", whole, 0..=9, 1, |v| v.to_string());
+        ui.number("Rows", whole, 0..=9, "");
+        ui.quantity("Width", &mut all.exact, 0.0..=9.0, 0.5, "mm");
+        ui.color("Ink", &mut all.rgb);
+        ui.fold("More", on, |_| {});
+    });
+}
+
+#[test]
+fn every_control_shows_that_it_has_the_keyboard() {
+    let setup = Setup::new().size(600.0, 1600.0);
+    let mut bench = setup.page(Controls::default(), controls);
+    for theme in [Theme::DARK, Theme::LIGHT] {
+        bench.wear(theme);
+        let mut met = std::collections::BTreeSet::new();
+        let mut faults = Vec::new();
+        for _ in 0..60 {
+            bench.key(Shortcut::Plain, Key::Tab);
+            let Some(part) = bench.focused().cloned() else {
+                continue;
+            };
+            if met.insert(part.name.clone()) {
+                let found = bench.focus_faults().into_iter();
+                faults.extend(found.map(|fault| (part.name.clone(), fault)));
+            }
+        }
+        assert!(met.len() >= 25, "{met:?}");
+        assert_eq!(faults, [], "{theme:?}");
+    }
+}
+
+#[test]
+fn a_page_too_narrow_for_its_parts_is_told() {
+    let mut bench = Setup::new().page(String::new(), |title, ctx| {
+        ctx.body(false, |ui| {
+            ui.enter(Entry::new("Title", 200.0), title);
+        });
+    });
+    assert_eq!(bench.fit_faults(), Vec::<String>::new());
+    bench.resize(90.0, 700.0);
+    let faults = bench.fit_faults().join("\n");
+    assert!(faults.contains("\"Title\""), "{faults}");
+}
+
+#[test]
+fn what_hides_the_keyboard_is_told_apart() {
+    let part = rect_of(10.0, 10.0, 40.0, 20.0);
+    let page = rect_of(0.0, 0.0, 300.0, 200.0);
+    let layer = |rect, hollow| Layer { rect, hollow };
+    let accent = crate::design::palette::current().accent;
+    let ring = |rect| Painted {
+        rect,
+        clip: page,
+        fill: None,
+        line: Some((accent.to_srgba_unmultiplied(), 2.0)),
+    };
+    let faults = |rect, painted, layers| {
+        let seen = Seen {
+            painted,
+            layers,
+            ..Seen::default()
+        };
+        focus_faults(rect, &seen, (300.0, 200.0))
+    };
+    let own = [layer(page, false), layer(part, false)];
+    assert_eq!(faults(part, vec![ring(part)], own.to_vec()), []);
+    assert_eq!(faults(part, vec![], own.to_vec()), [FocusFault::NoRing]);
+    let mut under = own.to_vec();
+    under.push(layer(page, true));
+    assert_eq!(faults(part, vec![ring(part)], under.clone()), []);
+    under.push(layer(page, false));
+    assert_eq!(faults(part, vec![ring(part)], under), [FocusFault::Covered]);
+    let away = rect_of(10.0, 250.0, 40.0, 20.0);
+    assert_eq!(
+        faults(away, vec![ring(away)], own.to_vec()),
+        [FocusFault::OffPage]
+    );
+}
+
+#[test]
+fn the_keyboard_stays_with_an_open_sheet() {
+    let setup = Setup::new().window(spec());
+    let mut bench = setup.page((false, 0), |(open, chosen), ctx| {
+        ctx.body(false, |ui| {
+            if ui.button(120.0, "Set up") {
+                *open = true;
+            }
+            ui.button(120.0, "Behind");
+        });
+        ctx.sheet("set-up", "Set up", open, |ui| {
+            ui.button(120.0, "First");
+            if let Some(now) = ui.choice("Kind", &["Small", "Large"], Some(*chosen), "None") {
+                *chosen = now;
+            }
+        });
+    });
+    let walk = |bench: &mut Bench<_>| {
+        let mut met = std::collections::BTreeSet::new();
+        for _ in 0..30 {
+            bench.key(Shortcut::Plain, Key::Tab);
+            met.extend(bench.focused().map(|part| part.name.clone()));
+        }
+        met
+    };
+    bench.press("Set up");
+    let met = walk(&mut bench);
+    let meant = ["Close", "Dismiss", "First", "Kind"];
+    assert!(meant.iter().all(|name| met.contains(*name)), "{met:?}");
+    assert_eq!(met.len(), meant.len(), "{met:?}");
+    bench.press("Kind");
+    bench.press("Large");
+    assert_eq!(bench.app().state.1, 1);
+    bench.key(Shortcut::Plain, Key::Escape);
+    assert!(!bench.app().state.0);
+    assert!(walk(&mut bench).contains("Behind"));
+}
