@@ -4,7 +4,7 @@ use super::controls::{answer, focus_ring, say, warmth};
 use super::core::{id, Kind, Response};
 use super::pane::Pane;
 use super::said::Role;
-use crate::app::hosted::backend::{Draw, Spot};
+use crate::app::hosted::backend::{Draw, Said, Spot};
 use crate::app::hosted::{Handled, Row};
 use crate::components::menu::Item;
 use crate::design::geometry::Radius;
@@ -78,7 +78,7 @@ pub fn painted(
     pane: &mut Pane<'_>,
     spot: &Spot<'_>,
     name: &str,
-    chosen: Option<bool>,
+    said: Said,
     paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
 ) -> Row {
     let (rect, own) = match *spot {
@@ -90,9 +90,14 @@ pub fn painted(
         Spot::Over { rect, .. } => (rect, id(pane.id, ("painted over", name))),
     };
     let response = pane.sense_as(own, rect, Kind::Button, name, false);
-    pane.core.with(|s| s.mark(chosen));
-    if chosen.is_some() {
-        pane.tell(own, |said| said.role = Some(Role::RadioButton));
+    let (is, role) = match said {
+        Said::Button => (None, None),
+        Said::Choice(is) => (Some(is), Some(Role::RadioButton)),
+        Said::Toggle(is) => (Some(is), Some(Role::CheckBox)),
+    };
+    pane.core.with(|s| s.mark(is));
+    if role.is_some() {
+        pane.tell(own, |said| said.role = role);
     }
     let t = warmth(pane, own, &response);
     let brush = pane.brush();

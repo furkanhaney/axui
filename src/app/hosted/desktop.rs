@@ -2,7 +2,7 @@
 //! [`super`] to a toolkit is in this file.
 use super::backend::{
     Amount, Control, Draw, Field, FirstWords, Keep, Nest, Page, Panel, Parts, Quantity, Reading,
-    Resident, Spot, Start, Window, Words,
+    Resident, Said, Spot, Start, Window, Words,
 };
 use super::{
     App, Button, By, Captured, Caret, Charted, Colours, Context, Cursor, Divider, Document, Edge,
@@ -284,9 +284,15 @@ impl<A: Holds> Hosted<A> {
         closing
     }
 }
-impl<A: Holds> KitApp for Hosted<A> {
+impl<A: Holds + 'static> KitApp for Hosted<A> {
     fn neutral(&mut self) -> Option<&mut dyn App> {
         Some(self.0.app_mut())
+    }
+    fn held(&self) -> Option<&dyn std::any::Any> {
+        Some(&self.0)
+    }
+    fn held_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(&mut self.0)
     }
     fn menus(&self) -> Vec<Menu<'_>> {
         self.0.app().menus()
@@ -948,6 +954,7 @@ impl Page for egui::Context {
                     Place::BottomRight(x, y) => area.anchor(egui::Align2::RIGHT_BOTTOM, [-x, -y]),
                     Place::TopLeft(x, y) => area.anchor(egui::Align2::LEFT_TOP, [x, y]),
                     Place::BottomLeft(x, y) => area.anchor(egui::Align2::LEFT_BOTTOM, [x, -y]),
+                    Place::TopRight(x, y) => area.anchor(egui::Align2::RIGHT_TOP, [-x, y]),
                     Place::Centred(p) => area
                         .pivot(egui::Align2::CENTER_CENTER)
                         .fixed_pos([p.x, p.y]),
@@ -1787,6 +1794,14 @@ impl Parts for egui::Ui {
         let _ = full;
         response.on_hover_text(about);
     }
+    fn tip_at(&mut self, rect: Rect, tip: &str) {
+        if tip.is_empty() {
+            return;
+        }
+        let rect = native(rect);
+        let id = self.make_persistent_id(("tip at", rect.min.to_string()));
+        self.interact(rect, id, Sense::hover()).on_hover_text(tip);
+    }
     fn text_size(&self, points: f32, text: &str) -> (f32, f32) {
         let (font, ink) = (egui::FontId::proportional(points), egui::Color32::WHITE);
         let galley = self.painter().layout_no_wrap(text.to_owned(), font, ink);
@@ -2092,7 +2107,12 @@ impl Parts for egui::Ui {
         components::color::color_field(self, rgba, A11y(label)).changed()
     }
     fn quantity(&mut self, quantity: Quantity<'_>, value: &mut f64) -> bool {
-        components::inputs::number_field(value, A11y(quantity.label))
+        let wording = quantity.wording;
+        let mut field = components::inputs::number_field(value, A11y(quantity.label));
+        if let Some(wording) = wording {
+            field = field.worded(wording.show, wording.read);
+        }
+        field
             .unit(quantity.unit)
             .speed(quantity.step)
             .range(quantity.least..=quantity.most)
@@ -2535,7 +2555,7 @@ impl Parts for egui::Ui {
         &mut self,
         spot: Spot<'_>,
         name: &str,
-        chosen: Option<bool>,
+        said: Said,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
     ) -> Row {
         let radius = crate::design::geometry::Radius::Inset;
@@ -2562,9 +2582,10 @@ impl Parts for egui::Ui {
             }
         }
         let on = self.is_enabled();
-        r.widget_info(|| match chosen {
-            Some(chosen) => WidgetInfo::selected(WidgetType::RadioButton, on, chosen, name),
-            None => WidgetInfo::labeled(WidgetType::Button, on, name),
+        r.widget_info(|| match said {
+            Said::Choice(is) => WidgetInfo::selected(WidgetType::RadioButton, on, is, name),
+            Said::Toggle(is) => WidgetInfo::selected(WidgetType::Checkbox, on, is, name),
+            Said::Button => WidgetInfo::labeled(WidgetType::Button, on, name),
         });
         let row = answer(&r);
         let clip = rect.intersect(self.clip_rect());
@@ -2578,7 +2599,7 @@ impl Parts for egui::Ui {
     }
     fn thumbnail(&mut self, rect: Rect, name: &str, image: Option<&Image>, initial: char) -> bool {
         let spot = Spot::Over { rect, tooltip: "" };
-        let row = self.painted(spot, name, None, &mut |_, _, _| {});
+        let row = self.painted(spot, name, Said::Button, &mut |_, _, _| {});
         let texture = image.map(|image| texture_of(self.ctx(), image).id());
         let ring = if row.pointed { 1. } else { 0. };
         components::thumb_tile(self.painter(), native(rect), texture, initial, ring);

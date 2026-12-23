@@ -1,0 +1,180 @@
+use super::*;
+use crate::app::hosted::{Entry, Saved};
+use crate::components::menu::{Item, Menu};
+
+#[derive(Default)]
+struct Notes {
+    title: String,
+    kept: Vec<String>,
+    bold: bool,
+    woken: usize,
+    unsaved: bool,
+}
+impl App for Notes {
+    fn frame(&mut self, ctx: &Context<'_>) {
+        ctx.body(false, |ui| {
+            let field = Entry::new("Title", 200.0);
+            ui.enter(field, &mut self.title);
+            if ui.button(120.0, "Keep") {
+                self.kept.push(std::mem::take(&mut self.title));
+            }
+            ui.checkbox("Bold", &mut self.bold);
+            for (i, note) in self.kept.iter().enumerate() {
+                ui.text(crate::design::typography::Token::Body, note);
+                if ui.button(80.0, &format!("Copy {i}")) {
+                    ui.copy_text(note.clone());
+                }
+            }
+        });
+    }
+    fn menus(&self) -> Vec<Menu<'_>> {
+        vec![Menu::new("Notes", vec![Item::action("clear", "Clear all")])]
+    }
+    fn on_menu(&mut self, id: &str) {
+        assert_eq!(id, "clear");
+        self.kept.clear();
+    }
+    fn on_activate(&mut self, _: &Context<'_>) {
+        self.woken += 1;
+    }
+    fn may_close(&mut self) -> bool {
+        !self.unsaved
+    }
+    fn save(&self, saved: &mut Saved<'_>) {
+        saved.set("kept", self.kept.join("\n"));
+    }
+}
+fn notes(host: &Host<'_>) -> Notes {
+    let kept = host.saved("kept").unwrap_or_default();
+    Notes {
+        kept: kept.lines().map(str::to_owned).collect(),
+        ..Notes::default()
+    }
+}
+fn spec() -> AppSpec {
+    AppSpec {
+        name: "Notes",
+        app_id: "org.example.Notes",
+        ..AppSpec::default()
+    }
+}
+
+#[test]
+fn it_presses_types_and_reads_back() {
+    let mut bench = Setup::new().size(500.0, 400.0).start(notes);
+    bench.press("Title");
+    assert_eq!(bench.focused().map(|p| p.name.as_str()), Some("Title"));
+    bench.type_text("Milk");
+    let title = bench.part("Title");
+    assert_eq!(
+        (title.kind, title.value.as_deref()),
+        (Kind::Field, Some("Milk"))
+    );
+    bench.fill("Title", "Tea");
+    bench.press("Keep");
+    assert_eq!(bench.app().kept, ["Tea"]);
+    assert!(bench.shows("Tea") && !bench.shows("Milk"));
+
+    assert_eq!(bench.part("Bold").on, Some(false));
+    bench.key(Shortcut::Plain, Key::Tab);
+    bench.press("Bold");
+    assert_eq!(bench.part("Bold").on, Some(true));
+    assert!(bench.app().bold);
+
+    bench.press("Copy 0");
+    assert_eq!(bench.copied(), Some("Tea"));
+    assert_eq!(bench.did(), [Did::Copied("Tea".into())]);
+    assert_eq!(bench.did(), []);
+}
+
+#[test]
+fn a_run_goes_on_where_the_last_one_ended() {
+    let mut first = Setup::new().start(notes);
+    first.app_mut().kept = vec!["One".into(), "Two".into()];
+    let saved = first.save();
+    let again = Setup::new().saved(saved).start(notes);
+    assert_eq!(again.app().kept, ["One", "Two"]);
+    assert!(again.shows("Two"));
+}
+
+#[test]
+fn a_window_has_its_bar_and_closes_unless_the_app_objects() {
+    let mut bench = Setup::new().window(spec()).start(notes);
+    bench.app_mut().kept.push("One".into());
+    bench.step();
+    assert!(bench.shows("One"));
+    bench.press("File");
+    assert_eq!(bench.part("Quit").keys.as_deref(), Some("Ctrl+Q"));
+    bench.key(Shortcut::Plain, Key::Escape);
+    assert!(!bench.has("Quit"));
+    bench.press("Notes");
+    bench.press("Clear all");
+    assert_eq!(bench.app().kept, [""; 0]);
+    bench.activate();
+    assert_eq!(bench.app().woken, 1);
+    bench.did();
+    bench.ask_to_close();
+    assert_eq!(bench.did(), [Did::Closed]);
+    bench.app_mut().unsaved = true;
+    bench.ask_to_close();
+    assert_eq!(bench.did(), [Did::StayedOpen]);
+}
+
+#[test]
+fn a_guest_is_started_as_its_host_starts_it() {
+    let registration = Registration::new(spec(), |host, _, args| {
+        let mut app = notes(host);
+        app.kept
+            .extend(args.iter().filter_map(|a| a.to_str().map(str::to_owned)));
+        Ok(Box::new(app))
+    });
+    let open = |saved, args| {
+        let setup = Setup::new().saved(saved);
+        setup.open(registration, Harness::default(), args).unwrap()
+    };
+    let mut bench = open(Values::new(), vec!["One".into()]);
+    assert!(bench.shows("One"));
+    assert_eq!(bench.menus(), ["clear"]);
+    let saved = bench.save();
+    assert!(open(saved, Vec::new()).shows("One"));
+    bench.choose("clear");
+    assert!(!bench.shows("One"));
+}
+
+#[test]
+fn a_part_alone_is_dragged_scrolled_and_pressed_out_of_sight() {
+    let setup = Setup::new().size(300.0, 200.0);
+    let mut bench = setup.page((0, 0usize), |(at, pressed), ctx| {
+        ctx.body(false, |ui| {
+            ui.scroll("all", 180.0, |ui| {
+                ui.slider("Speed", at, 10);
+                ui.space(900.0);
+                *pressed += usize::from(ui.button(100.0, "Last"));
+            });
+        });
+    });
+    let slider = bench.part("Speed").rect;
+    bench.drag(
+        slider.center(),
+        Point::new(slider.right() - 1.0, slider.center().y),
+    );
+    assert_eq!(bench.app().state.0, 10);
+    assert!(bench.part("Last").rect.y > 200.0);
+    bench.press("Last");
+    assert_eq!(bench.app().state.1, 1);
+    let below = bench.part("Last").rect.y;
+    bench.wheel(0.0, 300.0);
+    assert!(bench.part("Last").rect.y > below + 100.0);
+}
+
+#[test]
+#[should_panic(expected = "There is: Bold")]
+fn a_part_that_is_not_there_says_what_is() {
+    let setup = Setup::new();
+    let bench = setup.page(false, |on, ctx| {
+        ctx.body(false, |ui| {
+            ui.checkbox("Bold", on);
+        });
+    });
+    bench.part("Italic");
+}

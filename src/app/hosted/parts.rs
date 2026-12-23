@@ -1,6 +1,6 @@
 //! The parts a page is laid out from: rows, columns, cards, lists, tables and
 //! decorative drawings, each over the Axui component of the same purpose.
-use super::backend::{Amount, Quantity, Reading, Spot};
+use super::backend::{Amount, Quantity, Reading, Said, Spot};
 use super::KeyMove;
 use super::{once, Context, Control, Field, FieldResponse, Image, Mesh, Nest, Panel, Ui, Words};
 use crate::components::chart::ChartSpec;
@@ -30,8 +30,18 @@ pub enum Place {
     BottomLeft(f32, f32),
     /// This far in from the top left corner of what the panels leave.
     TopLeft(f32, f32),
+    /// This far in from the top right corner of what the panels leave.
+    TopRight(f32, f32),
     /// Centred on a point.
     Centred(Point),
+}
+
+/// How a [`Ui::quantity_as`] is written, such as 0.2 as "20 cm", and how what
+/// was typed is read back. What `read` refuses changes nothing.
+#[derive(Clone, Copy)]
+pub struct Wording<'a> {
+    pub show: &'a dyn Fn(f64) -> String,
+    pub read: &'a dyn Fn(&str) -> Option<f64>,
 }
 
 /// A text field for [`Ui::enter`]. Nothing draws its label, so the words beside
@@ -1189,6 +1199,27 @@ impl Ui<'_> {
             most: *ends.end(),
             step,
             unit,
+            wording: None,
+        };
+        self.0.quantity(quantity, value)
+    }
+    /// [`Ui::quantity`] in the page's own words, for a measure that changes its
+    /// unit with its size.
+    pub fn quantity_as(
+        &mut self,
+        label: &str,
+        value: &mut f64,
+        ends: RangeInclusive<f64>,
+        step: f64,
+        wording: Wording<'_>,
+    ) -> bool {
+        let quantity = Quantity {
+            label,
+            least: *ends.start(),
+            most: *ends.end(),
+            step,
+            unit: "",
+            wording: Some(wording),
         };
         self.0.quantity(quantity, value)
     }
@@ -1293,6 +1324,12 @@ impl Ui<'_> {
             name,
             measured: None,
         });
+    }
+    /// Shows `tip` while the pointer rests on `rect`, over something drawn. A
+    /// click goes to what is under it. Around a part that lays itself out, use
+    /// [`Ui::tip`].
+    pub fn tip_at(&mut self, rect: Rect, tip: &str) {
+        self.0.tip_at(rect, tip);
     }
     /// Says that what is drawn in `rect` is a meter, such as a dial, at `value`
     /// from 0 to `full`. `about` is its description and the tip over it.
@@ -1641,7 +1678,7 @@ impl Ui<'_> {
         name: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> bool {
-        self.paint_button(None, Spot::Next(width, height), name, paint)
+        self.paint_button(Spot::Next(width, height), name, paint)
     }
     /// [`Ui::painted`] on a raised card that lifts when it is pointed at.
     pub fn painted_card(
@@ -1651,7 +1688,7 @@ impl Ui<'_> {
         name: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> bool {
-        self.paint_button(None, Spot::Card(width, height), name, paint)
+        self.paint_button(Spot::Card(width, height), name, paint)
     }
     /// [`Ui::painted`] over something already drawn, such as a card or a map.
     /// It is pressed instead of what it covers, and takes no room in the flow.
@@ -1662,7 +1699,7 @@ impl Ui<'_> {
         tooltip: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> bool {
-        self.paint_button(None, Spot::Over { rect, tooltip }, name, paint)
+        self.paint_button(Spot::Over { rect, tooltip }, name, paint)
     }
     /// [`Ui::painted_over`] with a small picture on it, or a letter until there
     /// is one, such as a file in a strip of them.
@@ -1685,20 +1722,32 @@ impl Ui<'_> {
         chosen: bool,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> Row {
-        self.paint_row(Some(chosen), Spot::Next(width, height), name, paint)
+        self.paint_row(Said::Choice(chosen), Spot::Next(width, height), name, paint)
+    }
+    /// [`Ui::painted`] for something that is `on` or off by itself. Show that in
+    /// the painting; this only says it aloud. Answers a click.
+    pub fn painted_toggle(
+        &mut self,
+        width: f32,
+        height: f32,
+        name: &str,
+        on: bool,
+        paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
+    ) -> bool {
+        self.paint_row(Said::Toggle(on), Spot::Next(width, height), name, paint)
+            .clicked
     }
     fn paint_button(
         &mut self,
-        chosen: Option<bool>,
         spot: Spot<'_>,
         name: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> bool {
-        self.paint_row(chosen, spot, name, paint).clicked
+        self.paint_row(Said::Button, spot, name, paint).clicked
     }
     fn paint_row(
         &mut self,
-        chosen: Option<bool>,
+        said: Said,
         spot: Spot<'_>,
         name: &str,
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
@@ -1709,7 +1758,7 @@ impl Ui<'_> {
                 paint(canvas, room, row);
             }
         };
-        self.0.painted(spot, name, chosen, &mut once)
+        self.0.painted(spot, name, said, &mut once)
     }
     /// A selectable card with a picture over its title and explanation.
     /// `paint` gets the picture's room and the ink that shows selection.

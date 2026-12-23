@@ -12,7 +12,7 @@ use super::{
     Captured, Caret, Charted, Colours, Cursor, Divider, Document, Edge, Embedded, Entry,
     FieldResponse, Frame, Ground, Handled, Held, Image, Input, Key, KeyMove, Landing, Mesh, Notice,
     OpenTab, Passage, Piece, Place, Registration, Row, Saved, Shortcut, Span, Sweep, Thing,
-    Touched, Trace, Typed, Waker,
+    Touched, Trace, Typed, Waker, Wording,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
@@ -451,6 +451,8 @@ pub struct Quantity<'a> {
     /// How far an arrow key, or a point of dragging, moves it.
     pub step: f64,
     pub unit: &'a str,
+    /// How it is shown and read, if not as a plain number.
+    pub wording: Option<Wording<'a>>,
 }
 
 /// A slider that shows its value, as wide as its room.
@@ -470,6 +472,16 @@ pub enum Field<'a> {
     Plain(Entry<'a>),
     /// A search, as wide as an action bar gives one.
     Search { label: &'a str, focus: bool },
+}
+
+/// What a [`Parts::painted`] button is said to be, and whether it is on.
+#[derive(Clone, Copy)]
+pub enum Said {
+    Button,
+    /// One of a choice.
+    Choice(bool),
+    /// On or off by itself.
+    Toggle(bool),
 }
 
 /// Where a [`Parts::painted`] button goes, and what the host adds to it.
@@ -553,6 +565,7 @@ pub trait Parts: Pictures {
     fn passage(&mut self, passage: &Passage<'_>);
     fn passage_at(&mut self, rect: Rect, passage: &Passage<'_>) -> bool;
     fn read_out(&mut self, reading: &Reading<'_>);
+    fn tip_at(&mut self, rect: Rect, tip: &str);
     /// What something is called, then what it is.
     fn mesh(&mut self, within: Rect, mesh: &Mesh, wearing: Option<&Image>);
     fn fact(&mut self, label: &str, value: &str);
@@ -662,7 +675,7 @@ pub trait Parts: Pictures {
         &mut self,
         spot: Spot<'_>,
         name: &str,
-        chosen: Option<bool>,
+        said: Said,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
     ) -> Row;
     /// `paint` gets the picture's room.

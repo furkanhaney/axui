@@ -60,9 +60,9 @@ pub use presentation::Presentation;
 pub(crate) mod keys;
 pub(crate) use keys::{press, Did, EditKey, EditMods};
 mod layout;
+pub use layout::{FittedText, Layout, LayoutOptions, Motion, Raster, TextImage, TextSystem};
 #[cfg(feature = "own-backend")]
 pub(crate) use layout::{Look, Row};
-pub use layout::{FittedText, Layout, LayoutOptions, Motion, Raster, TextImage, TextSystem};
 
 /// Default UAX #14 opportunities, shared with the layout engine.
 pub use uax14_linebreak::{linebreaks, BreakOpportunity};

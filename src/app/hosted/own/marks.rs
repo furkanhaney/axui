@@ -133,11 +133,19 @@ pub fn read_out(pane: &Pane<'_>, reading: &Reading<'_>) {
             });
             said.about = (!about.is_empty()).then(|| about.to_owned());
         });
-        let seen = overlap(rect, pane.clip);
-        pane.core.with(|s| {
-            if pane.enabled && !about.is_empty() && s.over(seen).is_some() {
-                s.tip(rect, about);
-            }
-        });
+        if pane.enabled {
+            tip_at(pane, rect, about);
+        }
     }
+}
+
+/// Shows `tip` while the pointer rests on `rect`, and leaves the pointer to
+/// what is under it.
+pub fn tip_at(pane: &Pane<'_>, rect: Rect, tip: &str) {
+    let seen = overlap(rect, pane.clip);
+    pane.core.with(|s| {
+        if !tip.is_empty() && s.over(seen).is_some() {
+            s.tip(rect, tip);
+        }
+    });
 }
