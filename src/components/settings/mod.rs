@@ -398,7 +398,7 @@ pub fn line<R>(
             let needed = line_words(ui, text.width(), label, hint, ink).2;
             if (needed - height).abs() > 0.5 {
                 ui.data_mut(|d| d.insert_temp(kept, needed));
-                ui.ctx().request_discard("a settings line fits its words");
+                crate::components::draw_again(ui.ctx(), "a settings line fits its words");
             }
             out
         },

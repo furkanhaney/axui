@@ -115,8 +115,7 @@ fn keep_rest(ui: &egui::Ui) {
     let before = ui.data(|d| d.get_temp::<f32>(rest(ui.id())));
     if before.is_none_or(|before| (before - after).abs() > 0.5) {
         ui.data_mut(|d| d.insert_temp(rest(ui.id()), after));
-        ui.ctx()
-            .request_discard("the search makes room for the actions");
+        crate::components::draw_again(ui.ctx(), "the search makes room for the actions");
     }
 }
 

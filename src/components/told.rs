@@ -2,7 +2,7 @@
 //! which has no words for these. Call them after the part has its name.
 #[cfg(feature = "accesskit")]
 use egui::accesskit::{Node, Role};
-use egui::{Id, Rect, Response};
+use egui::{Id, Response};
 
 #[cfg(feature = "accesskit")]
 fn tell(ctx: &egui::Context, id: Id, say: impl FnOnce(&mut Node)) {
@@ -91,7 +91,7 @@ pub(crate) fn about(ui: &mut egui::Ui, words: &str, draw: impl FnOnce(&mut egui:
     }
     if now != known {
         ui.data_mut(|d| d.insert_temp(several, now));
-        ui.ctx().request_discard("a tip found what it is about");
+        crate::components::draw_again(ui.ctx(), "a tip found what it is about");
     }
     shown.response
 }
@@ -146,14 +146,15 @@ pub(crate) fn as_one(ui: &mut egui::Ui, words: &str, draw: impl FnOnce(&mut egui
 
 /// Describes the last part put at exactly `rect`.
 #[cfg(feature = "app")]
-pub(crate) fn describe_at(ui: &egui::Ui, rect: Rect, words: &str) {
-    let there = |at: Rect| at.min.distance(rect.min) < 0.5 && at.max.distance(rect.max) < 0.5;
+pub(crate) fn describe_at(ui: &egui::Ui, rect: egui::Rect, words: &str) {
+    let there = |at: egui::Rect| at.min.distance(rect.min) < 0.5 && at.max.distance(rect.max) < 0.5;
     if let Some(&last) = spoken(ui, 0, there).last() {
         describe(ui.ctx(), last, words);
     }
 }
 
-fn spoken(ui: &egui::Ui, met: usize, at: impl Fn(Rect) -> bool) -> Vec<Id> {
+#[cfg(any(feature = "app", feature = "accesskit"))]
+fn spoken(ui: &egui::Ui, met: usize, at: impl Fn(egui::Rect) -> bool) -> Vec<Id> {
     let layer = ui.layer_id();
     let ids: Vec<Id> = ui.ctx().viewport(|v| {
         let parts = v.this_pass.widgets.get_layer(layer).skip(met);

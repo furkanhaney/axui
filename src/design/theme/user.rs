@@ -114,6 +114,12 @@ fn ensure_loaded() {
 /// Rescan the themes folder: add new files, adopt changed ones, retire deleted ones.
 /// Returns whether anything changed. Cheap enough to call after every save.
 pub fn reload() -> bool {
+    // One at a time: a listing made before another thread's save must not be
+    // adopted after it, or that thread's theme would go missing.
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let files = read_dir(&themes_dir());
     adopt(&files)
 }
