@@ -506,3 +506,28 @@ fn what_the_page_places_itself_moves_what_comes_next() {
         }
     });
 }
+
+#[test]
+fn what_takes_everything_is_taken_hold_of_aloud_and_lets_go_when_switched_off() {
+    on_each(|setup| {
+        // Switched off, holding, and how often it was pressed.
+        let mut bench = setup().page((false, false, 0), |(off, held, pressed), ctx| {
+            ctx.body(false, |ui| {
+                ui.enabled(!*off, |ui| {
+                    let taken = ui.capture_input(BOARD, "Far screen");
+                    *held = taken.held;
+                    *pressed += i32::from(taken.activated);
+                });
+            });
+        });
+        let screen = bench.part("Far screen");
+        assert!(!bench.app().state.1);
+        bench.press_aloud(&screen);
+        assert!(bench.app().state.1 && bench.app().state.2 == 1);
+        for off in [true, false] {
+            bench.app_mut().state.0 = off;
+            bench.settle();
+            assert!(!bench.app().state.1, "{off}");
+        }
+    });
+}
