@@ -17,6 +17,7 @@
 
 use egui::{Color32, Rect, Sense, Stroke, StrokeKind, Vec2};
 
+use crate::components::menu::kept::{walked, Kept, Walk};
 use crate::design::palette;
 use crate::design::palette::lerp_color;
 use crate::design::typography::Token;
@@ -88,32 +89,45 @@ fn field(
 ) -> egui::Response {
     let previous = *rgba;
     let mut response = swatch(ui, *rgba, SWATCH, false, name.0);
+    let id = egui::Popup::default_response_id(&response);
+    let kept = Kept::new(ui.ctx(), id, response.clicked());
+    // Arrows are for the numbers and the square in it.
+    let walk = Walk {
+        arrows: false,
+        enters: false,
+    };
+    let mut draw = |ui: &mut egui::Ui| {
+        ui.label(to_hex(*rgba));
+        use egui::widgets::color_picker::{color_picker_color32, Alpha};
+        // It gets the colour as if it were solid: seen through, its bytes
+        // would come back changed.
+        let [r, g, b, _] = *rgba;
+        let mut picked = Color32::from_rgb(r, g, b);
+        if color_picker_color32(ui, &mut picked, Alpha::Opaque) {
+            rgba[..3].copy_from_slice(&picked.to_array()[..3]);
+        }
+        let shown = if opaque { 3 } else { 4 };
+        for (label, channel) in ["Red", "Green", "Blue", "Alpha"]
+            .into_iter()
+            .zip(rgba.iter_mut())
+            .take(shown)
+        {
+            crate::components::inputs::number_field(
+                channel,
+                crate::components::labels::A11y(label),
+            )
+            .range(0.0..=255.0)
+            .show(ui);
+        }
+    };
     let popup = egui::Popup::menu(&response)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
-            ui.label(to_hex(*rgba));
-            use egui::widgets::color_picker::{color_picker_color32, Alpha};
-            // It gets the colour as if it were solid: seen through, its bytes
-            // would come back changed.
-            let [r, g, b, _] = *rgba;
-            let mut picked = Color32::from_rgb(r, g, b);
-            if color_picker_color32(ui, &mut picked, Alpha::Opaque) {
-                rgba[..3].copy_from_slice(&picked.to_array()[..3]);
-            }
-            let shown = if opaque { 3 } else { 4 };
-            for (label, channel) in ["Red", "Green", "Blue", "Alpha"]
-                .into_iter()
-                .zip(rgba.iter_mut())
-                .take(shown)
-            {
-                crate::components::inputs::number_field(
-                    channel,
-                    crate::components::labels::A11y(label),
-                )
-                .range(0.0..=255.0)
-                .show(ui);
+            if walked(ui, id, walk, &mut draw) {
+                ui.close();
             }
         });
+    kept.leave(false);
     let changed = *rgba != previous;
     response.flags.set(egui::response::Flags::CHANGED, changed);
     response.widget_info(|| {

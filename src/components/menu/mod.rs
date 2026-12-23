@@ -18,8 +18,11 @@ use crate::design::geometry::{Height, Pad, Radius};
 use crate::design::icons::Icon;
 use crate::design::typography::Token;
 use crate::surface::{Canvas, Ink};
+use egui::containers::menu::MenuState;
 use egui::{Id, Rect, Ui};
+use kept::{walked, Kept, Walk};
 
+pub(crate) mod kept;
 mod keyboard;
 
 /// A menu chip and what drops out of it.
@@ -576,7 +579,25 @@ fn keyboard_rows(
             Item::More(label, items) => {
                 let words = Token::Control.rich(*label, pal);
                 let button = egui::containers::menu::SubMenuButton::new(words);
-                let (response, _) = button.ui(ui, |ui| walked_rows(ui, items, chosen));
+                let own = ui.next_auto_id().with("rows");
+                let mut back = false;
+                let before = MenuState::from_ui(ui, |state, _| state.open_item);
+                let (response, _) = button.ui(ui, |ui| back = walked_rows(ui, own, items, chosen));
+                let submenu = egui::containers::menu::SubMenu::id_from_widget_id(response.id);
+                // egui puts it away when the pointer is on another row, also one
+                // that has rested there since the keyboard opened this.
+                let still = ui.input(|i| !i.pointer.is_moving() && !i.pointer.any_click());
+                if back && response.contains_pointer() {
+                    // It would open again at once, as the pointer is on its row.
+                    ui.close();
+                } else if back {
+                    MenuState::from_ui(ui, |state, _| state.open_item = None);
+                    response.request_focus();
+                } else if before == Some(submenu) && still && chosen.is_none() {
+                    MenuState::from_ui(ui, |state, _| {
+                        state.open_item = state.open_item.or(Some(submenu));
+                    });
+                }
                 crate::components::focus_ring(ui.painter(), &response, Radius::Inset);
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::WidgetType::Button, true, *label)
@@ -726,12 +747,15 @@ fn heard_as(row: &egui::Response, heard: Heard) {
 #[must_use]
 pub fn context(response: &egui::Response, items: &[Item<'_>]) -> Option<String> {
     let mut chosen = None;
+    let id = egui::Popup::default_response_id(response);
+    let menu = Kept::new(&response.ctx, id, response.secondary_clicked());
     egui::Popup::context_menu(response)
         .style(popup_style)
         .frame(free_frame())
         // A row that is chosen closes it; one that refuses says why.
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| walked_rows(ui, items, &mut chosen));
+        .show(|ui| walked_menu(ui, id, items, &mut chosen));
+    menu.leave(chosen.is_some());
     chosen
 }
 
@@ -743,13 +767,14 @@ pub(crate) fn dropped(
     items: &[Item<'_>],
 ) -> Option<String> {
     let mut chosen = None;
-    let menu = opened_under(opener, pressed);
+    let id = opener.id.with("dropped");
+    let menu = Kept::new(&opener.ctx, id, pressed);
     let justified = egui::Layout::top_down_justified(egui::Align::Min);
-    menu.popup(opener)
+    under(opener, id, pressed)
         .kind(egui::PopupKind::Menu)
         .layout(justified)
-        .show(|ui| walked_rows(ui, items, &mut chosen));
-    menu.leave(&opener.ctx);
+        .show(|ui| walked_menu(ui, id, items, &mut chosen));
+    menu.leave(chosen.is_some());
     chosen
 }
 
@@ -770,7 +795,7 @@ pub(crate) fn dropped_at(
     let Some(from) = ctx.data(|data| data.get_temp::<egui::Pos2>(place)) else {
         return (false, None);
     };
-    let menu = under(ctx, id, at.is_some());
+    let menu = Kept::new(ctx, id, at.is_some());
     let mut chosen = None;
     egui::Popup::new(id, ctx.clone(), from, ui.layer_id())
         .kind(egui::PopupKind::Menu)
@@ -781,8 +806,8 @@ pub(crate) fn dropped_at(
         .style(popup_style)
         .frame(free_frame())
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| walked_rows(ui, items, &mut chosen));
-    menu.leave(ctx);
+        .show(|ui| walked_menu(ui, id, items, &mut chosen));
+    menu.leave(chosen.is_some());
     (egui::Popup::is_id_open(ctx, id), chosen)
 }
 
@@ -795,124 +820,68 @@ pub(crate) fn dropped_box(
     width: f32,
     draw: impl FnOnce(&mut Ui) -> bool,
 ) -> bool {
-    let menu = opened_under(opener, pressed);
-    let ctx = &opener.ctx;
-    menu.popup(opener).width(width).show(|ui| {
-        let layer = ui.layer_id();
-        if draw(ui) {
+    let id = opener.id.with("dropped");
+    let menu = Kept::new(&opener.ctx, id, pressed);
+    // Arrows are for the parts in it.
+    let walk = Walk {
+        arrows: false,
+        enters: true,
+    };
+    let mut done = false;
+    under(opener, id, pressed).width(width).show(|ui| {
+        let away = walked(ui, id, walk, |ui| done = draw(ui));
+        if away || done {
             ui.close();
         }
-        if !menu.was_open && !menu.by_pointer {
-            // Opened from the keyboard, its first part has it.
-            let first = ctx.viewport(|view| {
-                let mut parts = view.this_pass.widgets.get_layer(layer);
-                let first = parts.find(|part| part.enabled && part.sense.is_focusable());
-                first.map(|part| part.id)
-            });
-            if let Some(first) = first {
-                ctx.memory_mut(|memory| memory.request_focus(first));
-            }
-        }
     });
-    menu.leave(ctx);
-    egui::Popup::is_id_open(ctx, menu.id)
+    menu.leave(done);
+    egui::Popup::is_id_open(&opener.ctx, id)
 }
 
-/// What is open, or opens now, under a button.
+/// What drops under a button, which was `pressed`.
 #[cfg(feature = "app")]
-struct Under {
-    id: Id,
-    pressed: bool,
-    was_open: bool,
-    by_pointer: bool,
-}
-
-#[cfg(feature = "app")]
-fn opened_under(opener: &egui::Response, pressed: bool) -> Under {
-    under(&opener.ctx, opener.id.with("dropped"), pressed)
-}
-#[cfg(feature = "app")]
-fn under(ctx: &egui::Context, id: Id, pressed: bool) -> Under {
-    if pressed {
-        let focused = ctx.memory(egui::Memory::focused);
-        ctx.data_mut(|data| data.insert_temp(id.with("from"), focused));
-    }
-    Under {
-        id,
-        pressed,
-        was_open: egui::Popup::is_id_open(ctx, id),
-        by_pointer: ctx.input(|i| i.pointer.any_click()),
-    }
-}
-#[cfg(feature = "app")]
-impl Under {
-    fn popup<'a>(&self, opener: &'a egui::Response) -> egui::Popup<'a> {
-        let toggle = self.pressed.then_some(egui::SetOpenCommand::Toggle);
-        egui::Popup::from_response(opener)
-            .id(self.id)
-            .open_memory(toggle)
-            // The box itself is no stop for Tab.
-            .sense(egui::Sense::hover())
-            .gap(2.0)
-            .style(popup_style)
-            .frame(free_frame())
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-    }
-    /// The keyboard goes back to where it opened the menu, once it is put away.
-    fn leave(&self, ctx: &egui::Context) {
-        if !self.was_open || self.by_pointer || egui::Popup::is_id_open(ctx, self.id) {
-            return;
-        }
-        let from = self.id.with("from");
-        let held: Option<Option<egui::Id>> = ctx.data(|data| data.get_temp(from));
-        if let Some(held) = held.flatten() {
-            ctx.memory_mut(|memory| memory.request_focus(held));
-        }
-    }
+fn under(opener: &egui::Response, id: Id, pressed: bool) -> egui::Popup<'_> {
+    let toggle = pressed.then_some(egui::SetOpenCommand::Toggle);
+    egui::Popup::from_response(opener)
+        .id(id)
+        .open_memory(toggle)
+        // The box itself is no stop for Tab.
+        .sense(egui::Sense::hover())
+        .gap(2.0)
+        .style(popup_style)
+        .frame(free_frame())
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
 }
 
 /// How tall a menu grows before it scrolls.
 const TALLEST: f32 = 420.0;
 
-/// [`rows`] that the arrows and Tab walk, and that scroll when there are many.
-/// Opened from the keyboard, the first row has it.
-fn walked_rows(ui: &mut Ui, items: &[Item<'_>], chosen: &mut Option<String>) {
-    let seen = ui.id().with("menu-seen");
-    let frame = ui.ctx().cumulative_pass_nr();
-    let last = ui.data(|data| data.get_temp::<u64>(seen));
-    ui.data_mut(|data| data.insert_temp(seen, frame));
-    let fresh = last.is_none_or(|last| last + 1 < frame);
-    let pointer = ui.input(|i| i.pointer.any_click() || i.pointer.is_decidedly_dragging());
-    let mut stops = Vec::new();
+/// The rows of the menu `id`, which Escape puts away.
+fn walked_menu(ui: &mut Ui, id: Id, items: &[Item<'_>], chosen: &mut Option<String>) {
+    if walked_rows(ui, id, items, chosen) {
+        ui.close();
+    }
+}
+
+/// [`keyboard_rows`] that the arrows and Tab walk, and that scroll when there are
+/// many. Opened from the keyboard, the first row has it. Answers whether Escape
+/// was pressed in this menu and not in one that opens from it.
+fn walked_rows(ui: &mut Ui, id: Id, items: &[Item<'_>], chosen: &mut Option<String>) -> bool {
+    let walk = Walk {
+        arrows: true,
+        enters: true,
+    };
     let tallest = TALLEST.min(ui.ctx().content_rect().height() - 40.0);
-    crate::components::scroll::ScrollArea::vertical()
-        .id_salt("menu-rows")
-        .max_height(tallest.max(CHIP_H))
-        .show(ui, |ui| stops = keyboard_rows(ui, items, chosen, None));
-    if fresh && !pointer {
-        if let Some(first) = stops.first() {
-            first.request_focus();
-        }
-        return;
-    }
-    let Some(at) = stops.iter().position(egui::Response::has_focus) else {
-        return;
-    };
-    let filter = egui::EventFilter {
-        tab: true,
-        vertical_arrows: true,
-        ..Default::default()
-    };
-    ui.memory_mut(|memory| memory.set_focus_lock_filter(stops[at].id, filter));
-    let count = |ui: &Ui, held, key| ui.input_mut(|i| i.count_and_consume_key(held, key));
-    let plain = egui::Modifiers::NONE;
-    let back =
-        count(ui, egui::Modifiers::SHIFT, egui::Key::Tab) + count(ui, plain, egui::Key::ArrowUp);
-    let on = count(ui, plain, egui::Key::Tab) + count(ui, plain, egui::Key::ArrowDown);
-    if back + on > 0 {
-        let to = (at + on + back * (stops.len() - 1)) % stops.len();
-        stops[to].request_focus();
-    }
+    walked(ui, id, walk, |ui| {
+        crate::components::scroll::ScrollArea::vertical()
+            .id_salt("menu-rows")
+            .max_height(tallest.max(CHIP_H))
+            .show(ui, |ui| {
+                for row in keyboard_rows(ui, items, chosen, None) {
+                    kept::in_sight(&row);
+                }
+            });
+    })
 }
 
 /// The rows every text surface has, in the order every text surface has had

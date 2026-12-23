@@ -36,6 +36,8 @@ pub(super) const PAGE: Page = Page {
          collapses into one `More` chip holding each menu as a submenu.",
         "The bar has keyboard navigation of its own: it opens, moves and chooses without \
          the pointer.",
+        "An open context menu keeps the keyboard: Tab and the arrows go round its rows, \
+         and Escape or a chosen row gives it back to what had it before.",
         "A toggle row's tick is its state, not a second label; a disabled action stays \
          in the menu, dimmed, with its shortcut.",
         "The modal scrim is a focusable control named \"Dismiss\"; clicking it or pressing \

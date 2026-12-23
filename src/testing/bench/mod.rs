@@ -25,6 +25,8 @@ mod desktop;
 mod own;
 mod part;
 #[cfg(test)]
+mod list_tests;
+#[cfg(test)]
 mod strip_tests;
 #[cfg(test)]
 mod tests;

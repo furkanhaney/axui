@@ -1374,7 +1374,8 @@ impl Ui<'_> {
     }
     /// A menu that drops from the button `draw` puts there, whatever kind it is.
     /// `draw` answers whether it was pressed. `id` tells the page's menus apart.
-    /// Answers the id of the row that was chosen.
+    /// Answers the id of the row that was chosen. It keeps the keyboard while it
+    /// is open: see [`Ui::choice`].
     ///
     /// ```no_run
     /// # use axui::app::hosted::Ui;
@@ -1635,6 +1636,11 @@ impl Ui<'_> {
     }
     /// A choice from a list too long for [`Ui::segments`]. `missing` stands in
     /// while none is chosen. Answers the index of a newly chosen one.
+    ///
+    /// The open list keeps the keyboard, as a [`Ui::menu`] and a
+    /// [`Ui::drop_down`] do: Tab goes round what is in it, and Escape puts it
+    /// away and nothing else, such as a sheet under it. Then, and once one is
+    /// chosen, what had the keyboard before gets it back.
     pub fn choice(
         &mut self,
         label: &str,

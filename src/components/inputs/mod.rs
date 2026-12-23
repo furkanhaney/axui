@@ -5,6 +5,7 @@
 //! numeric input never reaches the model, and `changed` means an accepted edit.
 
 use crate::components::labels::{A11y, Id, Placeholder};
+use crate::components::menu::kept::{in_sight, walked, Kept, Walk};
 use crate::design::typography::Token;
 use egui::{Rect, Sense, Stroke, Vec2};
 
@@ -339,6 +340,68 @@ pub(crate) fn choice_of<T: Clone + PartialEq>(
             .inner_margin(crate::design::geometry::Pad::Tight.pt())
     };
     let list = list_width(ui, width, choices.iter().map(|offered| offered.label));
+    let popup_id = egui::Popup::default_response_id(&response);
+    let list_kept = Kept::new(ui.ctx(), popup_id, response.clicked());
+    let walk = Walk {
+        arrows: true,
+        enters: false,
+    };
+    let mut picked = false;
+    let mut draw = |ui: &mut egui::Ui| {
+        // The popup would shrink to its options. Its edge is outside its padding.
+        let around = 2.0 * (f32::from(crate::design::geometry::Pad::Tight.pt()) + 1.0);
+        ui.set_width(list - around);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+        if choices.len() > 12 {
+            crate::components::controls::search_field(
+                ui,
+                &mut query,
+                ui.available_width().min(240.0),
+                A11y("Filter choices"),
+                crate::components::labels::ClearLabel("Clear filter"),
+                Placeholder("Search…"),
+            );
+            ui.add_space(4.0);
+        }
+        // Dragging its ground would make that a stop for Tab.
+        let source = egui::containers::scroll_area::ScrollSource {
+            drag: false,
+            ..Default::default()
+        };
+        egui::ScrollArea::vertical()
+            .scroll_source(source)
+            .max_height(320.0)
+            .show(ui, |ui| {
+                let needle = query.trim().to_lowercase();
+                let mut matches = 0;
+                for offered in &choices {
+                    if !offered.label.to_lowercase().contains(&needle) {
+                        continue;
+                    }
+                    matches += 1;
+                    let row = ui.add_sized(
+                        Vec2::new(
+                            ui.available_width(),
+                            crate::design::geometry::Height::Chip.pt(),
+                        ),
+                        egui::Button::selectable(*value == offered.value, offered.label),
+                    );
+                    crate::components::told::describe_control(&row, offered.about);
+                    in_sight(&row);
+                    if row.clicked() {
+                        *value = offered.value.clone();
+                        picked = true;
+                        ui.close();
+                    }
+                    if !offered.about.is_empty() {
+                        row.on_hover_text(offered.about);
+                    }
+                }
+                if matches == 0 {
+                    ui.weak("No matching choices");
+                }
+            });
+    };
     let popup = egui::Popup::menu(&response)
         .style(crate::components::menu::popup_style)
         .frame(frame)
@@ -346,52 +409,11 @@ pub(crate) fn choice_of<T: Clone + PartialEq>(
         .width(list)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
-            // The popup would shrink to its options. Its edge is outside its padding.
-            let around = 2.0 * (f32::from(crate::design::geometry::Pad::Tight.pt()) + 1.0);
-            ui.set_width(list - around);
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-            if choices.len() > 12 {
-                crate::components::controls::search_field(
-                    ui,
-                    &mut query,
-                    ui.available_width().min(240.0),
-                    A11y("Filter choices"),
-                    crate::components::labels::ClearLabel("Clear filter"),
-                    Placeholder("Search…"),
-                );
-                ui.add_space(4.0);
+            if walked(ui, popup_id, walk, &mut draw) {
+                ui.close();
             }
-            egui::ScrollArea::vertical()
-                .max_height(320.0)
-                .show(ui, |ui| {
-                    let needle = query.trim().to_lowercase();
-                    let mut matches = 0;
-                    for offered in &choices {
-                        if !offered.label.to_lowercase().contains(&needle) {
-                            continue;
-                        }
-                        matches += 1;
-                        let row = ui.add_sized(
-                            Vec2::new(
-                                ui.available_width(),
-                                crate::design::geometry::Height::Chip.pt(),
-                            ),
-                            egui::Button::selectable(*value == offered.value, offered.label),
-                        );
-                        crate::components::told::describe_control(&row, offered.about);
-                        if row.clicked() {
-                            *value = offered.value.clone();
-                            ui.close();
-                        }
-                        if !offered.about.is_empty() {
-                            row.on_hover_text(offered.about);
-                        }
-                    }
-                    if matches == 0 {
-                        ui.weak("No matching choices");
-                    }
-                });
         });
+    list_kept.leave(picked);
     let open = popup.is_some();
     if !open {
         query.clear();

@@ -633,8 +633,10 @@ impl State {
                 let on = self.hit(at);
                 let kind = |id| self.last.iter().find(|region| region.id == id);
                 let takes = |region: &Region| region.kind.types() || region.kind == Kind::Capture;
+                // One that has the keyboard already keeps it.
+                let had = |r: &Region| takes(r) || self.focus == Some(r.id);
                 self.focus =
-                    on.filter(|&id| kind(id).is_some_and(|r| r.enabled && r.focusable && takes(r)));
+                    on.filter(|&id| kind(id).is_some_and(|r| r.enabled && r.focusable && had(r)));
                 self.selected = self.selected.filter(|&(id, ..)| on == Some(id));
                 self.trail.push(Trace::Pressed(at, button));
                 self.far &= self.held.is_some();
