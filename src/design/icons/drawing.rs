@@ -717,6 +717,9 @@ pub fn trace(pen: &dyn Pen, rect: Rect, icon: Icon) {
             line((12.0, 4.0), (12.0, 20.0));
             poly(&[(5.5, 13.5), (12.0, 20.0), (18.5, 13.5)], false);
         }
+        Icon::ChevronDown => {
+            poly(&[(5.0, 8.5), (12.0, 15.5), (19.0, 8.5)], false);
+        }
         Icon::Reset => {
             circle((12.0, 12.0), 9.0);
             poly(&[(3.0, 4.0), (3.0, 9.0), (8.0, 9.0)], false);
