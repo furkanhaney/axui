@@ -399,3 +399,41 @@ fn what_hides_the_keyboard_is_told_apart() {
         [FocusFault::OffPage]
     );
 }
+
+#[test]
+fn the_keyboard_stays_with_an_open_sheet() {
+    let setup = Setup::new().window(spec());
+    let mut bench = setup.page((false, 0), |(open, chosen), ctx| {
+        ctx.body(false, |ui| {
+            if ui.button(120.0, "Set up") {
+                *open = true;
+            }
+            ui.button(120.0, "Behind");
+        });
+        ctx.sheet("set-up", "Set up", open, |ui| {
+            ui.button(120.0, "First");
+            if let Some(now) = ui.choice("Kind", &["Small", "Large"], Some(*chosen), "None") {
+                *chosen = now;
+            }
+        });
+    });
+    let walk = |bench: &mut Bench<_>| {
+        let mut met = std::collections::BTreeSet::new();
+        for _ in 0..30 {
+            bench.key(Shortcut::Plain, Key::Tab);
+            met.extend(bench.focused().map(|part| part.name.clone()));
+        }
+        met
+    };
+    bench.press("Set up");
+    let met = walk(&mut bench);
+    let meant = ["Close", "Dismiss", "First", "Kind"];
+    assert!(meant.iter().all(|name| met.contains(*name)), "{met:?}");
+    assert_eq!(met.len(), meant.len(), "{met:?}");
+    bench.press("Kind");
+    bench.press("Large");
+    assert_eq!(bench.app().state.1, 1);
+    bench.key(Shortcut::Plain, Key::Escape);
+    assert!(!bench.app().state.0);
+    assert!(walk(&mut bench).contains("Behind"));
+}

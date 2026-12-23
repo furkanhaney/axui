@@ -219,6 +219,8 @@ pub fn show(
     // Keep the sheet directly above it across reopenings without raising either
     // above independent foreground popups belonging to the sheet.
     ctx.set_sublayer(backdrop.response.layer_id, sheet.response.layer_id);
+    // The keyboard stays with the sheet: what is dimmed cannot be reached.
+    ctx.memory_mut(|memory| memory.set_modal_layer(backdrop.response.layer_id));
     let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     // a tap outside: the backdrop's own click, which the sheet's widgets
     // (above it) never share
