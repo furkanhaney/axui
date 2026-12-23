@@ -82,6 +82,8 @@ pub struct Said {
     /// The part of it the arrows are at, where they walk its parts and it has
     /// the keyboard for them all.
     pub at: Option<super::core::Id>,
+    /// The part that has the keyboard for it, as a tree has for its rows.
+    pub of: Option<super::core::Id>,
     /// The row of a table, and the column in it.
     pub cell: Option<(usize, Option<usize>)>,
     /// The rows and columns of a table.

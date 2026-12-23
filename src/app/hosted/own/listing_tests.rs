@@ -2,6 +2,7 @@
 //! folder's tree, used as a person uses them.
 use super::input::{Button as Side, Event, Mods, Press};
 use super::tests::{at, key, over, Bench, DOWN, ENTER, TAB, UP};
+use super::tree::tree;
 use crate::app::hosted::{
     By, Context, Divider, Given, Key, Landing, Load, OpenTab, Piece, Sweep, Touched, Ui, Wording,
 };
@@ -9,6 +10,7 @@ use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::tabs::{HorizontalTabAction as Action, TabCommand, TabMenu};
 use crate::design::file_icons::{FileIcon, FileTone};
 use crate::surface::*;
+use accesskit::{ActionRequest, Node, NodeId, Role};
 use std::path::PathBuf;
 
 const OTHER: [Event; 2] = [
@@ -362,6 +364,37 @@ fn a_file_is_renamed_in_place_and_carried_into_a_folder() {
     folder.give(&[docs]);
     folder.give(&[UP]);
     assert!(folder.has("docs/old.md") && !folder.has("old.md"));
+}
+
+/// The tree has the keyboard for its rows, and is told of as the row it is at.
+#[test]
+fn a_row_of_a_tree_is_given_the_keyboard_by_name() {
+    let mut folder = Folder::new("asked");
+    folder.bench.core.with(|s| s.heard_out = true);
+    folder.give(&[]);
+    let row = |folder: &Folder| {
+        let tree = folder.bench.core.with(|s| tree(s, "Page"));
+        let named = |(_, node): &&(NodeId, Node)| {
+            node.role() == Role::TreeItem && node.label() == Some("notes.md")
+        };
+        let (id, node) = tree.nodes.iter().find(named).expect("the row");
+        assert!(node.supports_action(accesskit::Action::Focus));
+        (*id, tree.focus)
+    };
+    let (target, before) = row(&folder);
+    assert_ne!(target, before);
+    folder.bench.core.with(|s| {
+        s.ask(ActionRequest {
+            action: accesskit::Action::Focus,
+            target,
+            data: None,
+        });
+    });
+    folder.give(&[]);
+    let (now, focus) = row(&folder);
+    assert_eq!(now, focus);
+    let opened = folder.give(&[key(ENTER)]).opened;
+    assert_eq!(opened, Some(folder.base.join("project/notes.md")));
 }
 
 #[test]

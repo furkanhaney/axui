@@ -23,7 +23,7 @@ pub fn actions(region: &Region) -> Vec<Action> {
         return can;
     }
     // Tab reaches it, also one that says why it cannot be used.
-    if region.focusable {
+    if region.focusable || said.of.is_some() {
         can.push(Action::Focus);
     }
     if said.off {
@@ -100,10 +100,14 @@ impl State {
         let Some(region) = at.filter(answers) else {
             return;
         };
+        let of = region.said.of;
         let (id, types) = (region.id, region.kind.types());
         let captures = region.kind == Kind::Capture;
         match ask.action {
-            Action::Focus => self.bring_focus(id),
+            Action::Focus => {
+                self.bring_focus(of.unwrap_or(id));
+                self.asking = of.is_some().then_some(ask);
+            }
             Action::Click if types => self.bring_focus(id),
             // A press on what takes everything gives it the keyboard as well.
             Action::Click if captures => {
@@ -146,6 +150,12 @@ impl State {
         if self.take_asked(id, &[Action::ScrollIntoView]).is_some() {
             self.reveal = Some(whole);
         }
+    }
+
+    /// Whether a part was asked to have the keyboard, which another one has for
+    /// it and has now: that is to go to this part.
+    pub fn asked_to(&mut self, id: Id) -> bool {
+        self.take_asked(id, &[Action::Focus]).is_some()
     }
 
     /// The number a part was asked to have outright.

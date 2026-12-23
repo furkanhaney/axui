@@ -285,6 +285,7 @@ impl Line<'_, '_, '_> {
             s.say(own, |said| {
                 said.role = Some(Role::TreeItem);
                 said.presses = Explorer::is_entry(row);
+                said.of = said.presses.then_some(self.own);
                 said.menu = said.presses;
                 said.level = Some(row.depth);
                 said.open = row.is_dir.then_some(row.open);
@@ -328,7 +329,8 @@ impl Line<'_, '_, '_> {
             let on_chevron = at.x < rect.x + PAD + indent(row) + CHEVRON;
             self.tree.clicked(row, on_chevron, response.double, acts);
         }
-        if response.other_click.is_some() {
+        let asked = core.with(|s| s.asked_to(own));
+        if asked || response.other_click.is_some() {
             acts.push(Act::Select(row.path.clone()));
         }
         self.menu(row, own, &response, acts);
