@@ -77,9 +77,8 @@ impl<'a> Pane<'a> {
     }
     pub fn brush(&self) -> Brush<'a> {
         Brush {
-            core: self.core,
-            clip: self.clip,
             strength: if self.enabled { 1.0 } else { OFF },
+            ..Brush::new(self.core, self.clip)
         }
     }
     /// Puts a region here and says what is done to it.

@@ -1006,6 +1006,13 @@ pub trait KitApp: eframe::App {
     /// Host chrome above the shared title bar (for example application tabs).
     fn before_titlebar(&mut self, _ctx: &egui::Context) {}
 
+    /// The app itself where it is written to [`crate::app::hosted`], so that a
+    /// window without egui can show it. Only that module answers it.
+    #[doc(hidden)]
+    fn neutral(&mut self) -> Option<&mut dyn crate::app::hosted::App> {
+        None
+    }
+
     /// Work tabs integrated into the window strip. Some (including an empty
     /// list) replaces the app-name/menu row with tabs, catalogue and controls.
     fn work_tabs(&self) -> Option<Vec<crate::components::tabs::HorizontalTab<'_>>> {
@@ -1241,7 +1248,7 @@ impl ShotWatch {
 /// The runner's shell: the family's title bar, then the app. Every app the kit
 /// runs is wrapped in one, on every host.
 #[path = "switcher.rs"]
-mod app_switcher;
+pub(in crate::app) mod app_switcher;
 
 struct Shelled {
     inner: Box<dyn KitApp>,

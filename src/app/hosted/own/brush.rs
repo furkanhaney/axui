@@ -5,9 +5,9 @@ use super::core::Core;
 use super::facets::Facets;
 use super::list::{Item, Shape};
 use super::raster::{Area, Mask, Picture, Round};
-use super::text::{Face, Run};
+use super::text::{self, Face, Run, Setting};
 use crate::design::palette::{self, Color};
-use crate::surface::{Point, Rect};
+use crate::surface::{Point, Rect, Side};
 use crate::text::unicode::graphemes;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -34,6 +34,10 @@ pub struct Brush<'a> {
     pub clip: Rect,
     /// How opaque everything is, from 0 to 1; a switched off part is paler.
     pub strength: f32,
+    /// Which side of their width wrapped rows stand on.
+    pub side: Side,
+    /// The ink letters are weighed for, where it is not the page's usual one.
+    pub letters: Option<Color>,
 }
 
 /// The part of both rectangles, or an empty one between them.
@@ -53,6 +57,8 @@ impl<'a> Brush<'a> {
             core,
             clip,
             strength: 1.0,
+            side: Side::Start,
+            letters: None,
         }
     }
     pub fn within(self, clip: Rect) -> Self {
@@ -161,9 +167,20 @@ impl<'a> Brush<'a> {
     }
 
     pub fn lay_out(&self, face: Face, words: &str, wrap: Option<f32>) -> Rc<Run> {
-        let light = palette::current().is_light;
+        self.lay_out_in("", face, words, wrap)
+    }
+    /// [`Brush::lay_out`] in an added face, or the interface's own when `own`
+    /// is empty.
+    pub fn lay_out_in(&self, own: &str, face: Face, words: &str, wrap: Option<f32>) -> Rc<Run> {
+        let usual = || palette::current().is_light;
+        let setting = Setting {
+            own,
+            wrap,
+            side: self.side,
+            light: self.letters.map_or_else(usual, text::dark),
+        };
         self.core
-            .with(|s| s.text.run(words, face, wrap, s.scale, light))
+            .with(|s| s.text.set(words, face, setting, s.scale))
     }
     /// `words` wrapped to `width` and cut with an ellipsis after `lines`.
     /// Answers whether they were cut, too.
@@ -218,12 +235,7 @@ impl<'a> Brush<'a> {
         color: Color,
     ) -> Rect {
         let run = self.lay_out(face.into(), words, None);
-        let place = Rect {
-            x: at.x - anchor.0 * run.width,
-            y: at.y - anchor.1 * run.height,
-            width: run.width,
-            height: run.height,
-        };
+        let place = run.around(at, anchor);
         self.put(&run, Point::new(place.x, place.y), color);
         place
     }

@@ -1,18 +1,21 @@
 //! What surrounds every app's page: the title bar with its menus and window
 //! buttons, the About sheet, tooltips, and the edges that resize the window.
-use super::brush::{Brush, MIDDLE, START};
+use super::brush::{Brush, Wall, MIDDLE, START};
 use super::controls::focus_ring;
 use super::core::{id, layer, Command, Core, Kind};
 use super::flow::Flow;
 use super::icons;
 use super::input::{Cursor, Side};
+use super::mark::Mark;
 use super::menu::{self, Picked};
 use super::pane::Pane;
+use super::{guests, tabs};
 use crate::app::hosted::backend::Page as _;
-use crate::app::hosted::{App, Key, Shortcut, Ui};
+use crate::app::hosted::{App, Context, Key, Shortcut, Ui, WindowTabs};
 use crate::app::prefs::Store;
 use crate::app::runtime::{kit_menus, merge_menus, AppSpec};
 use crate::components::menu::{Item, Menu};
+use crate::components::tabs::{TabRailResponse, HORIZONTAL_TAB_RAIL_HEIGHT};
 use crate::components::titlebar::WINDOW_CONTROL_W;
 use crate::design::geometry::{Height, Radius};
 use crate::design::icons::Icon;
@@ -24,6 +27,9 @@ use std::time::Duration;
 /// The bar and the hairline around it.
 const BAR: f32 = crate::components::titlebar::HEIGHT + 2.0;
 const MARK: f32 = 18.0;
+/// The same with the window's tabs in it.
+const TABBED: f32 = HORIZONTAL_TAB_RAIL_HEIGHT + 2.0;
+const TABBED_MARK: f32 = 24.0;
 
 pub struct Shell {
     spec: AppSpec,
@@ -32,20 +38,20 @@ pub struct Shell {
     bar: bool,
     menu: Option<usize>,
     about: bool,
-    pub zoom: f32,
+    mark: Mark,
     /// When and where the title bar was last pressed.
     pressed: Option<(f64, Point)>,
 }
 
 impl Shell {
-    pub fn new(spec: AppSpec, fleet: Store, bar: bool, zoom: f32) -> Self {
+    pub fn new(spec: AppSpec, fleet: Store, bar: bool) -> Self {
         Self {
             spec,
             fleet,
             bar,
             menu: None,
             about: false,
-            zoom,
+            mark: Mark::default(),
             pressed: None,
         }
     }
@@ -57,16 +63,24 @@ impl Shell {
 
     /// Draws one whole window.
     pub fn frame(&mut self, core: &Core, app: &mut impl App) {
-        let shared = || crate::app::preferences::language(&self.fleet);
-        let lang = app.language().or_else(shared);
-        set_lang(lang.unwrap_or_else(Lang::from_environment));
         if core.consume(Shortcut::Command, Key::Q) {
             core.close();
         }
         if self.bar {
+            app.before_frame(&Context(core, None));
+        }
+        let shared = || crate::app::preferences::language(&self.fleet);
+        let lang = app.language().or_else(shared);
+        set_lang(lang.unwrap_or_else(Lang::from_environment));
+        if self.bar {
             self.title_bar(core, app);
         }
-        app.frame(&crate::app::hosted::Context(core));
+        // Asked before the page is drawn, so that its question is on it.
+        if core.with(|s| s.out.close) {
+            let may = app.may_close();
+            core.with(|s| (s.out.close, s.out.agreed) = (may, may));
+        }
+        app.frame(&Context(core, Some(&guests::Here)));
         self.about(core);
         tip(core);
         edges(core);
@@ -74,15 +88,8 @@ impl Shell {
 
     fn title_bar(&mut self, core: &Core, app: &mut impl App) {
         let pal = palette::current();
-        let bar = core.with(|s| {
-            let bar = Rect {
-                height: BAR,
-                ..s.free
-            };
-            s.free.y += BAR;
-            s.free.height = (s.free.height - BAR).max(0.0);
-            bar
-        });
+        let tabbed = app.window_tabs().is_some();
+        let bar = core.take(Wall::Top, if tabbed { TABBED } else { BAR });
         let brush = Brush::new(core, bar);
         brush.fill(bar, 0.0, pal.panel);
         brush.outline(bar, 0.0, 1.0, pal.edge);
@@ -90,13 +97,11 @@ impl Shell {
         self.drag(&mut pane, bar);
 
         let middle = bar.center().y;
-        let mark = Rect::centered(Point::new(bar.x + 25.0, middle), MARK, MARK);
-        match app.mark() {
-            Some(icon) => icons::draw(&brush, mark, icon, pal.accent),
-            None => icons::mark(&brush, mark, pal.accent, pal.panel),
-        }
+        let size = if tabbed { TABBED_MARK } else { MARK };
+        let mark = Rect::centered(Point::new(bar.x + 25.0, middle), size, size);
+        self.mark.show(&mut pane, mark, app, self.spec.app_id);
         let mut x = mark.right();
-        if crate::components::chrome::show_app_name(&self.fleet) {
+        if !tabbed && crate::components::chrome::show_app_name(&self.fleet) {
             let at = Point::new(x + 9.0, middle);
             x = brush
                 .text(at, START, Token::Control, self.spec.name, pal.fg)
@@ -107,6 +112,17 @@ impl Shell {
             x += 11.0;
         }
         let controls = bar.right() - 3.0 * WINDOW_CONTROL_W - 1.0;
+        if tabbed {
+            self.menu = None;
+            let done = app
+                .window_tabs()
+                .and_then(|open| rail(core, bar, x + 10.0, controls, &open));
+            if let Some(done) = done {
+                app.on_window_tabs(&Context(core, None), done);
+            }
+            window_buttons(&mut pane, controls);
+            return;
+        }
         let chosen = {
             let menus = merge_menus(kit_menus(), app.menus());
             self.menus(&mut pane, &menus, x + 12.0, controls)
@@ -127,6 +143,7 @@ impl Shell {
                 return;
             };
             self.menu = None;
+            self.mark.close();
             let again = self.pressed.take().is_some_and(|(then, there)| {
                 s.now - then < SECONDS && (at.x - there.x).hypot(at.y - there.y) <= NEAR
             });
@@ -302,9 +319,9 @@ impl Shell {
     fn choose(&mut self, core: &Core, app: &mut impl App, chosen: &str) {
         match chosen {
             "kit.quit" => core.close(),
-            "kit.zoom.in" => self.zoom = (self.zoom + 0.1).min(4.0),
-            "kit.zoom.out" => self.zoom = (self.zoom - 0.1).max(0.4),
-            "kit.zoom.reset" => self.zoom = 1.0,
+            "kit.zoom.in" => core.set_zoom((core.zoom() + 0.1).min(4.0)),
+            "kit.zoom.out" => core.set_zoom((core.zoom() - 0.1).max(0.4)),
+            "kit.zoom.reset" => core.set_zoom(1.0),
             "kit.about" => self.about = true,
             other => app.on_menu(other),
         }
@@ -330,6 +347,30 @@ impl Shell {
         });
         self.about = open;
     }
+}
+
+/// The window's own tabs from `x` on. Something of the bar is left before its
+/// buttons to move the window by. Answers what was done on them.
+fn rail(
+    core: &Core,
+    bar: Rect,
+    x: f32,
+    controls: f32,
+    open: &WindowTabs<'_>,
+) -> Option<TabRailResponse> {
+    const LEFT: f32 = 72.0;
+    let strip = Rect {
+        x,
+        y: bar.y + 1.0,
+        width: controls - LEFT - x,
+        height: HORIZONTAL_TAB_RAIL_HEIGHT,
+    };
+    if strip.width <= 0.0 {
+        return None;
+    }
+    let own = id(0, "window tabs");
+    let done = tabs::along(core, own, strip, &open.tabs, open.add, open.menu);
+    (done.action.is_some() || done.command.is_some()).then_some(done)
 }
 
 /// Minimize, maximize and close, from `x` to the bar's end.

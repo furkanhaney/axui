@@ -26,9 +26,20 @@ pub fn show(
     add: Option<&str>,
     menu: TabMenu,
 ) -> TabRailResponse {
-    let own = id(0, ("tabs", name));
     let rail = core.take(Wall::Top, HEIGHT);
     core.ground(rail, Wall::Top, palette::current().panel);
+    along(core, id(0, ("tabs", name)), rail, tabs, add, menu)
+}
+
+/// The tabs in a strip that is there already.
+pub fn along(
+    core: &Core,
+    own: Id,
+    rail: Rect,
+    tabs: &[OpenTab<'_>],
+    add: Option<&str>,
+    menu: TabMenu,
+) -> TabRailResponse {
     let mut pane = Pane::new(core, own, Flow::down(rail), true);
     let room = Rect {
         width: (rail.width - if add.is_some() { HEIGHT } else { 0.0 }).max(0.0),

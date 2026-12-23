@@ -171,7 +171,7 @@ impl Resident for Lodger {
     }
 }
 /// A guest's storage inside its host's.
-struct Through<'a, 'b>(&'a mut Saved<'b>);
+pub(super) struct Through<'a, 'b>(pub(super) &'a mut Saved<'b>);
 impl eframe::Storage for Through<'_, '_> {
     fn get_string(&self, key: &str) -> Option<String> {
         self.0 .0.get(key)
@@ -257,6 +257,9 @@ impl<A: App> Hosted<A> {
     }
 }
 impl<A: App> KitApp for Hosted<A> {
+    fn neutral(&mut self) -> Option<&mut dyn App> {
+        Some(&mut self.0)
+    }
     fn menus(&self) -> Vec<Menu<'_>> {
         self.0.menus()
     }

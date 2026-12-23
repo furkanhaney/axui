@@ -23,7 +23,8 @@
 //! - `page`, `panels`, `side`, `sidebar`, `filters`, `sheet`, `menu` and `notices` are
 //!   what a window is divided into and what comes over it;
 //! - `parts`, `surface` and `page` are the interface apps are written to;
-//! - `shell` is the title bar and what else surrounds every page;
+//! - `shell` is the title bar and what else surrounds every page, with `mark`
+//!   and `switcher` for what its mark opens, and `guests` puts other apps in it;
 //! - `window`, `view`, `keys` and `saved` are the desktop. Only these name a
 //!   windowing library, so the rest can move to a host without one.
 use super::{App, Host};
@@ -52,6 +53,9 @@ mod flow;
 #[cfg(test)]
 mod form_tests;
 mod grid;
+mod guests;
+#[cfg(test)]
+mod host_tests;
 mod icons;
 mod input;
 mod keys;
@@ -61,6 +65,7 @@ mod listing;
 #[cfg(test)]
 mod listing_tests;
 mod lists;
+mod mark;
 mod marks;
 mod menu;
 mod nests;
@@ -88,6 +93,7 @@ mod sidebar;
 mod sliders;
 mod surface;
 mod swatch;
+mod switcher;
 mod table;
 mod tabs;
 #[cfg(test)]

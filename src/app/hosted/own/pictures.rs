@@ -13,7 +13,7 @@ use crate::design::{palette, typography::Token};
 use crate::surface::Rect;
 use std::sync::Arc;
 
-const WHOLE: Rect = Rect {
+pub const WHOLE: Rect = Rect {
     x: 0.0,
     y: 0.0,
     width: 1.0,

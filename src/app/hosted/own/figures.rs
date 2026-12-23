@@ -148,14 +148,8 @@ pub fn text_at(
 pub fn text_in_face(pane: &mut Pane<'_>, name: &str, style: Token, words: &str) {
     let face = Face::plain(style.spec().size);
     let brush = pane.brush();
-    let light = palette::current().is_light;
-    let lay = |wrap: Option<f32>| {
-        pane.core.with(|s| {
-            let scale = s.scale;
-            let there = s.text.has_face(name);
-            there.then(|| s.text.set(words, face, name, wrap, scale, light))
-        })
-    };
+    let there = pane.core.with(|s| s.text.has_face(name));
+    let lay = |wrap| there.then(|| brush.lay_out_in(name, face, words, wrap));
     let wrap = pane
         .flow
         .wrap(|| lay(None).map_or(0.0, |run| run.width))

@@ -138,6 +138,11 @@ fn character(c: char) -> Option<Key> {
         '/' => Key::Slash,
         ' ' => Key::Space,
         '?' => Key::Question,
+        ':' => Key::Colon,
+        '!' => Key::Exclamation,
+        '|' => Key::Pipe,
+        '{' => Key::OpenBrace,
+        '}' => Key::CloseBrace,
         ';' => Key::Semicolon,
         '\'' => Key::Quote,
         '[' => Key::OpenBracket,
@@ -244,6 +249,7 @@ mod tests {
     fn letters_digits_and_signs_are_found_by_what_they_type() {
         assert!(character('N') == Some(Key::N) && character('z') == Some(Key::Z));
         assert!(character('?') == Some(Key::Question));
+        assert!(character('|') == Some(Key::Pipe) && character('{') == Some(Key::OpenBrace));
         assert!(character('7') == Some(Key::Digit(7)));
         assert!(character('ñ').is_none());
         assert!(place(KeyCode::KeyN) == Some(Key::N));

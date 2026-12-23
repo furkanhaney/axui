@@ -40,6 +40,8 @@ pub mod layer {
     /// The first sheet; one opened over it is a layer higher.
     pub const SHEET: u8 = 2;
     pub const MENU: u8 = 200;
+    /// What a page paints over everything of its own.
+    pub const OVER: u8 = 240;
     pub const TIP: u8 = 250;
     pub const FRAME: u8 = 255;
 }
@@ -187,6 +189,8 @@ pub struct Output {
     /// Draw again after this long, if nothing happens before.
     pub again: Option<Duration>,
     pub close: bool,
+    /// The app was asked about closing before it drew this frame, and agreed.
+    pub agreed: bool,
     pub cursor: Cursor,
     pub command: Option<Command>,
     pub title: Option<String>,
@@ -208,11 +212,16 @@ pub enum Command {
 
 pub struct State {
     pub text: Text,
+    /// The screen's pixels in one point.
     pub scale: f32,
+    /// How much larger than the system asks for everything is shown.
+    pub times: f32,
     pub size: (f32, f32),
     /// Seconds since the window opened.
     pub now: f64,
     pub front: bool,
+    /// The window came to the front in this frame.
+    pub returned: bool,
     /// The modifiers held now.
     pub mods: Mods,
     pub maximized: bool,
@@ -266,7 +275,9 @@ pub struct State {
     /// What an input method has put together so far and may still change.
     pub preedit: String,
     pub heard: Vec<Heard>,
-    /// Where a dragged edge is, or what else a part keeps as one number.
+    /// How large the person dragged each panel.
+    pub panels: HashMap<Id, f32>,
+    /// What else a part keeps as one number.
     pub kept: HashMap<Id, f32>,
     /// The numbers a person has not settled on yet, and whether they drag.
     pub settling: HashMap<Id, (i32, bool)>,
@@ -325,9 +336,11 @@ impl State {
         Self {
             text,
             scale: 1.0,
+            times: 1.0,
             size: (0.0, 0.0),
             now: 0.0,
             front: false,
+            returned: false,
             mods: Mods::default(),
             maximized: false,
             fullscreen: false,
@@ -367,6 +380,7 @@ impl State {
             clipboard: Clipboard::default(),
             preedit: String::new(),
             heard: Vec::new(),
+            panels: HashMap::new(),
             kept: HashMap::new(),
             settling: HashMap::new(),
             exact: HashMap::new(),
@@ -445,6 +459,7 @@ impl State {
         self.clicked = None;
         self.double = false;
         self.released = false;
+        self.returned = false;
         self.turned_far = false;
         self.focus_moved = false;
         self.tabbed_from = None;
@@ -511,6 +526,7 @@ impl State {
             }
             Event::Front(front) => {
                 self.front = front;
+                self.returned |= front;
                 if !front {
                     self.held = None;
                     self.trail.push(Trace::Gone);
@@ -1003,14 +1019,48 @@ impl State {
         if Self::front_layer(&self.regions) != Self::front_layer(&self.last) {
             self.again(Duration::ZERO);
         }
-        // What was typed in a field that is gone is not kept.
+        self.tidy();
+        std::mem::take(&mut self.out)
+    }
+    /// Forgets what was typed in a field that is gone, and words that are.
+    pub fn tidy(&mut self) {
         let regions = &self.regions;
         self.fields
             .retain(|id, field| field.stays || regions.iter().any(|region| region.id == *id));
         self.passages
             .retain(|id, _| regions.iter().any(|region| region.id == *id));
-        std::mem::take(&mut self.out)
     }
+
+    /// Changes places with what another page of this window remembers. Two
+    /// pages name their parts alike, and each has its own.
+    pub fn swap(&mut self, other: &mut Remembered) {
+        use std::mem::swap;
+        swap(&mut self.scrolls, &mut other.scrolls);
+        swap(&mut self.tables, &mut other.tables);
+        swap(&mut self.fields, &mut other.fields);
+        swap(&mut self.passages, &mut other.passages);
+        swap(&mut self.panels, &mut other.panels);
+        swap(&mut self.kept, &mut other.kept);
+        swap(&mut self.settling, &mut other.settling);
+        swap(&mut self.exact, &mut other.exact);
+        swap(&mut self.measured, &mut other.measured);
+        swap(&mut self.warmth, &mut other.warmth);
+    }
+}
+
+/// What the parts of one page keep between its frames.
+#[derive(Default)]
+pub struct Remembered {
+    scrolls: HashMap<Id, Scrolled>,
+    tables: HashMap<Id, Memory>,
+    fields: HashMap<Id, Editor>,
+    passages: HashMap<Id, Passage>,
+    panels: HashMap<Id, f32>,
+    kept: HashMap<Id, f32>,
+    settling: HashMap<Id, (i32, bool)>,
+    exact: HashMap<Id, f64>,
+    measured: HashMap<Id, Vec<f32>>,
+    warmth: HashMap<Id, (f32, f64)>,
 }
 
 /// [`State`] behind a shared reference, which is how the page is handed to an

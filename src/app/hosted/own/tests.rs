@@ -14,6 +14,7 @@ use crate::components::menu::{Item as MenuItem, Menu};
 use crate::design::icons::Icon;
 use crate::design::typography::Token;
 use crate::surface::*;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,7 +27,7 @@ const AREA: Rect = Rect {
 };
 
 pub struct Bench {
-    pub core: Core,
+    pub core: Rc<Core>,
     now: f64,
     /// The seconds from one frame to the next.
     pub pace: f64,
@@ -37,7 +38,7 @@ impl Bench {
     pub fn new() -> Self {
         crate::design::palette::set_current_theme(0);
         Self {
-            core: Core::new(Text::new(&[]), Waker(Arc::new(|| {}))),
+            core: Rc::new(Core::new(Text::new(), Waker(Arc::new(|| {})))),
             now: 0.0,
             pace: 1.0,
             size: SIZE,
@@ -53,7 +54,7 @@ impl Bench {
         self.out = self.core.frame(self.size, 1.0, self.now, draw);
     }
     pub fn frame(&mut self, events: &[Event], draw: impl FnOnce(&Context<'_>)) {
-        self.draw(events, |core| draw(&Context(core)));
+        self.draw(events, |core| draw(&Context(core, None)));
     }
     pub fn page(&mut self, events: &[Event], disabled: bool, draw: impl FnOnce(&mut Ui<'_>)) {
         self.frame(events, |ctx| ctx.body(disabled, draw));
@@ -331,7 +332,7 @@ fn text_starts_or_ends_at_its_point_and_an_own_colour_is_kept() {
 
 /// A page like Snake's: a band with a button, a body and a sheet over them.
 #[derive(Default)]
-struct Game {
+pub struct Game {
     open: bool,
     presses: usize,
     keys: usize,
@@ -390,37 +391,51 @@ impl App for Game {
     }
 }
 
-struct Played {
-    bench: Bench,
+/// An app in its window.
+pub struct Played<A = Game> {
+    pub bench: Bench,
     shell: Shell,
-    game: Game,
+    pub game: A,
 }
 impl Played {
     fn new() -> Self {
+        Self::of(Game::default())
+    }
+}
+impl<A: App> Played<A> {
+    pub fn of(game: A) -> Self {
+        let mut played = Self::on(Bench::new(), game);
+        played.go(&[]);
+        played
+    }
+    /// The same in a window the app already started in.
+    pub fn on(bench: Bench, game: A) -> Self {
         let fleet = Store::ephemeral(crate::design::theme::fleet_schema());
         let spec = AppSpec {
             name: "Game",
             ..AppSpec::default()
         };
-        let mut played = Self {
-            bench: Bench::new(),
-            shell: Shell::new(spec, fleet, true, 1.0),
-            game: Game::default(),
-        };
-        played.go(&[]);
-        played
+        Self {
+            bench,
+            shell: Shell::new(spec, fleet, true),
+            game,
+        }
+    }
+    /// One frame, as it is first described.
+    pub fn once(&mut self, events: &[Event]) {
+        let (shell, game) = (&mut self.shell, &mut self.game);
+        self.bench.draw(events, |core| shell.frame(core, game));
     }
     /// Takes `events` and settles, as the window does.
-    fn go(&mut self, events: &[Event]) {
+    pub fn go(&mut self, events: &[Event]) {
         let mut events = events;
         for _ in 0..4 {
-            let (shell, game) = (&mut self.shell, &mut self.game);
-            self.bench.draw(events, |core| shell.frame(core, game));
+            self.once(events);
             events = &[];
         }
         assert!(!self.bench.out.unsettled, "it never settles");
     }
-    fn click(&mut self, name: &str) {
+    pub fn click(&mut self, name: &str) {
         let on = over(&self.bench.named(name));
         self.go(&[on, DOWN, UP]);
     }

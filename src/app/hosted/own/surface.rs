@@ -2,14 +2,18 @@
 use super::brush::{overlap, Anchor, Brush, END, MIDDLE, START};
 use super::colors;
 use super::core::{Kind, Response};
+use super::facets::{Corner, Facets};
 use super::input::Button;
 use super::pane::Pane;
-use super::text::Face;
+use super::raster::around;
+use super::text::{Face, Run};
 use crate::design::{palette, typography::Token};
 use crate::surface::{
-    Canvas, Grab, Ink, Pictures, Point, Pointer, Press, Readout, Rect, Side, Stroke, Style,
-    Surface, Tile, Tone,
+    Canvas, Grab, Ink, Letters, Pictures, Point, Pointer, Press, Readout, Rect, Side, Stroke,
+    Style, Surface, Tile, Tone,
 };
+use std::rc::Rc;
+use std::sync::Arc;
 
 impl Surface for Pane<'_> {
     fn bounds(&self) -> Rect {
@@ -113,6 +117,7 @@ impl Pictures for Pane<'_> {
         let wheel = self.wheel(&response);
         self.core.with(|s| {
             let began = s.pressed_now();
+            let dragged = s.dragged(id).is_some();
             let moved = response.drag.map_or((0.0, 0.0), |_| s.moved);
             let strayed = s.kept.entry(id).or_default();
             if began {
@@ -123,6 +128,7 @@ impl Pictures for Pane<'_> {
                 hover: response.hover,
                 click: response.click.filter(|_| *strayed <= STRAY),
                 double_clicked: response.double && *strayed <= STRAY,
+                dragged,
                 moved,
                 wheel,
                 zoom: response.hover.map_or(1.0, |_| s.zoom),
@@ -170,7 +176,72 @@ impl Brush<'_> {
     }
 }
 
+/// The point of a line of text that is put on the point given.
+fn anchor((across, down): (Side, Side)) -> Anchor {
+    let part = |side| match side {
+        Side::Start => 0.0,
+        Side::Middle => 0.5,
+        Side::End => 1.0,
+    };
+    (part(across), part(down))
+}
+
+impl Brush<'_> {
+    /// A line in a face the app brought. One the face has no picture for is in
+    /// the interface's own, which writes any script.
+    fn lettered(&self, letters: Letters<'_>, text: &str) -> Rc<Run> {
+        let face = Face::plain(letters.size);
+        if self.core.with(|s| s.text.has_face(letters.face)) {
+            let run = self.lay_out_in(letters.face, face, text, None);
+            if !run.missing {
+                return run;
+            }
+        }
+        self.lay_out(face, text, None)
+    }
+}
+
 impl Canvas for Brush<'_> {
+    fn bounds(&self) -> Rect {
+        self.clip
+    }
+    fn within(&mut self, rect: Rect, paint: &mut dyn FnMut(&mut dyn Canvas)) {
+        paint(&mut Brush::within(*self, rect));
+    }
+    fn blend(&mut self, corners: &[(Point, Ink)], triangles: &[[u32; 3]]) {
+        let scale = self.core.with(|s| s.scale);
+        let corner = |&(at, ink): &(Point, Ink)| Corner {
+            at: (at.x * scale, at.y * scale),
+            paint: colors::paint(colors::of(ink)),
+            on: (0.0, 0.0),
+        };
+        let there = |t: &&[u32; 3]| t.iter().all(|&i| (i as usize) < corners.len());
+        let corners: Vec<Corner> = corners.iter().map(corner).collect();
+        let points: Vec<_> = corners.iter().map(|corner| corner.at).collect();
+        self.facets(Arc::new(Facets {
+            triangles: triangles.iter().filter(there).copied().collect(),
+            bounds: around(&points, 1.0),
+            picture: None,
+            corners,
+        }));
+    }
+    fn letter(
+        &mut self,
+        at: Point,
+        sides: (Side, Side),
+        letters: Letters<'_>,
+        text: &str,
+        ink: Ink,
+    ) -> Rect {
+        let run = self.lettered(letters, text);
+        let place = run.around(at, anchor(sides));
+        self.put(&run, Point::new(place.x, place.y), colors::of(ink));
+        place
+    }
+    fn measure_letters(&mut self, letters: Letters<'_>, text: &str) -> (f32, f32) {
+        let run = self.lettered(letters, text);
+        (run.width, run.height)
+    }
     fn fill(&mut self, rect: Rect, radius: f32, ink: Ink) {
         Brush::fill(self, rect, radius, colors::of(ink));
     }
@@ -214,14 +285,8 @@ impl Canvas for Brush<'_> {
         text: &str,
         ink: Ink,
     ) {
-        let part = |side| match side {
-            Side::Start => 0.0,
-            Side::Middle => 0.5,
-            Side::End => 1.0,
-        };
         let face = Face::scaled(token(style), scale);
-        let anchor = (part(sides.0), part(sides.1));
-        Brush::text(self, at, anchor, face, text, colors::of(ink));
+        Brush::text(self, at, anchor(sides), face, text, colors::of(ink));
     }
     fn measure_scaled(&mut self, style: Style, scale: f32, text: &str) -> (f32, f32) {
         let run = self.lay_out(Face::scaled(token(style), scale), text, None);

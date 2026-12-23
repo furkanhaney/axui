@@ -215,7 +215,7 @@ fn build_entries(
 
 // Launcher is the summoned switching surface, never a destination in another
 // switcher. Match only its identities, not generic third-party "launcher" names.
-fn is_launcher(class: &str) -> bool {
+pub(in crate::app) fn is_launcher(class: &str) -> bool {
     let class = class.trim().to_ascii_lowercase();
     matches!(
         class.strip_suffix(".desktop").unwrap_or(&class),
@@ -226,7 +226,7 @@ fn is_launcher(class: &str) -> bool {
 // Native hosts may report the full application ID or an unqualified WM_CLASS.
 // Never infer ownership from the focused bit or the window title: both can refer
 // to another window by the time an asynchronous snapshot reaches the popup.
-fn belongs_to_host(class: &str, app_id: &str) -> bool {
+pub(in crate::app) fn belongs_to_host(class: &str, app_id: &str) -> bool {
     let class = class.trim().to_ascii_lowercase();
     let class = class.strip_suffix(".desktop").unwrap_or(&class);
     let app_id = app_id.trim().to_ascii_lowercase();

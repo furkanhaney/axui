@@ -11,7 +11,7 @@ use super::text::{Face, Text, WIDEST};
 use crate::app::hosted::{Key, Shortcut, Span};
 use crate::design::palette::{self, Color};
 use crate::design::typography::{veil, Token};
-use crate::surface::{Point, Rect};
+use crate::surface::{Point, Rect, Side};
 use crate::text::unicode::{word_segments, Layout, LayoutOptions, Look, Presentation};
 use std::ops::Range;
 use std::rc::Rc;
@@ -63,6 +63,8 @@ struct Made {
     looks: Vec<Look>,
     options: LayoutOptions,
     fonts: u64,
+    /// Where each row stands in a width it wraps to.
+    side: Side,
     light: bool,
 }
 
@@ -70,7 +72,7 @@ impl Passage {
     fn new(text: &mut Text, mut made: Made) -> Self {
         let mut layout = text.inked(&made.words, made.options, &made.looks);
         made.fonts = text.fonts();
-        layout.align_left(text.system());
+        layout.align(text.system(), super::text::aligned(made.side));
         Self::laid_out(text, made, layout)
     }
     /// This passage made anew, or only broken elsewhere if just its width is
@@ -85,7 +87,10 @@ impl Passage {
         Self::laid_out(text, made, self.layout)
     }
     fn laid_out(text: &mut Text, made: Made, mut layout: Layout) -> Self {
-        let size = layout.total_size(text.system());
+        let mut size = layout.total_size(text.system());
+        if made.side != Side::Start {
+            size[0] = made.options.width;
+        }
         let count = (size[1] / SLAB).ceil() as usize;
         Self {
             made,
@@ -197,6 +202,16 @@ fn looks(pieces: &[Piece<'_>], size: f32) -> (String, Vec<Look>, Vec<Range<usize
 
 /// Answers the number of the link that was followed.
 pub fn show(pane: &mut Pane<'_>, face: Face, pieces: &[Piece<'_>], reveal: bool) -> Option<usize> {
+    show_on(pane, face, Side::Start, pieces, reveal)
+}
+/// [`show`] with every row on one side of the room.
+pub fn show_on(
+    pane: &mut Pane<'_>,
+    face: Face,
+    side: Side,
+    pieces: &[Piece<'_>],
+    reveal: bool,
+) -> Option<usize> {
     let core = pane.core;
     let own = pane.next_id();
     let size = (face.size * core.with(|s| s.scale)).max(1.0);
@@ -213,6 +228,8 @@ pub fn show(pane: &mut Pane<'_>, face: Face, pieces: &[Piece<'_>], reveal: bool)
             looks,
             options: options(s, face, wrap),
             fonts: s.text.fonts(),
+            // Without a width to stand in, a side says nothing.
+            side: wrap.map_or(Side::Start, |_| side),
             light,
         };
         let passage = match s.passages.remove(&own) {

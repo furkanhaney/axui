@@ -131,24 +131,30 @@ impl Pane<'_> {
         rect
     }
 
-    fn sliding(&mut self, name: &str, draw: Draw<'_>) {
+    fn sliding(&mut self, name: &str, bar: bool, draw: Draw<'_>) {
         let own = id(self.id, ("sliding", name));
-        // As tall as its content was the last time.
-        let tall = self.expected(own).get(1).copied().unwrap_or(0.0);
+        // As tall as its content was the last time, and the bar under it.
+        let known = self.expected(own);
+        let [wide, tall] = [0, 1].map(|i| known.get(i).copied().unwrap_or(0.0));
         let room = self.flow.open((0.0, tall));
+        let under = if bar && wide > room.width + 0.5 {
+            BAR_WIDTH
+        } else {
+            0.0
+        };
         let room = Rect {
-            height: tall,
+            height: tall + under,
             ..room
         };
         let ways = Ways {
             across: true,
             down: false,
-            bar: Bar::Hidden,
+            bar: if bar { Bar::Plain } else { Bar::Hidden },
             sticks: false,
         };
         // A page lays a row out in it, so it needs no row of its own.
         let (width, height) = scroll::show(self, own, room, ways, &mut |pane| draw(pane));
-        self.flow.place(width.min(room.width), height);
+        self.flow.place(width.min(room.width), height + under);
     }
 
     /// A part `height` tall that scrolls down; less when `shrink` and its
@@ -281,7 +287,7 @@ impl Pane<'_> {
                     }
                 });
             }
-            Nest::Sliding(name) => self.sliding(name, draw),
+            Nest::Sliding { id, bar } => self.sliding(id, bar, draw),
             Nest::Scroll { id, height, shrink } => {
                 let bar = if shrink { Bar::Full } else { Bar::Plain };
                 self.scrolling(id, height, Ways::down(bar), shrink, draw);

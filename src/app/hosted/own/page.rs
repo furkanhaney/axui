@@ -1,9 +1,9 @@
-//! One window's page: [`Page`] over [`Core`], and what an app asks while it
-//! starts.
-use super::core::{id, Core, Shot};
+//! One window's page: [`Page`] over [`Core`].
+use super::brush::Brush;
+use super::core::{id, layer, Core, Shot};
 use super::{explorer, filters, notices, sheet, sidebar, tabs};
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
-use crate::app::hosted::backend::{Draw, Field, Page, Panel, Start};
+use crate::app::hosted::backend::{Draw, Field, Page, Panel};
 use crate::app::hosted::{
     Held, Image, Input, Key, KeyMove, Notice, OpenTab, Shortcut, Thing, Typed, Waker,
 };
@@ -14,7 +14,7 @@ use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::tabs::{TabMenu, TabRailResponse};
 use crate::design::icons::Icon;
 use crate::design::{palette, theme::Theme};
-use std::collections::BTreeMap;
+use crate::surface::Canvas;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -69,6 +69,31 @@ impl Page for Core {
     fn set_theme(&self, theme: Theme) {
         palette::set_current_theme(theme.id());
         self.with(|s| s.again(Duration::ZERO));
+    }
+    fn set_palette(&self, id: u8) {
+        palette::set_current_theme(id);
+        self.with(|s| s.again(Duration::ZERO));
+    }
+    fn zoom(&self) -> f32 {
+        self.with(|s| s.times)
+    }
+    fn set_zoom(&self, times: f32) {
+        // One that is no size at all would leave no window to undo it in.
+        if times.is_finite() && times > 0.0 {
+            self.with(|s| {
+                s.times = times;
+                s.again(Duration::ZERO);
+            });
+        }
+    }
+    fn density(&self) -> f32 {
+        self.with(|s| s.scale)
+    }
+    /// The name tells one such picture from another where they have layers of
+    /// their own; here the later one is over the earlier.
+    fn paint_over(&self, _id: &str, paint: &mut dyn FnMut(&mut dyn Canvas)) {
+        let window = self.with(|s| s.window());
+        self.on_layer(layer::OVER, || paint(&mut Brush::new(self, window)));
     }
     fn close(&self) {
         self.with(|s| s.out.close = true);
@@ -202,16 +227,5 @@ impl Page for Core {
     }
     fn sidebar_file(&self, path: &std::path::Path) {
         self.with(|s| s.sidebar_file = Some(path.to_path_buf()));
-    }
-}
-
-/// What the app saved the last time it ran.
-pub struct Starting<'a>(pub &'a BTreeMap<String, String>);
-impl Start for Starting<'_> {
-    fn saved(&self, key: &str) -> Option<String> {
-        self.0.get(key).cloned()
-    }
-    fn set_theme(&self, theme: Theme) {
-        palette::set_current_theme(theme.id());
     }
 }

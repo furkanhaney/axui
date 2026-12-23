@@ -9,7 +9,7 @@ const FINE: f32 = 256.0;
 /// Corners further away than this are brought nearer, to keep sums in range.
 const FAR: f32 = 1_000_000.0;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Corner {
     pub at: (f32, f32),
     pub paint: Paint,
@@ -41,6 +41,14 @@ fn keeps(a: Fixed, b: Fixed) -> bool {
 }
 
 impl Facets {
+    /// Whether both draw the same. One a page keeps is known at once; one it
+    /// makes anew each frame is compared.
+    pub fn same(a: &Arc<Self>, b: &Arc<Self>) -> bool {
+        let bare = |facets: &Self| facets.picture.is_none();
+        let alike = || a.triangles == b.triangles && a.corners == b.corners;
+        Arc::ptr_eq(a, b) || bare(a) && bare(b) && alike()
+    }
+
     pub fn draw(&self, pixels: &mut Pixels, clip: Area, strength: u8) {
         let clip = clip.and(self.bounds).and(pixels.area());
         if clip.is_empty() {
@@ -100,7 +108,15 @@ impl Facets {
                 let mut paint = if flat {
                     a.paint
                 } else {
-                    [0, 1, 2, 3].map(|i| mix(&|c| f32::from(c.paint[i])).round() as u8)
+                    // A corner nothing shows at lends the others none of its
+                    // colour.
+                    let strong = |c: &Corner| f32::from(c.paint[3]);
+                    let whole = mix(&strong);
+                    let part = |i: usize| mix(&|c| f32::from(c.paint[i]) * strong(c));
+                    [0, 1, 2, 3].map(|i| match i {
+                        3 => whole.round() as u8,
+                        i => (part(i) / whole.max(f32::EPSILON)).round() as u8,
+                    })
                 };
                 if let Some((picture, size, squares)) = worn {
                     let (u, v) = (mix(&|c| c.on.0) * size, mix(&|c| c.on.1) * size);

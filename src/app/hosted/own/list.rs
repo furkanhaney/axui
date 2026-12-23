@@ -39,7 +39,7 @@ impl PartialEq for Shape {
             (Self::Picture(a, p, c), Self::Picture(b, q, d)) => {
                 Arc::ptr_eq(a, b) && p == q && c == d
             }
-            (Self::Facets(a), Self::Facets(b)) => Arc::ptr_eq(a, b),
+            (Self::Facets(a), Self::Facets(b)) => Facets::same(a, b),
             // Masks are cached, so the same text is the same mask.
             (Self::Text(a, p, _), Self::Text(b, q, _)) => Rc::ptr_eq(a, b) && p == q,
             _ => false,

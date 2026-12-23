@@ -1,6 +1,8 @@
 //! What an app keeps between runs: one small file of names and values in the
 //! app's data directory, beside the desktop's own.
-use std::collections::BTreeMap;
+use super::core::{Id, State};
+use super::scroll::Scrolled;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 #[derive(Default)]
@@ -37,6 +39,32 @@ impl Kept {
         std::fs::write(&new, serde_json::to_vec_pretty(&self.values)?)?;
         std::fs::rename(new, path)
     }
+}
+
+/// The name the window's own layout is kept under, among the app's values.
+pub const LAYOUT: &str = "axui.layout";
+
+/// Where the page is scrolled and how wide its panels were left. The parts'
+/// names are numbers that a newer build may give otherwise; what it does not
+/// know then starts as it was made.
+pub fn layout(s: &State) -> String {
+    let scrolls = s.scrolls.iter();
+    let scrolls: BTreeMap<Id, [f32; 3]> = scrolls
+        .filter_map(|(&id, scrolled)| Some((id, scrolled.kept()?)))
+        .collect();
+    let panels: BTreeMap<Id, f32> = s.panels.iter().map(|(&id, &size)| (id, size)).collect();
+    serde_json::to_string(&(scrolls, panels)).unwrap_or_default()
+}
+pub fn restore(s: &mut State, layout: &str) {
+    type Layout = (HashMap<Id, [f32; 3]>, HashMap<Id, f32>);
+    let Ok((scrolls, panels)) = serde_json::from_str::<Layout>(layout) else {
+        return;
+    };
+    let scrolls = scrolls.into_iter();
+    s.scrolls = scrolls
+        .map(|(id, kept)| (id, Scrolled::from_kept(kept)))
+        .collect();
+    s.panels = panels;
 }
 
 /// The file for an app, where the desktop's toolkit keeps its own.

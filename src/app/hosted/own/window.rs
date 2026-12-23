@@ -2,9 +2,9 @@
 //! between.
 use super::core::{Command, Core, Output, Shot};
 use super::editor::Typing;
+use super::guests::{Starting, Values};
 use super::input::{Button, Cursor, Event, Press};
 use super::keys;
-use super::page::Starting;
 use super::saved::{self, Kept};
 use super::shell::Shell;
 use super::text::Text;
@@ -13,8 +13,8 @@ use crate::app::hosted::{App, By, Context, Host, Saved, Waker};
 use crate::app::runtime::{AppSpec, Harness};
 use crate::design::{palette, theme::Theme};
 use crate::surface::Point;
-use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -46,7 +46,7 @@ struct Running<A, B> {
     /// Taken once there is a window.
     build: Option<B>,
     app: Option<A>,
-    core: Core,
+    core: Rc<Core>,
     shell: Shell,
     kept: Kept,
     saved: Instant,
@@ -78,9 +78,14 @@ pub fn run<A: App + 'static>(
         palette::install_host_palettes(palettes);
     }
     palette::set_current_theme(Theme::default().id());
-    let fonts: Vec<&[u8]> = spec.fonts.iter().map(|face| face.bytes).collect();
+    let core = Rc::new(Core::new(Text::new(), waker));
+    core.with(|s| {
+        s.times = harness.zoom.unwrap_or(1.0);
+        for face in spec.fonts {
+            s.text.add_face(face.family, face.bytes.to_vec());
+        }
+    });
     let fleet = crate::design::theme::open_fleet_store();
-    let zoom = harness.zoom.unwrap_or(1.0);
     // A harness run leaves nothing behind and finds nothing.
     let path = saved::path(spec.app_id).filter(|_| !harness.is_harness);
     let mut running = Running {
@@ -88,8 +93,8 @@ pub fn run<A: App + 'static>(
         args,
         build: Some(build),
         app: None,
-        core: Core::new(Text::new(&fonts), waker),
-        shell: Shell::new(spec, fleet, !harness.compact, zoom),
+        core,
+        shell: Shell::new(spec, fleet, !harness.compact),
         harness,
         kept: Kept::open(path),
         saved: Instant::now(),
@@ -165,7 +170,7 @@ fn attributes(spec: &AppSpec, harness: &Harness, size: [f32; 2]) -> WindowAttrib
 impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
     fn scale(&self) -> f32 {
         let screen = self.view.as_ref().map(|view| view.window.scale_factor());
-        screen.unwrap_or(1.0) as f32 * self.shell.zoom
+        screen.unwrap_or(1.0) as f32 * self.core.with(|s| s.times)
     }
 
     fn redraw(&self) {
@@ -181,11 +186,21 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
 
     fn save(&mut self) {
         self.saved = Instant::now();
-        let Some(app) = &self.app else { return };
-        let mut values = BTreeMap::new();
-        app.save(&mut Saved(Box::new(|key, value| {
-            values.insert(key.to_owned(), value);
-        })));
+        let Some(app) = &mut self.app else { return };
+        // Over what there is: a guest that is not open now keeps its own.
+        let mut values = self.kept.values.clone();
+        let mut saved = Saved(Box::new(Values(&mut values)));
+        app.save(&mut saved);
+        for guest in app.guests() {
+            guest.save(&mut saved);
+        }
+        drop(saved);
+        if app.keeps_layout() {
+            let layout = self.core.with(|s| saved::layout(s));
+            values.insert(saved::LAYOUT.to_owned(), layout);
+        } else {
+            values.remove(saved::LAYOUT);
+        }
         if let Err(error) = self.kept.save(values) {
             eprintln!("{}: could not save: {error}", self.spec.name);
         }
@@ -210,14 +225,12 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
             s.maximized = maximized;
             s.fullscreen = full;
         });
+        let screen = |view: &View| view.window.scale_factor() as f32;
+        let screen = self.view.as_ref().map_or(1.0, screen);
         let mut asked = Output::default();
         for _ in 0..TRIES {
             let Some(app) = &mut self.app else { break };
-            let scale = self.shell.zoom
-                * self
-                    .view
-                    .as_ref()
-                    .map_or(1.0, |view| view.window.scale_factor() as f32);
+            let scale = screen * self.core.with(|s| s.times);
             let points = (width as f32 / scale, height as f32 / scale);
             let now = self.opened.elapsed().as_secs_f64();
             let shell = &mut self.shell;
@@ -227,6 +240,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
             // What an earlier try asked for still counts.
             asked = Output {
                 close: asked.close || output.close,
+                agreed: asked.agreed || output.agreed,
                 command: output.command.or(asked.command),
                 title: output.title.or(asked.title),
                 fullscreen: output.fullscreen.or(asked.fullscreen),
@@ -281,7 +295,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
             self.redraw();
         }
         self.next = output.again.map(|delay| start + delay.max(FRAME));
-        if output.close && self.may_close() {
+        if output.close && (output.agreed || self.may_close()) {
             events.exit();
         } else if self
             .app
@@ -462,7 +476,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
             // Settings may have changed the theme while this was behind.
             self.shell.refresh();
             if let Some(app) = &mut self.app {
-                app.on_activate(&Context(&self.core));
+                app.on_activate(&Context(&*self.core, None));
             }
         }
     }
@@ -481,12 +495,20 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
             Err(error) => return self.fail(events, error),
         }
         if let Some(build) = self.build.take() {
-            let start = Starting(&self.kept.values);
-            self.app = Some(build(
+            let start = Starting {
+                core: &self.core,
+                values: &self.kept.values,
+            };
+            let app = build(
                 &Host(&start),
                 self.harness.clone(),
                 std::mem::take(&mut self.args),
-            ));
+            );
+            let layout = self.kept.values.get(saved::LAYOUT);
+            if let Some(layout) = layout.filter(|_| app.keeps_layout()) {
+                self.core.with(|s| saved::restore(s, layout));
+            }
+            self.app = Some(app);
         }
         self.redraw();
     }
@@ -562,6 +584,9 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
     fn exiting(&mut self, _: &ActiveEventLoop) {
         self.save();
         if let Some(app) = &mut self.app {
+            for guest in app.guests() {
+                guest.on_exit();
+            }
             app.on_exit();
         }
     }

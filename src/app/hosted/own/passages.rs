@@ -1,4 +1,5 @@
 //! Text in any script, kept to one side of its room.
+use super::brush::Brush;
 use super::core::Kind;
 use super::pane::Pane;
 use super::prose::{self, Piece};
@@ -9,13 +10,20 @@ use std::rc::Rc;
 
 fn laid(pane: &Pane<'_>, passage: &Passage<'_>, width: f32) -> (Rc<Run>, bool) {
     let face = Face::scaled(passage.style, passage.scale.max(0.1));
-    let brush = pane.brush();
+    // Each row keeps to the passage's side of the room.
+    let brush = Brush {
+        side: passage.side,
+        letters: Some(super::colors::of(passage.ink)),
+        ..pane.brush()
+    };
     if passage.lines == usize::MAX {
         return (brush.lay_out(face, passage.text, Some(width)), false);
     }
     // One line is wrapped, too: only so is what does not fit known by words.
     brush.shortened(face, passage.text, width, passage.lines.max(1))
 }
+/// Where a run starts. Rows that wrap have their side within it already; one
+/// line on its own is only as wide as its words.
 fn aside(room: Rect, width: f32, side: Side) -> f32 {
     let spare = room.width - width;
     room.x
@@ -32,7 +40,8 @@ pub fn passage(pane: &mut Pane<'_>, passage: &Passage<'_>) {
     let (run, _) = laid(pane, passage, width);
     if run.cut {
         let face = Face::scaled(passage.style, passage.scale.max(0.1));
-        prose::show(pane, face, &[Piece::plain(passage.text, ink)], false);
+        let words = [Piece::plain(passage.text, ink)];
+        prose::show_on(pane, face, passage.side, &words, false);
         return;
     }
     let rect = pane.flow.place(width, run.height);

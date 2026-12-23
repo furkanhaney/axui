@@ -502,9 +502,14 @@ impl Editor {
         } else {
             self.document.selection()
         };
+        let ink = if hint { pal.fg_faint } else { pal.fg };
         // The desktop weighs the letters of a whole document for the ground they
-        // are on, as it does a label's; those of its fields it leaves as they are.
-        let light = !style.tabs || pal.is_light;
+        // are on, as it does a label's, and those of a field for their own ink.
+        let light = if style.tabs {
+            pal.is_light
+        } else {
+            super::text::dark(ink)
+        };
         self.redraw(brush, chosen, words, light);
         let Some((laid, drawn)) = self.laid.as_ref().zip(self.drawn.as_ref()) else {
             return;
@@ -520,7 +525,6 @@ impl Editor {
         if let Some(ground) = &drawn.ground {
             inside.stamp(ground, corner, "".into(), pal.accent_soft);
         }
-        let ink = if hint { pal.fg_faint } else { pal.fg };
         inside.stamp(&drawn.ink, corner, read, ink);
         if !has {
             return;

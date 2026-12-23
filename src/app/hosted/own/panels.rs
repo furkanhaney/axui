@@ -130,7 +130,7 @@ impl Core {
 
     /// A panel down a side that scrolls and whose edge can be dragged.
     fn drawer(&self, own: Id, wall: Wall, width: f32, (least, most): (f32, f32), draw: Draw<'_>) {
-        let kept = self.with(|s| s.kept.get(&own).copied());
+        let kept = self.with(|s| s.panels.get(&own).copied());
         let width = kept.unwrap_or(width).clamp(least, most.max(least));
         let rect = self.take(wall, width);
         let pal = palette::current();
@@ -146,7 +146,7 @@ impl Core {
 
     /// A panel under the page, as tall as the person dragged it.
     fn foot(&self, own: Id, height: f32, (least, most): (f32, f32), draw: Draw<'_>) {
-        let kept = self.with(|s| s.kept.get(&own).copied());
+        let kept = self.with(|s| s.panels.get(&own).copied());
         let height = kept.unwrap_or(height).clamp(least, most.max(least));
         let rect = self.take(Wall::Bottom, height);
         self.ground(rect, Wall::Bottom, palette::current().panel);
@@ -196,7 +196,7 @@ impl Core {
                 Wall::Bottom => (rect.bottom() - at.y, rect.height),
             };
             self.with(|s| {
-                s.kept.insert(own, wanted.clamp(least, most));
+                s.panels.insert(own, wanted.clamp(least, most));
                 s.out.unsettled |= wanted.clamp(least, most) != size;
             });
         }

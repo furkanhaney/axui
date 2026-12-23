@@ -51,6 +51,23 @@ pub struct Scrolled {
     pub at: (f32, f32),
     /// The furthest it could go down the last time.
     most: f32,
+    /// Where it was when the app last closed, until its content is there to be
+    /// scrolled so far.
+    wanted: Option<(f32, f32)>,
+}
+impl Scrolled {
+    /// What is kept between runs, if it was scrolled at all.
+    pub fn kept(&self) -> Option<[f32; 3]> {
+        let at = self.wanted.unwrap_or(self.at);
+        (at != (0.0, 0.0)).then_some([at.0, at.1, self.most])
+    }
+    pub fn from_kept([across, down, most]: [f32; 3]) -> Self {
+        Self {
+            at: (across, down),
+            most,
+            wanted: Some((across, down)),
+        }
+    }
 }
 
 /// Draws `draw` in `room`, scrolled. Its flow has no end in the directions it
@@ -210,6 +227,11 @@ pub fn show(
             next.0 = rails(pane, own, foot, false, bar, most.0, inner.width, next.0);
         }
     }
+    // Its content has the size it had before, so this is all there is of it.
+    let there = (size.0 - known.0).abs().max((size.1 - known.1).abs()) < 0.1;
+    if let Some(wanted) = was.wanted {
+        next = wanted;
+    }
     let next = (next.0.clamp(0.0, most.0), next.1.clamp(0.0, most.1));
     core.with(|s| {
         // Shown where it now is, not where it was: the page is laid out again.
@@ -217,6 +239,7 @@ pub fn show(
         let now = Scrolled {
             at: next,
             most: most.1,
+            wanted: was.wanted.filter(|_| !there),
         };
         s.scrolls.insert(own, now);
     });
