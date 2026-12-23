@@ -53,7 +53,8 @@ pub fn to_hex(rgba: [u8; 4]) -> String {
     }
 }
 
-/// Edit a straight RGBA colour, including alpha, with named channel fields.
+/// Edit a straight RGBA colour, including alpha, with a picture to pick from
+/// and named channel fields.
 ///
 /// Opening or drawing the picker preserves the original bytes, including RGB
 /// behind zero alpha. Editing never passes through premultiplied colour storage.
@@ -66,8 +67,7 @@ pub fn color_field(
     field(ui, rgba, name, false)
 }
 
-/// [`color_field`] for a colour that cannot be seen through, with a picture to
-/// pick from as well as the channels.
+/// [`color_field`] for a colour that cannot be seen through.
 #[cfg(feature = "app")]
 pub(crate) fn opaque_color_field(
     ui: &mut egui::Ui,
@@ -92,12 +92,13 @@ fn field(
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.label(to_hex(*rgba));
-            if opaque {
-                use egui::widgets::color_picker::{color_picker_color32, Alpha};
-                let mut picked = to_color32(*rgba);
-                if color_picker_color32(ui, &mut picked, Alpha::Opaque) {
-                    *rgba = [picked.r(), picked.g(), picked.b(), 255];
-                }
+            use egui::widgets::color_picker::{color_picker_color32, Alpha};
+            // It gets the colour as if it were solid: seen through, its bytes
+            // would come back changed.
+            let [r, g, b, _] = *rgba;
+            let mut picked = Color32::from_rgb(r, g, b);
+            if color_picker_color32(ui, &mut picked, Alpha::Opaque) {
+                rgba[..3].copy_from_slice(&picked.to_array()[..3]);
             }
             let shown = if opaque { 3 } else { 4 };
             for (label, channel) in ["Red", "Green", "Blue", "Alpha"]

@@ -138,11 +138,21 @@ pub fn lay(ui: &mut egui::Ui, how: Nest<'_>, draw: Draw<'_>) {
         }
         Nest::Tip(tip) => {
             let met = components::told::so_far(ui);
-            let shown = ui.scope(|ui| draw(ui)).response;
+            let (rect, id) = if ui.layout().main_wrap() {
+                // Its parts go on to the next line by themselves, which they
+                // would not do in a part of their own.
+                draw(ui);
+                (components::told::room_since(ui, met), ui.id().with(met))
+            } else {
+                let shown = ui.scope(|ui| draw(ui)).response;
+                (shown.rect, shown.id)
+            };
             components::told::describe_one(ui, met, tip);
             // Over the content, or a button in it would keep the pointer to itself.
-            ui.interact(shown.rect, shown.id.with("tip"), Sense::hover())
-                .on_hover_text(tip);
+            if rect.is_positive() {
+                ui.interact(rect, id.with("tip"), Sense::hover())
+                    .on_hover_text(tip);
+            }
         }
         Nest::Sliding { id, bar } => {
             use egui::scroll_area::ScrollBarVisibility as Bar;

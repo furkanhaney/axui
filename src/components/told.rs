@@ -68,6 +68,16 @@ pub(crate) fn so_far(ui: &egui::Ui) -> usize {
         .viewport(|v| v.this_pass.widgets.get_layer(layer).count())
 }
 
+/// The room the parts after the first `met` take together.
+#[cfg(feature = "app")]
+pub(crate) fn room_since(ui: &egui::Ui, met: usize) -> Rect {
+    let layer = ui.layer_id();
+    ui.ctx().viewport(|v| {
+        let parts = v.this_pass.widgets.get_layer(layer).skip(met);
+        parts.fold(Rect::NOTHING, |all, part| all.union(part.rect))
+    })
+}
+
 /// Describes the part drawn after the first `met`, when it is the only one: of
 /// several, none is what the tip is about.
 #[cfg(feature = "app")]

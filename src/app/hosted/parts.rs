@@ -1945,6 +1945,24 @@ impl Ui<'_> {
         self.paint_row(Said::Toggle(on), Spot::Next(width, height), name, paint)
             .clicked
     }
+    /// [`Ui::painted_toggle`] that refuses while there is a reason `why`, as
+    /// [`Ui::action_chip_unless`] does.
+    pub fn painted_toggle_unless(
+        &mut self,
+        why: Option<&str>,
+        width: f32,
+        height: f32,
+        name: &str,
+        on: bool,
+        paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
+    ) -> bool {
+        let Some(why) = why else {
+            return self.painted_toggle(width, height, name, on, paint);
+        };
+        let spot = Spot::Refusing { width, height, why };
+        self.paint_row(Said::Toggle(on), spot, name, paint);
+        false
+    }
     fn paint_button(
         &mut self,
         spot: Spot<'_>,

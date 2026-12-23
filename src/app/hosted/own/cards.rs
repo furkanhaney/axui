@@ -1,6 +1,6 @@
 //! Things to press that the page draws itself, and the card some sit on.
 use super::brush::{Brush, MIDDLE};
-use super::controls::{answer, focus_ring, say, warmth};
+use super::controls::{answer, focus_ring, refuse, say, warmth};
 use super::core::{id, Kind, Response};
 use super::pane::Pane;
 use super::said::Role;
@@ -82,7 +82,9 @@ pub fn painted(
     paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
 ) -> Row {
     let (rect, own) = match *spot {
-        Spot::Next(width, height) | Spot::Card(width, height) => {
+        Spot::Next(width, height)
+        | Spot::Card(width, height)
+        | Spot::Refusing { width, height, .. } => {
             let rect = pane.flow.place(width, height);
             (rect, pane.next_id())
         }
@@ -104,7 +106,7 @@ pub fn painted(
     match spot {
         Spot::Card(..) => lifted(&brush, rect, &response, t),
         Spot::Over { tooltip, .. } => say(pane, rect, &response, tooltip),
-        Spot::Next(..) => {}
+        Spot::Next(..) | Spot::Refusing { .. } => {}
     }
     let row = answer(&response);
     paint(&mut brush.within(rect.inset(-BLEED)), rect, row);
@@ -113,6 +115,9 @@ pub fn painted(
         _ => Radius::Inset,
     };
     focus_ring(&brush, rect, radius.pt(), &response);
+    if let Spot::Refusing { why, .. } = *spot {
+        refuse(pane, own, rect, &response, why);
+    }
     row
 }
 

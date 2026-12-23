@@ -2543,7 +2543,7 @@ impl Parts for egui::Ui {
     ) -> Row {
         let radius = Radius::Inset;
         let (rect, mut r) = match spot {
-            Spot::Next(width, height) => {
+            Spot::Next(width, height) | Spot::Refusing { width, height, .. } => {
                 self.allocate_exact_size(Vec2::new(width, height), Sense::click())
             }
             Spot::Card(width, height) => {
@@ -2579,6 +2579,18 @@ impl Parts for egui::Ui {
         // A card has drawn its own.
         if !matches!(spot, Spot::Card(..)) {
             components::focus_ring(self.painter(), &r, radius);
+        }
+        if let Spot::Refusing { why, .. } = spot {
+            let state = components::Availability::Blocked(components::Blocked {
+                reason: why,
+                remediation: None,
+            });
+            let kind = match said {
+                Said::Choice(_) => WidgetType::RadioButton,
+                Said::Toggle(_) => WidgetType::Checkbox,
+                Said::Button => WidgetType::Button,
+            };
+            components::gate_widget(self, &r, name, &state, kind);
         }
         row
     }
