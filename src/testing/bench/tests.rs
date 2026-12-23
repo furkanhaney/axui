@@ -45,7 +45,7 @@ impl App for Notes {
     }
 }
 /// Runs a test on every backend there is.
-fn on_each(test: impl Fn(&dyn Fn() -> Setup)) {
+pub(super) fn on_each(test: impl Fn(&dyn Fn() -> Setup)) {
     test(&Setup::default);
     #[cfg(feature = "own-backend")]
     test(&|| Setup {
