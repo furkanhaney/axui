@@ -1674,8 +1674,21 @@ impl Ui<'_> {
             icon,
             label,
             selected,
+            folded: false,
         };
         self.0.press(place).clicked
+    }
+    /// [`Ui::nav_item`] on a [`Context::strip`] the person can make narrow.
+    /// `folded` shows only its icon, and the label as its tooltip. It also
+    /// says when it is pointed at, for a page that gets a place ready before
+    /// it is gone to.
+    pub fn nav_row(&mut self, icon: Icon, label: &str, selected: bool, folded: bool) -> Row {
+        self.0.press(Control::Place {
+            icon,
+            label,
+            selected,
+            folded,
+        })
     }
     /// [`Ui::list_item`] with a picture of what kind of thing it is.
     pub fn list_item_with(&mut self, icon: Icon, label: &str, selected: bool) -> bool {

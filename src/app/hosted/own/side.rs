@@ -1,7 +1,7 @@
 //! A pane down the left side that every app has at one width, and that can be
 //! dragged, folded and hidden: the sidebar and the Explorer. Its width and
 //! mode are the ones `components::pane` keeps, in the same file.
-use super::brush::{Brush, Wall};
+use super::brush::Brush;
 use super::core::{id, Core, Id, Kind, Response};
 use super::flow::Flow;
 use super::menu;
@@ -9,6 +9,7 @@ use super::pane::Pane;
 use super::said::Role;
 use crate::app::hosted::backend::Parts as _;
 use crate::app::hosted::Cursor;
+use crate::app::hosted::Wall;
 use crate::components::menu::Item;
 use crate::components::pane::{
     change_mode, load, shown_again, PaneDrag, PaneMode, PaneSpec, HANDLE,

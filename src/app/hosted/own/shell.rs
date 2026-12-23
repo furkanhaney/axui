@@ -1,6 +1,6 @@
 //! What surrounds every app's page: the title bar with its menus and window
 //! buttons, the About sheet, tooltips, and the edges that resize the window.
-use super::brush::{Brush, Wall, MIDDLE, START};
+use super::brush::{Brush, MIDDLE, START};
 use super::controls::focus_ring;
 use super::core::{id, layer, Command, Core, Kind};
 use super::flow::Flow;
@@ -12,6 +12,7 @@ use super::pane::Pane;
 use super::surface::ring;
 use super::{guests, tabs};
 use crate::app::hosted::backend::Page as _;
+use crate::app::hosted::Wall;
 use crate::app::hosted::{App, Context, Key, Shortcut, Ui, WindowTabs};
 use crate::app::prefs::{Store, POLL_INTERVAL};
 use crate::app::runtime::{kit_menus, merge_menus, AppSpec};

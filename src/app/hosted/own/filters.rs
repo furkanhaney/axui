@@ -1,6 +1,6 @@
 //! A band over a page of data: what it is narrowed to, and a search. To the
 //! look of `components::shell`.
-use super::brush::{Brush, Wall};
+use super::brush::Brush;
 use super::controls::{chip, focus_ring, warmth};
 use super::core::{id, layer, Core, Id, Kind};
 use super::fields::{edit, line};
@@ -8,6 +8,7 @@ use super::flow::{Flow, Way};
 use super::icons;
 use super::pane::Pane;
 use crate::app::hosted::Chip;
+use crate::app::hosted::Wall;
 use crate::app::hosted::{Key, Shortcut};
 use crate::components::lerp_color;
 use crate::components::shell::{

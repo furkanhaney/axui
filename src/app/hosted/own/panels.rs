@@ -1,13 +1,13 @@
 //! The parts a window is divided into. Each takes its strip from what the
 //! ones before it left; the body gets the rest.
-use super::brush::{overlap, Brush, Wall};
+use super::brush::{overlap, Brush};
 use super::core::{id, layer, Core, Id, Kind};
 use super::flow::{Flow, Way};
 use super::pane::Pane;
 use super::said::Role;
 use super::scroll::{self, Bar, Ways};
 use crate::app::hosted::backend::{Draw, Panel, Parts as _};
-use crate::app::hosted::{Cursor, Edge, Place};
+use crate::app::hosted::{Cursor, Edge, Place, Strip, Wall};
 use crate::components::page::MARGIN;
 use crate::components::BAND_CONTROL_H;
 use crate::design::geometry::Pad;
@@ -209,6 +209,19 @@ impl Core {
                 ..rect
             }
         };
+        if let Some(wanted) = self.pull(own, rect, wall, grab) {
+            let wanted = wanted.clamp(least, most);
+            let size = if down { rect.height } else { rect.width };
+            self.with(|s| {
+                s.panels.insert(own, wanted);
+                s.out.unsettled |= wanted != size;
+            });
+        }
+    }
+
+    /// The size the person is pulling a strip to by `grab`, a part at its edge.
+    fn pull(&self, own: Id, rect: Rect, wall: Wall, grab: Rect) -> Option<f32> {
+        let down = matches!(wall, Wall::Top | Wall::Bottom);
         let window = self.with(|s| s.window());
         let mut pane = Pane::new(self, id(own, "edge"), Flow::down(window), true);
         let (edge, response) = pane.sense(grab, Kind::Label, "Resize panel", false);
@@ -221,18 +234,35 @@ impl Core {
             };
             pane.show_cursor(grab, cursor);
         }
-        if let Some(at) = response.drag {
-            let (wanted, size) = match wall {
-                Wall::Left => (at.x - rect.x, rect.width),
-                Wall::Right => (rect.right() - at.x, rect.width),
-                Wall::Top => (at.y - rect.y, rect.height),
-                Wall::Bottom => (rect.bottom() - at.y, rect.height),
-            };
-            self.with(|s| {
-                s.panels.insert(own, wanted.clamp(least, most));
-                s.out.unsettled |= wanted.clamp(least, most) != size;
-            });
+        let Some(at) = response.drag else {
+            self.with(|s| s.kept.remove(&edge));
+            return None;
+        };
+        let (reach, size) = match wall {
+            Wall::Left => (at.x - rect.x, rect.width),
+            Wall::Right => (rect.right() - at.x, rect.width),
+            Wall::Top => (at.y - rect.y, rect.height),
+            Wall::Bottom => (rect.bottom() - at.y, rect.height),
+        };
+        // The edge was seldom taken exactly where it is.
+        let off = self.with(|s| *s.kept.entry(edge).or_insert(size - reach));
+        Some((reach + off).max(0.0))
+    }
+
+    /// A strip whose size is the app's.
+    pub fn pulled(&self, own: Id, strip: Strip, draw: Draw<'_>) -> Option<f32> {
+        let wall = strip.wall;
+        let rect = self.take(wall, strip.size.max(0.0));
+        self.fill(rect, super::colors::of(strip.ground));
+        self.group(own, Role::Pane, "", rect, || {
+            draw(&mut Pane::new(self, own, Flow::down(rect), true).clipped(rect));
+        });
+        if strip.ruled {
+            self.rule(rect, wall);
         }
+        let grab = strip.grab(rect);
+        // Over the page, which may have a part right beside a narrow strip.
+        self.on_layer(layer::FLOATING, || self.pull(own, rect, wall, grab))
     }
 
     /// A page's scrolling column, in from the edges, with the bar at the far

@@ -391,6 +391,7 @@ impl Parts for Pane<'_> {
                 icon,
                 label,
                 selected,
+                folded,
             } => {
                 let line = Line {
                     icon: Some(icon),
@@ -398,7 +399,7 @@ impl Parts for Pane<'_> {
                     note: "",
                     indent: 0.0,
                     selected,
-                    folded: false,
+                    folded,
                     fills: true,
                 };
                 controls::answer(&lists::row(self, &line).1)

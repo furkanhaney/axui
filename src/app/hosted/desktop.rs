@@ -8,7 +8,7 @@ use super::{
     App, Button, By, Captured, Caret, Charted, Choice, Colours, Context, Cursor, Divider, Document,
     Edge, Embedded, Entry, FieldResponse, Given, Ground, Handled, Held, Host, Image, Input, Key,
     KeyMove, Landing, Load, Mesh, Notice, OpenTab, Opened, Passage, Piece, Place, Row, Saved,
-    Shortcut, Span, Sweep, Taken, Thing, Touched, Trace, Typed, Ui, Waker, Work,
+    Shortcut, Span, Strip, Sweep, Taken, Thing, Touched, Trace, Typed, Ui, Waker, Work,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::{is_guest, HostContext, HostedApp};
@@ -54,6 +54,7 @@ mod layout;
 mod nests;
 #[cfg(feature = "wgpu")]
 mod scene;
+mod strip;
 mod target;
 mod work;
 use layout::with_tabs;
@@ -859,6 +860,9 @@ impl Page for egui::Context {
     }
     fn record(&self, harness: &mut Harness, seek: &mut dyn FnMut(f64)) -> bool {
         harness.record(self, seek)
+    }
+    fn strip(&self, id: &str, strip: Strip, draw: Draw<'_>) -> Option<f32> {
+        strip::show(self, id, strip, draw)
     }
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>) {
         match panel {
@@ -1845,13 +1849,15 @@ impl Parts for egui::Ui {
                 icon,
                 label,
                 selected,
-            } => {
-                let clicked = components::nav_item_icon(self, label, Some(icon), selected, 0.);
-                return Row {
-                    clicked,
-                    ..Row::default()
-                };
-            }
+                folded,
+            } => components::nav_item_icon_collapsible_response(
+                self,
+                label,
+                Some(icon),
+                selected,
+                0.,
+                folded,
+            ),
             Control::ListRow {
                 icon,
                 label,

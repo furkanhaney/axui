@@ -5,7 +5,7 @@ use super::{explorer, filters, notices, sheet, sidebar, tabs};
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::hosted::backend::{Draw, Field, Page, Panel};
 use crate::app::hosted::{
-    Held, Image, Input, Key, KeyMove, Notice, OpenTab, Shortcut, Thing, Typed, Waker,
+    Held, Image, Input, Key, KeyMove, Notice, OpenTab, Shortcut, Strip, Thing, Typed, Waker,
 };
 use crate::app::runtime::{Film, Harness};
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -202,6 +202,9 @@ impl Page for Core {
         done
     }
 
+    fn strip(&self, name: &str, strip: Strip, draw: Draw<'_>) -> Option<f32> {
+        self.pulled(id(0, ("strip", name)), strip, draw)
+    }
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>) {
         self.divide(panel, draw);
     }

@@ -11,8 +11,8 @@
 use super::{
     Captured, Caret, Charted, Choice, Colours, Cursor, Divider, Document, Edge, Embedded, Entry,
     FieldResponse, Frame, Ground, Handled, Held, Image, Input, Key, KeyMove, Landing, Mesh, Notice,
-    OpenTab, Opened, Passage, Piece, Place, Registration, Row, Saved, Shortcut, Span, Sweep, Thing,
-    Touched, Trace, Typed, Waker, Wording, Work,
+    OpenTab, Opened, Passage, Piece, Place, Registration, Row, Saved, Shortcut, Span, Strip, Sweep,
+    Thing, Touched, Trace, Typed, Waker, Wording, Work,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
@@ -191,6 +191,8 @@ pub trait Page {
     fn capture(&self, harness: &mut Harness, ready: bool) -> bool;
     fn record(&self, harness: &mut Harness, seek: &mut dyn FnMut(f64)) -> bool;
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>);
+    /// Answers the size its edge is being pulled to.
+    fn strip(&self, id: &str, strip: Strip, draw: Draw<'_>) -> Option<f32>;
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>);
     /// Answers whether the person asked to leave.
     fn dialog(&self, id: &str, title: &str, width: f32, draw: Draw<'_>) -> bool;
@@ -392,11 +394,13 @@ pub enum Control<'a> {
         name: &'a str,
         kind: ChipKind,
     },
-    /// A place in a [`Panel::Nav`].
+    /// A place in a [`Panel::Nav`], or on a strip.
     Place {
         icon: Icon,
         label: &'a str,
         selected: bool,
+        /// Only its icon shows.
+        folded: bool,
     },
     ListRow {
         icon: Option<Icon>,
