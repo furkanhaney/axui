@@ -291,7 +291,7 @@ impl Modal {
 
 /// A transient notification card. Errors use the danger wash/ring; informational toasts use
 /// the normal panel and glass ring. Geometry and shadow stay identical across both states.
-pub fn notification_toast(error: bool) -> Frame {
+pub(crate) fn notification_toast(error: bool) -> Frame {
     let palette = crate::design::palette::current();
     let (fill, ring) = if error {
         (palette.danger_wash, palette.danger_edge)
@@ -475,7 +475,7 @@ pub fn command_field_well() -> Frame {
 /// | [`danger_well`] | one page or card | this thing is broken or destructive |
 /// | `caution_well` | one page or card | proceed, but know this |
 /// | [`feedback_strip`] | one editor, after an action | what just happened |
-/// | [`notification_toast`] | transient, floating | something finished elsewhere |
+/// | [`crate::components::notification`] | transient, floating | something finished elsewhere |
 pub fn caution_well() -> Frame {
     let palette = crate::design::palette::current();
     Frame::new()
@@ -499,59 +499,6 @@ pub fn danger_well() -> Frame {
         .stroke(Stroke::new(1.0, palette.danger_edge))
         .corner_radius(Radius::Surface)
         .inner_margin(Pad::Panel.all())
-}
-
-/// A small caller-coloured detail chip (Campaign's per-frame medal breakdown). Distinct
-/// from every other frame here because the colour is the caller's argument, not a fixed
-/// palette role: the fill and stroke are derived from one passed-in colour instead of
-/// naming a semantic surface, so no palette-driven recipe above can stand in for it.
-pub fn medal_detail_pill(color: Color32) -> Frame {
-    Frame::NONE
-        .fill(color.gamma_multiply(0.18))
-        .corner_radius(Radius::Surface)
-        .stroke(Stroke::new(1.0, color.gamma_multiply(0.7)))
-        .inner_margin(Pad::by(Pad::Snug, Pad::Tight))
-}
-
-/// Campaign's medal-threshold chip and its text ink.
-///
-/// A reached threshold carries the caller's medal colour through ground, ring, and text. An
-/// unreached threshold returns to quiet palette roles while retaining identical geometry, so
-/// earning a medal changes state without moving the row.
-pub fn campaign_medal_threshold_pill(color: Color32, lit: bool) -> (Frame, Color32) {
-    let palette = crate::design::palette::current();
-    let (fill, ring, text) = if lit {
-        (color.gamma_multiply(0.28), color, color)
-    } else {
-        (palette.panel, palette.edge, palette.fg_faint)
-    };
-    (
-        Frame::NONE
-            .fill(fill)
-            .corner_radius(Radius::Surface)
-            .stroke(Stroke::new(1.0, ring))
-            .inner_margin(Pad::by(Pad::Panel, Pad::Tight)),
-        text,
-    )
-}
-
-/// The outermost card for Campaign's full-screen briefing and debrief overlays. Distinct
-/// from [`modal_dialog`] by scale, not role: both are centred glass cards over a dimmed
-/// scrim, but this one is sized for a whole-screen teaching moment (a live diagram beside
-/// the copy), one step past a modal's radius, margin and shadow reach.
-pub fn campaign_card_frame() -> Frame {
-    Frame::NONE
-        .fill(crate::design::palette::current().panel)
-        .corner_radius(Radius::Overlay)
-        .stroke(Stroke::new(1.0, crate::components::glass_ring()))
-        // Deliberately roomier than `Pad::Dialog`: a whole-screen briefing, one step past a modal.
-        .inner_margin(Margin::same(30))
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 24],
-            blur: 64,
-            spread: 0,
-            color: Color32::from_black_alpha(200),
-        })
 }
 
 /// A floating glass panel anchored over the stage — the labeling picker and the layers panel,
@@ -1352,41 +1299,6 @@ mod tests {
     }
 
     #[test]
-    fn medal_detail_pill_derives_fill_and_stroke_from_the_passed_colour() {
-        let color = Color32::from_rgb(0x11, 0x22, 0x33);
-        let frame = medal_detail_pill(color);
-        assert_eq!(frame.fill, color.gamma_multiply(0.18));
-        assert_eq!(frame.stroke, Stroke::new(1.0, color.gamma_multiply(0.7)));
-        assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Surface));
-        assert_eq!(frame.inner_margin, Pad::by(Pad::Snug, Pad::Tight));
-        // A different caller colour must still land on the same geometry — only the
-        // colour-derived fill/stroke are allowed to move.
-        let other = medal_detail_pill(Color32::from_rgb(0x99, 0x00, 0x44));
-        assert_eq!(other.corner_radius, frame.corner_radius);
-        assert_eq!(other.inner_margin, frame.inner_margin);
-        assert_ne!(other.fill, frame.fill);
-    }
-
-    #[test]
-    fn campaign_medal_threshold_pill_preserves_both_states_and_one_geometry() {
-        let color = Color32::from_rgb(0xb8, 0x73, 0x33);
-        let palette = crate::design::palette::current();
-        let (idle, idle_text) = campaign_medal_threshold_pill(color, false);
-        let (lit, lit_text) = campaign_medal_threshold_pill(color, true);
-
-        assert_eq!(idle.fill, palette.panel);
-        assert_eq!(idle.stroke, Stroke::new(1.0, palette.edge));
-        assert_eq!(idle_text, palette.fg_faint);
-        assert_eq!(lit.fill, color.gamma_multiply(0.28));
-        assert_eq!(lit.stroke, Stroke::new(1.0, color));
-        assert_eq!(lit_text, color);
-        for frame in [idle, lit] {
-            assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Surface));
-            assert_eq!(frame.inner_margin, Pad::by(Pad::Panel, Pad::Tight));
-        }
-    }
-
-    #[test]
     fn overstage_flyout_panel_and_instrument_card_share_glass_and_ring_but_not_radius() {
         let flyout = overstage_flyout_panel();
         assert_eq!(flyout.fill, crate::design::palette::overstage_glass(0xF0));
@@ -1456,35 +1368,6 @@ mod tests {
             nav_panel(true).inner_margin.top,
             expected_top,
             "top must not change with collapse — only left/right narrow"
-        );
-    }
-
-    #[test]
-    fn campaign_card_frame_is_one_step_larger_than_the_modal_dialog() {
-        let frame = campaign_card_frame();
-        assert_eq!(frame.fill, crate::design::palette::current().panel);
-        assert_eq!(
-            frame.stroke,
-            Stroke::new(1.0, crate::components::glass_ring())
-        );
-        assert_eq!(frame.corner_radius, CornerRadius::from(Radius::Overlay));
-        assert_eq!(frame.inner_margin, Margin::same(30));
-        assert_eq!(
-            frame.shadow,
-            egui::epaint::Shadow {
-                offset: [0, 24],
-                blur: 64,
-                spread: 0,
-                color: Color32::from_black_alpha(200),
-            }
-        );
-        let modal = modal_dialog();
-        assert_eq!(modal.corner_radius, CornerRadius::from(Radius::Overlay));
-        // One overlay class (owner, 2026-08-18): campaign card and modal share the corner.
-        assert_eq!(frame.corner_radius, modal.corner_radius);
-        assert!(
-            frame.inner_margin.left > modal.inner_margin.left,
-            "the full-screen campaign card must pad wider than a centred modal"
         );
     }
 }

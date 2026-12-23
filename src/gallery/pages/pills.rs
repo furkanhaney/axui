@@ -30,8 +30,6 @@ pub(super) const PAGE: Page = Page {
         "components::badge_w",
         "components::PluginBadge",
         "components::BadgeTier",
-        "components::panel::medal_detail_pill",
-        "components::panel::campaign_medal_threshold_pill",
         "components::metric::resource_header",
         "components::metric::dial_row",
     ],
@@ -63,12 +61,6 @@ pub(super) const PAGE: Page = Page {
             title: "Capability badges",
             about: "One capsule grammar; the tier sets the ink and ring weight.",
             run: badges,
-        },
-        Example {
-            id: "medals",
-            title: "Medal chips",
-            about: "Caller-coloured chips; a reached threshold lights up without moving.",
-            run: medals,
         },
         Example {
             id: "metrics",
@@ -183,23 +175,6 @@ fn badges(ui: &mut Ui, state: &mut State) {
         }
         x += kit::badge_w(ui, &badge) + 6.0;
     }
-}
-// end
-
-// example: medals
-fn medals(ui: &mut Ui, state: &mut State) {
-    let gold = egui::Color32::from_rgb(0xd4, 0xaf, 0x37);
-    let earned = state.count("medals earned", 1);
-    kit::slider(ui, A11y("Medals earned"), earned, 0..=3, "of 3");
-    let earned = *earned;
-    ui.horizontal(|ui| {
-        for (index, name) in ["Bronze", "Silver", "Gold"].into_iter().enumerate() {
-            let (frame, ink) = kit::panel::campaign_medal_threshold_pill(gold, index < earned);
-            frame.show(ui, |ui| ui.colored_label(ink, name));
-        }
-    });
-    ui.add_space(6.0);
-    kit::panel::medal_detail_pill(gold).show(ui, |ui| ui.colored_label(gold, "3 of 4 frames"));
 }
 // end
 

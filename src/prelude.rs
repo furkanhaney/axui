@@ -63,8 +63,7 @@ pub use crate::components::{
 
 // --- overlays ---
 pub use crate::components::panel::{
-    danger_banner, feedback_strip, help_sheet, menu_bar, modal, notification_toast, preview_canvas,
-    stage,
+    danger_banner, feedback_strip, help_sheet, menu_bar, modal, preview_canvas, stage,
 };
 pub use crate::components::{blocked_help, dialog_footer, gate, gate_widget, overstage, tooltip};
 
