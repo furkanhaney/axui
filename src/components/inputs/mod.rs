@@ -120,7 +120,12 @@ impl<'a, T: egui::emath::Numeric> NumberField<'a, T> {
                 } else {
                     format!(" {}", self.unit)
                 };
-                let mut field = egui::DragValue::from_get_set(|incoming| {
+                // The text the value is shown as. It may be rounded, so read back
+                // unedited it must not become the value.
+                let shown = std::cell::RefCell::new(String::new());
+                let plain = ui.style().number_formatter.clone();
+                let words = self.worded;
+                let field = egui::DragValue::from_get_set(|incoming| {
                     if let Some(value) = incoming.filter(|value| value.is_finite()) {
                         edited = T::from_f64(value.clamp(*self.range.start(), *self.range.end()));
                     }
@@ -130,7 +135,21 @@ impl<'a, T: egui::emath::Numeric> NumberField<'a, T> {
                 .range(self.range.clone())
                 .clamp_existing_to_range(false)
                 .max_decimals(if T::INTEGRAL { 0 } else { 12 })
+                .custom_formatter(|value, decimals| {
+                    let text = match words {
+                        Some((show, _)) => show(value),
+                        None => plain.format(value, decimals),
+                    };
+                    shown.replace(text.clone());
+                    text
+                })
                 .custom_parser(|text| {
+                    if *shown.borrow() == text {
+                        return None;
+                    }
+                    if let Some((_, read)) = words {
+                        return read(text).filter(|v| v.is_finite());
+                    }
                     // Match the formatter's minus sign and grouping spaces.
                     text.chars()
                         .filter(|c| !c.is_whitespace())
@@ -141,11 +160,6 @@ impl<'a, T: egui::emath::Numeric> NumberField<'a, T> {
                         .filter(|v| v.is_finite())
                 })
                 .suffix(suffix);
-                if let Some((show, read)) = self.worded {
-                    field = field
-                        .custom_formatter(move |value, _| show(value))
-                        .custom_parser(move |text| read(text).filter(|v| v.is_finite()));
-                }
                 let mut response = ui.add(field);
                 let inset = crate::design::geometry::Radius::Inset;
                 crate::components::focus_ring(ui.painter(), &response, inset);

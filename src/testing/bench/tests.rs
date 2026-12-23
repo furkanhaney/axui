@@ -437,3 +437,36 @@ fn the_keyboard_stays_with_an_open_sheet() {
     assert!(!bench.app().state.0);
     assert!(walk(&mut bench).contains("Behind"));
 }
+
+#[test]
+fn going_through_a_number_does_not_change_it() {
+    type Numbers = (f64, f64, i32);
+    let start: Numbers = (-0.000_012_3, 0.123_456_789, 40);
+    let mut bench = Setup::new().page(start, |(tiny, long, far), ctx| {
+        ctx.body(false, |ui| {
+            ui.quantity("Tiny", tiny, -9.0..=9.0, 0.1, "");
+            let wording = crate::app::hosted::Wording {
+                show: &|v| format!("{v:.2}"),
+                read: &|text| text.parse().ok(),
+            };
+            ui.quantity_as("Long", long, 0.0..=9.0, 0.1, wording);
+            ui.number("Far", far, 0..=9, "");
+            ui.button(100.0, "End");
+        });
+    });
+    for _ in 0..12 {
+        bench.key(Shortcut::Plain, Key::Tab);
+    }
+    for name in ["Tiny", "Long", "Far", "End"] {
+        bench.press(name);
+    }
+    assert_eq!(bench.app().state, start);
+    bench.press("Long");
+    bench.key(Shortcut::Command, Key::A);
+    bench.type_text("0.5");
+    bench.press("Far");
+    bench.key(Shortcut::Command, Key::A);
+    bench.type_text("7");
+    bench.press("End");
+    assert_eq!(bench.app().state, (start.0, 0.5, 7));
+}
