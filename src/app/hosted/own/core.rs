@@ -343,6 +343,8 @@ pub struct State {
 
     /// Someone hears the page, so what is said of it may cost something.
     pub heard_out: bool,
+    /// Words that cannot be seen stay in the list, for a test to read.
+    pub keeps_unseen: bool,
     /// What assistive technology asks for, in order, and what of it this frame
     /// is to answer.
     pub asked: VecDeque<ActionRequest>,
@@ -447,6 +449,7 @@ impl State {
             sidebar_file: None,
             title: None,
             heard_out: false,
+            keeps_unseen: false,
             asked: VecDeque::new(),
             asking: None,
             asked_choice: None,

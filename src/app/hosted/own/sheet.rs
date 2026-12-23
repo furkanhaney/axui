@@ -2,7 +2,7 @@
 //! button and a press outside all close it, and Tab stays inside.
 use super::brush::{Brush, START};
 use super::controls::focus_ring;
-use super::core::{id, layer, Core, Id, Kind, Response};
+use super::core::{id, layer, Core, Id, Kind};
 use super::flow::{Flow, GAP};
 use super::icons;
 use super::pane::Pane;
@@ -45,7 +45,6 @@ fn sheet(core: &Core, own: Id, title: &str, draw: Draw<'_>) -> bool {
     let brush = Brush::new(core, window);
     let mut behind = Pane::new(core, id(own, "behind"), Flow::down(window), true);
     let outside = beside(&mut behind, window);
-    brush.fill(window, 0.0, palette::modal_scrim());
 
     // As tall as its body was the last time, within the window.
     let body_id = id(own, "body");
@@ -100,18 +99,19 @@ fn sheet(core: &Core, own: Id, title: &str, draw: Draw<'_>) -> bool {
         scroll::show(&mut body, body_id, room, bar, &mut all);
     });
     let esc = core.with(|s| s.take_key(&Shortcut::Plain, Key::Escape));
-    closed || esc || outside.click.is_some()
+    closed || esc || outside
 }
 
 /// The page around a sheet or a dialog. A press there puts it away, which who
 /// hears the page can ask for by name.
-fn beside(pane: &mut Pane<'_>, window: Rect) -> Response {
-    let (around, response) = pane.sense(window, Kind::Ground, "Dismiss", false);
-    pane.tell(around, |said| {
-        said.role = Some(Role::Button);
-        said.presses = true;
-    });
-    response
+fn beside(pane: &mut Pane<'_>, window: Rect) -> bool {
+    // The ground keeps the keyboard here, and the button is one of its stops.
+    pane.sense(window, Kind::Ground, "", false);
+    let (_, response) = pane.sense(window, Kind::Button, "Dismiss", false);
+    let brush = pane.brush();
+    brush.fill(window, 0.0, palette::modal_scrim());
+    focus_ring(&brush, window, 0.0, &response);
+    response.activated()
 }
 
 /// Says of the ground of a sheet that the page waits on it.
@@ -135,7 +135,6 @@ pub fn dialog(core: &Core, key: &str, name: Option<&str>, width: f32, draw: Draw
         let brush = Brush::new(core, window);
         let mut pane = Pane::new(core, own, Flow::down(window), true);
         let outside = beside(&mut pane, window);
-        brush.fill(window, 0.0, palette::modal_scrim());
         let known = core.with(|s| s.measured(own).map(|sizes| sizes[0]));
         let width = width.min(window.width - 2.0 * MARGIN);
         let rect = Rect::centered(window.center(), width, known.unwrap_or(0.0));
@@ -158,7 +157,7 @@ pub fn dialog(core: &Core, key: &str, name: Option<&str>, width: f32, draw: Draw
             core.with(|s| s.call(ground, &heading));
         }
         core.with(|s| s.measure(own, vec![used.1 + 2.0 * INSET]));
-        outside.click.is_some() || core.with(|s| s.take_key(&Shortcut::Plain, Key::Escape))
+        outside || core.with(|s| s.take_key(&Shortcut::Plain, Key::Escape))
     })
 }
 

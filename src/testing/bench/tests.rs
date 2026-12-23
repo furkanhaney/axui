@@ -299,15 +299,17 @@ fn a_hidden_page_works_on_and_shows_nothing() {
             self.woken += 1;
         }
     }
-    let mut bench = Setup::new().start(|_| Clock::default());
-    let (shown, woken) = (bench.app().shown, bench.app().woken);
-    assert_eq!(bench.app().behind, 0);
-    bench.hide();
-    assert!(!bench.has("Start") && bench.app().behind > 0);
-    assert_eq!((bench.app().shown, bench.app().woken), (shown, woken));
-    bench.unhide();
-    assert!(bench.has("Start") && bench.app().shown > shown);
-    assert_eq!(bench.app().woken, woken + 1);
+    on_each(|setup| {
+        let mut bench = setup().start(|_| Clock::default());
+        let (shown, woken) = (bench.app().shown, bench.app().woken);
+        assert_eq!(bench.app().behind, 0);
+        bench.hide();
+        assert!(!bench.has("Start") && bench.app().behind > 0);
+        assert_eq!((bench.app().shown, bench.app().woken), (shown, woken));
+        bench.unhide();
+        assert!(bench.has("Start") && bench.app().shown > shown);
+        assert_eq!(bench.app().woken, woken + 1);
+    });
 }
 
 #[derive(Default)]
@@ -355,38 +357,42 @@ fn controls(all: &mut Controls, ctx: &Context<'_>) {
 
 #[test]
 fn every_control_shows_that_it_has_the_keyboard() {
-    let setup = Setup::new().size(600.0, 1600.0);
-    let mut bench = setup.page(Controls::default(), controls);
-    for theme in [Theme::DARK, Theme::LIGHT] {
-        bench.wear(theme);
-        let mut met = std::collections::BTreeSet::new();
-        let mut faults = Vec::new();
-        for _ in 0..60 {
-            bench.key(Shortcut::Plain, Key::Tab);
-            let Some(part) = bench.focused().cloned() else {
-                continue;
-            };
-            if met.insert(part.name.clone()) {
-                let found = bench.focus_faults().into_iter();
-                faults.extend(found.map(|fault| (part.name.clone(), fault)));
+    on_each(|setup| {
+        let setup = setup().size(600.0, 1600.0);
+        let mut bench = setup.page(Controls::default(), controls);
+        for theme in [Theme::DARK, Theme::LIGHT] {
+            bench.wear(theme);
+            let mut met = std::collections::BTreeSet::new();
+            let mut faults = Vec::new();
+            for _ in 0..60 {
+                bench.key(Shortcut::Plain, Key::Tab);
+                let Some(part) = bench.focused().cloned() else {
+                    continue;
+                };
+                if met.insert(part.name.clone()) {
+                    let found = bench.focus_faults().into_iter();
+                    faults.extend(found.map(|fault| (part.name.clone(), fault)));
+                }
             }
+            assert!(met.len() >= 25, "{met:?}");
+            assert_eq!(faults, [], "{theme:?}");
         }
-        assert!(met.len() >= 25, "{met:?}");
-        assert_eq!(faults, [], "{theme:?}");
-    }
+    });
 }
 
 #[test]
 fn a_page_too_narrow_for_its_parts_is_told() {
-    let mut bench = Setup::new().page(String::new(), |title, ctx| {
-        ctx.body(false, |ui| {
-            ui.enter(Entry::new("Title", 200.0), title);
+    on_each(|setup| {
+        let mut bench = setup().page(String::new(), |title, ctx| {
+            ctx.body(false, |ui| {
+                ui.enter(Entry::new("Title", 200.0), title);
+            });
         });
+        assert_eq!(bench.fit_faults(), Vec::<String>::new());
+        bench.resize(90.0, 700.0);
+        let faults = bench.fit_faults().join("\n");
+        assert!(faults.contains("\"Title\""), "{faults}");
     });
-    assert_eq!(bench.fit_faults(), Vec::<String>::new());
-    bench.resize(90.0, 700.0);
-    let faults = bench.fit_faults().join("\n");
-    assert!(faults.contains("\"Title\""), "{faults}");
 }
 
 #[test]
@@ -426,38 +432,40 @@ fn what_hides_the_keyboard_is_told_apart() {
 
 #[test]
 fn the_keyboard_stays_with_an_open_sheet() {
-    let setup = Setup::new().window(spec());
-    let mut bench = setup.page((false, 0), |(open, chosen), ctx| {
-        ctx.body(false, |ui| {
-            if ui.button(120.0, "Set up") {
-                *open = true;
-            }
-            ui.button(120.0, "Behind");
+    on_each(|setup| {
+        let setup = setup().window(spec());
+        let mut bench = setup.page((false, 0), |(open, chosen), ctx| {
+            ctx.body(false, |ui| {
+                if ui.button(120.0, "Set up") {
+                    *open = true;
+                }
+                ui.button(120.0, "Behind");
+            });
+            ctx.sheet("set-up", "Set up", open, |ui| {
+                ui.button(120.0, "First");
+                if let Some(now) = ui.choice("Kind", &["Small", "Large"], Some(*chosen), "None") {
+                    *chosen = now;
+                }
+            });
         });
-        ctx.sheet("set-up", "Set up", open, |ui| {
-            ui.button(120.0, "First");
-            if let Some(now) = ui.choice("Kind", &["Small", "Large"], Some(*chosen), "None") {
-                *chosen = now;
+        let walk = |bench: &mut Bench<_>| {
+            let mut met = std::collections::BTreeSet::new();
+            for _ in 0..30 {
+                bench.key(Shortcut::Plain, Key::Tab);
+                met.extend(bench.focused().map(|part| part.name.clone()));
             }
-        });
+            met
+        };
+        bench.press("Set up");
+        let met = walk(&mut bench);
+        let meant = ["Close", "Dismiss", "First", "Kind"];
+        assert!(meant.iter().all(|name| met.contains(*name)), "{met:?}");
+        assert_eq!(met.len(), meant.len(), "{met:?}");
+        bench.press("Kind");
+        bench.press("Large");
+        assert_eq!(bench.app().state.1, 1);
+        bench.key(Shortcut::Plain, Key::Escape);
+        assert!(!bench.app().state.0);
+        assert!(walk(&mut bench).contains("Behind"));
     });
-    let walk = |bench: &mut Bench<_>| {
-        let mut met = std::collections::BTreeSet::new();
-        for _ in 0..30 {
-            bench.key(Shortcut::Plain, Key::Tab);
-            met.extend(bench.focused().map(|part| part.name.clone()));
-        }
-        met
-    };
-    bench.press("Set up");
-    let met = walk(&mut bench);
-    let meant = ["Close", "Dismiss", "First", "Kind"];
-    assert!(meant.iter().all(|name| met.contains(*name)), "{met:?}");
-    assert_eq!(met.len(), meant.len(), "{met:?}");
-    bench.press("Kind");
-    bench.press("Large");
-    assert_eq!(bench.app().state.1, 1);
-    bench.key(Shortcut::Plain, Key::Escape);
-    assert!(!bench.app().state.0);
-    assert!(walk(&mut bench).contains("Behind"));
 }

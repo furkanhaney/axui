@@ -67,7 +67,6 @@ impl Shell {
 
     /// Draws one whole window.
     pub fn frame(&mut self, core: &Core, app: &mut impl App) {
-        zoom_keys(core);
         if core.consume(Shortcut::Command, Key::Q) {
             core.close();
         }
@@ -89,6 +88,8 @@ impl Shell {
             core.with(|s| (s.out.close, s.out.agreed) = (may, Some(may)));
         }
         app.frame(&Context(core, Some(&guests::Here)));
+        // An app that has a use for these keys gets them first.
+        zoom_keys(core);
         self.about(core);
         tip(core);
         edges(core);

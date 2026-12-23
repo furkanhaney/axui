@@ -11,7 +11,7 @@ use crate::app::hosted::backend::Look;
 use crate::app::hosted::Row;
 use crate::components::{lerp_color, ChipKind, DialogFooter, ToolbarActionKind};
 use crate::components::{BAND_CHIP_COUNT_GAP, BAND_CONTROL_H};
-use crate::design::geometry::Height;
+use crate::design::geometry::{Height, Radius};
 use crate::design::icons::Icon;
 use crate::design::{palette, typography::Token};
 use crate::surface::{Point, Rect};
@@ -272,7 +272,9 @@ pub fn link(pane: &mut Pane<'_>, label: &str, url: &str) -> Row {
     say(pane, rect, &response, url);
     let accent = palette::current().accent;
     brush.put(&run, Point::new(rect.x, rect.y), accent);
-    if response.hover.is_some() || response.focused {
+    // Around the words and not over them.
+    focus_ring(&brush, rect.inset(-3.0), Radius::Inset.pt(), &response);
+    if response.hover.is_some() {
         let y = rect.bottom() - 1.5;
         let (from, to) = (Point::new(rect.x, y), Point::new(rect.right(), y));
         brush.line(from, to, 1.0, accent);

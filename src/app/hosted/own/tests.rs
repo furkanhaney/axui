@@ -504,7 +504,7 @@ fn a_sheet_keeps_the_focus_and_gives_it_back() {
         played.go(&[key(TAB)]);
         walked.extend(played.focus());
     }
-    assert_eq!(walked, ["Close", "Again", "Cancel", "Close"]);
+    assert_eq!(walked, ["Dismiss", "Close", "Again", "Cancel"]);
     played.go(&[key(ESC)]);
     assert!(!played.game.open);
     assert_eq!(played.focus().as_deref(), Some("Keys"));

@@ -372,6 +372,7 @@ pub fn places(pane: &mut Pane<'_>, label: &str, at: &mut usize, last: usize) -> 
     let round = Radius::Inset.pt();
     brush.fill(handle, round, ground);
     brush.outline(handle, round, 1.0, edge);
+    focus_ring(&brush, rect, round, &response);
     if !label.is_empty() {
         let start = Point::new(rect.right() + pane.flow.gap.0, whole.center().y);
         brush.text(start, START, face, label, pal.fg_dim);

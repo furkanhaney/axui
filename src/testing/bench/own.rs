@@ -1,5 +1,7 @@
 //! The bench on Axui's own backend, without the window that shows it.
-use super::{desktop, rect_of, Act, Did, Drawn, Driver, Guest, Mouse, Painted, Seen, Values};
+use super::{
+    desktop, rect_of, Act, Did, Drawn, Driver, Guest, Layer, Mouse, Painted, Seen, Values,
+};
 use crate::app::hosted::own::clipboard::Copied;
 use crate::app::hosted::own::core::{Output, Shot};
 use crate::app::hosted::own::input::{Button, Event, Mods, Press};
@@ -11,9 +13,12 @@ use crate::app::hosted::{App, By, Host, Key, KeyMove, Registration, Shortcut};
 use crate::app::runtime::{AppSpec, Harness};
 use crate::components::menu::Item;
 use crate::design::icons::Icon;
+use crate::design::palette;
+use crate::design::theme::Theme;
 use crate::design::typography::Token;
 use crate::surface::Rect;
-use egui::accesskit::{Action, ActionRequest, NodeId};
+use egui::accesskit::{Action, ActionRequest, Affine, NodeId, Role, TreeUpdate};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::time::Duration;
 
@@ -160,6 +165,32 @@ impl<A> Own<A> {
         });
         did
     }
+
+    fn seen(&mut self, out: &Output) -> Seen {
+        let mut did = self.did(out);
+        let due = self.page.core.with(|s| matches!(s.shot, Shot::Due(_)));
+        if due && !std::mem::replace(&mut self.pictured, due) {
+            did.push(Did::AskedForPicture);
+        }
+        self.page.core.with(|s| {
+            // The window's name is no part of the page.
+            let tree = flat(tree(s, ""));
+            let waits = s.waiting() || out.unsettled;
+            Seen {
+                parts: desktop::parts(&tree),
+                drawn: s.items.iter().filter_map(|i| drawn(i, s.scale)).collect(),
+                painted: painted(&s.items, s.scale),
+                layers: s.items.iter().filter_map(|i| layer(i, s.scale)).collect(),
+                tree: Some(tree),
+                did,
+                again: if waits {
+                    Some(Duration::ZERO)
+                } else {
+                    out.again
+                },
+            }
+        })
+    }
 }
 
 impl<A> Driver<A> for Own<A> {
@@ -174,29 +205,19 @@ impl<A> Driver<A> for Own<A> {
         let given = acts.into_iter().map(|act| self.give(act, mods));
         let closed: Vec<Did> = given.flatten().collect();
         let out = self.page.frame(size, now);
-        let mut did = self.did(&out);
-        did.extend(closed);
-        let due = self.page.core.with(|s| matches!(s.shot, Shot::Due(_)));
-        if due && !std::mem::replace(&mut self.pictured, due) {
-            did.push(Did::AskedForPicture);
-        }
-        self.page.core.with(|s| {
-            // The window's name is no part of the page.
-            let tree = tree(s, "");
-            let waits = s.waiting() || out.unsettled;
-            Seen {
-                parts: desktop::parts(&tree),
-                drawn: s.items.iter().filter_map(|i| drawn(i, s.scale)).collect(),
-                painted: painted(&s.items, s.scale),
-                tree: Some(tree),
-                did,
-                again: if waits {
-                    Some(Duration::ZERO)
-                } else {
-                    out.again
-                },
-            }
-        })
+        let mut seen = self.seen(&out);
+        seen.did.extend(closed);
+        seen
+    }
+    fn behind(&mut self, size: (f32, f32), now: f64) -> Seen {
+        let out = self.page.behind(size, now);
+        self.seen(&out)
+    }
+    fn in_front(&mut self) {
+        self.page.return_to();
+    }
+    fn wear(&mut self, theme: Theme) {
+        palette::set_current_theme(theme.id());
     }
     fn app(&self) -> &A {
         self.page.inside.app()
@@ -249,17 +270,25 @@ fn painted(items: &[Shown], scale: f32) -> Vec<Painted> {
                 continue;
             }
         };
-        if is_disc(round) {
-            before = None;
+        let under = before.replace((*round, item.clip, item.paint));
+        let filled = under.filter(|&(at, clip, _)| (at, clip) == (*round, item.clip));
+        let fill = match line {
+            None => Some(item.paint),
+            Some(_) => filled.map(|(_, _, paint)| paint),
+        };
+        // A disc alone is a dot, as in a chart. With an edge it is a button.
+        if line.is_none() && is_disc(round) {
             continue;
         }
-        let under = before.replace((*round, item.clip));
-        if let Some(last) = boxes.last_mut() {
-            if line.is_some() && last.line.is_none() && under == before {
+        let last = boxes.last_mut().filter(|_| !is_disc(round));
+        if let Some(last) = last.filter(|last| last.line.is_none() && line.is_some()) {
+            if filled.is_some() {
                 last.line = line;
+                before = None;
                 continue;
             }
         }
+        before = before.filter(|_| line.is_none());
         boxes.push(Painted {
             rect: rect_of(
                 round.left / scale,
@@ -268,7 +297,7 @@ fn painted(items: &[Shown], scale: f32) -> Vec<Painted> {
                 (round.bottom - round.top) / scale,
             ),
             clip: place(item.clip, scale),
-            fill: line.is_none().then_some(item.paint),
+            fill,
             line,
         });
     }
@@ -289,4 +318,38 @@ fn drawn(item: &Shown, scale: f32) -> Option<Drawn> {
         rect: place(mask.area(*x, *y), scale),
         clip: place(item.clip, scale),
     })
+}
+
+/// Where an item can be seen, if it can.
+fn layer(item: &Shown, scale: f32) -> Option<Layer> {
+    let visible = item.bounds();
+    (!visible.is_empty()).then(|| Layer {
+        rect: place(visible, scale),
+        hollow: matches!(item.shape, Shape::Edge(..)),
+    })
+}
+
+/// The tree with every place in points of the window, as the checks of
+/// `crate::testing::accessibility` read it. What holds rows of words has them,
+/// and itself, from the corner of the words.
+fn flat(mut tree: TreeUpdate) -> TreeUpdate {
+    let mut moved: BTreeMap<NodeId, Affine> = BTreeMap::new();
+    for (_, node) in &tree.nodes {
+        // The window's own turns points into the screen's pixels.
+        let root = node.role() == Role::Window;
+        if let Some(&by) = node.transform().filter(|_| !root) {
+            moved.extend(node.children().iter().map(|&row| (row, by)));
+        }
+    }
+    for (id, node) in &mut tree.nodes {
+        let root = node.role() == Role::Window;
+        let own = node.transform().filter(|_| !root).copied();
+        if let Some(by) = own.or(moved.get(id).copied()) {
+            if let Some(place) = node.bounds() {
+                node.set_bounds(by.transform_rect_bbox(place));
+            }
+            node.clear_transform();
+        }
+    }
+    tree
 }

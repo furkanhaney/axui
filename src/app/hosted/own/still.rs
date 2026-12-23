@@ -23,7 +23,12 @@ type Kept = BTreeMap<String, String>;
 /// What stands in the window.
 pub trait Runs<A> {
     fn draw(&mut self, core: &Core);
+    /// A frame while another page is in front.
+    fn behind(&mut self, core: &Core);
+    /// The window comes to the front.
     fn activate(&mut self, core: &Core);
+    /// The host brings the page to the front of its window.
+    fn return_to(&mut self, core: &Core);
     fn may_close(&mut self) -> bool;
     fn app(&self) -> &A;
     fn app_mut(&mut self) -> &mut A;
@@ -44,14 +49,20 @@ impl<A: App> Runs<A> for Alone<A> {
         match &mut self.shell {
             Some(shell) => shell.frame(core, &mut self.app),
             None => {
-                shell::zoom_keys(core);
                 self.app.frame(&Context(core, Some(&Here)));
+                shell::zoom_keys(core);
                 shell::tip(core);
             }
         }
     }
+    fn behind(&mut self, core: &Core) {
+        self.app.background(&Context(core, None));
+    }
     fn activate(&mut self, core: &Core) {
         self.app.on_activate(&Context(core, None));
+    }
+    fn return_to(&mut self, core: &Core) {
+        self.activate(core);
     }
     fn may_close(&mut self) -> bool {
         self.app.may_close()
@@ -90,12 +101,18 @@ struct Lodged<G> {
 }
 impl<G> Runs<G> for Lodged<G> {
     fn draw(&mut self, core: &Core) {
-        shell::zoom_keys(core);
         self.resident.show(&mut Here);
+        shell::zoom_keys(core);
         shell::tip(core);
+    }
+    fn behind(&mut self, _: &Core) {
+        self.resident.background();
     }
     /// It is told as it is shown.
     fn activate(&mut self, _: &Core) {}
+    fn return_to(&mut self, _: &Core) {
+        self.resident.on_activate();
+    }
     /// The window is not a guest's to keep.
     fn may_close(&mut self) -> bool {
         true
@@ -134,7 +151,7 @@ pub struct Still<A> {
 fn core() -> Rc<Core> {
     palette::set_current_theme(Theme::default().id());
     let core = Core::new(Text::new(), Waker(Arc::new(|| {})));
-    core.with(|s| (s.front, s.heard_out) = (true, true));
+    core.with(|s| (s.front, s.heard_out, s.keeps_unseen) = (true, true, true));
     Rc::new(core)
 }
 
@@ -187,6 +204,11 @@ impl<A> Still<A> {
         let inside = &mut self.inside;
         self.core.settled(size, 1.0, now, |core| inside.draw(core))
     }
+    pub fn behind(&mut self, size: (f32, f32), now: f64) -> Output {
+        let inside = &mut self.inside;
+        self.core
+            .settled(size, 1.0, now, |core| inside.behind(core))
+    }
     /// Whether a font at hand has the letter.
     pub fn has_letter(&self, style: Token, letter: char) -> bool {
         let words = letter.to_string();
@@ -195,6 +217,9 @@ impl<A> Still<A> {
     }
     pub fn activate(&mut self) {
         self.inside.activate(&self.core);
+    }
+    pub fn return_to(&mut self) {
+        self.inside.return_to(&self.core);
     }
     pub fn save(&mut self) -> Kept {
         self.inside.save(&mut self.kept);
