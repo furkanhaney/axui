@@ -645,6 +645,7 @@ fn a_box_drops_with_a_field_to_search() {
 #[test]
 fn a_chip_counts_and_two_joined_tools_answer_apart() {
     use crate::app::hosted::{Chip, SplitTool};
+    use crate::components::menu::MenuRow;
     on_each(|setup| {
         #[derive(Default)]
         struct Seen {
@@ -670,7 +671,7 @@ fn a_chip_counts_and_two_joined_tools_answer_apart() {
                         seen.shown = !seen.shown;
                     }
                     let mut turned = false;
-                    let items = [Item::action("name", "By name")];
+                    let items = [MenuRow::new("name", "By name").named("Sort by name").into()];
                     let chosen = ui.menu("sort", &items, |ui| {
                         let pressed = ui.split_tool(sort);
                         turned = pressed.end;
@@ -695,11 +696,13 @@ fn a_chip_counts_and_two_joined_tools_answer_apart() {
         assert_eq!(bench.part("Show completed 12").on, Some(true));
         bench.press("Newest first");
         assert_eq!(bench.app().state.turned, 1);
-        assert!(!bench.has("By name"));
+        assert!(!bench.has("Sort by name"));
         bench.press("Sort by Recent");
-        let row = bench.part("By name").rect;
+        let row = bench.part("Sort by name").rect;
         assert!(row.y >= main.bottom() && row.x < main.right());
-        bench.press("By name");
+        let written = |row: &str| bench.drawn().iter().any(|line| line.words == row);
+        assert!(written("By name") && !written("Sort by name"));
+        bench.press("Sort by name");
         assert_eq!(bench.app().state.chosen, ["name"]);
         assert_eq!(bench.app().state.turned, 1);
     });

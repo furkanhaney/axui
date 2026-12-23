@@ -80,6 +80,7 @@ pub enum RowMark<'a> {
 pub struct MenuRow<'a> {
     pub id: &'a str,
     pub label: &'a str,
+    pub(crate) name: Option<&'a str>,
     pub(crate) mark: Option<RowMark<'a>>,
     pub(crate) keys: Option<&'a str>,
     pub(crate) why: Option<&'a str>,
@@ -92,6 +93,7 @@ impl<'a> MenuRow<'a> {
         Self {
             id,
             label,
+            name: None,
             mark: None,
             keys: None,
             why: None,
@@ -103,6 +105,19 @@ impl<'a> MenuRow<'a> {
     pub const fn mark(mut self, mark: RowMark<'a>) -> Self {
         self.mark = Some(mark);
         self
+    }
+    /// What a screen reader says, where that is more than the label. The label
+    /// must be part of it, so that it can be spoken to choose the row.
+    #[must_use]
+    pub const fn named(mut self, name: &'a str) -> Self {
+        self.name = Some(name);
+        self
+    }
+    /// What is heard of it.
+    pub(crate) fn heard(&self) -> &'a str {
+        let name = self.name.unwrap_or(self.label);
+        crate::components::labels::assert_visible_label_in_name(self.label, name);
+        name
     }
     /// The keys that do the same.
     #[must_use]
@@ -629,9 +644,9 @@ fn detailed(ui: &mut Ui, row: &MenuRow<'_>) -> (egui::Response, bool) {
     let on = ui.is_enabled();
     response.widget_info(|| match row.chosen {
         Some(chosen) => {
-            egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, on, chosen, row.label)
+            egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, on, chosen, row.heard())
         }
-        None => egui::WidgetInfo::labeled(egui::WidgetType::Button, on, row.label),
+        None => egui::WidgetInfo::labeled(egui::WidgetType::Button, on, row.heard()),
     });
     #[cfg(feature = "accesskit")]
     if let Some(keys) = row.keys {
@@ -646,7 +661,7 @@ fn detailed(ui: &mut Ui, row: &MenuRow<'_>) -> (egui::Response, bool) {
                 remediation: None,
             };
             let state = crate::components::Availability::Blocked(blocked);
-            crate::components::gate(ui, &response, row.label, &state)
+            crate::components::gate(ui, &response, row.heard(), &state)
         }
         None => response.clicked(),
     };

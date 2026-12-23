@@ -190,7 +190,11 @@ impl Open<'_> {
         let was = pane.enabled;
         pane.enabled = was && enabled;
         let part = id(own, ("row", at));
-        let response = pane.sense_as(part, row, Kind::Button, label, false);
+        let heard = match item {
+            Item::Row(line) => line.heard(),
+            _ => label,
+        };
+        let response = pane.sense_as(part, row, Kind::Button, heard, false);
         let open = self.path.get(deep) == Some(&at);
         self.say(pane, part, item, open);
         let line = match item {
