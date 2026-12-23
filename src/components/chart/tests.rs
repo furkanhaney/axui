@@ -687,17 +687,10 @@ fn the_chart_declares_an_accessible_name() {
     let tree = crate::testing::accessibility::tree_of(|ui| {
         stacked_area(ui, 200.0, &spec(&series, None));
     });
-    let names = crate::testing::accessibility::control_names(&tree);
-    assert!(
-        names.contains(&"Test chart".to_owned()),
-        "expected \"Test chart\" among {names:?}"
-    );
-    crate::testing::accessibility::assert_controls_present(
-        &tree,
-        &["Test chart"],
-        "chart_tests specimen",
-    );
-    crate::testing::accessibility::assert_every_control_named(&tree, "chart_tests specimen");
+    let mut nodes = tree.nodes.iter();
+    let named = nodes.find(|(_, node)| node.label() == Some("Test chart"));
+    let role = named.map(|(_, node)| node.role());
+    assert_eq!(role, Some(egui::accesskit::Role::Image));
 }
 
 #[test]

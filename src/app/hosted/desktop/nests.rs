@@ -134,7 +134,9 @@ pub fn lay(ui: &mut egui::Ui, how: Nest<'_>, draw: Draw<'_>) {
                 .show(ui, |ui| draw(ui));
         }
         Nest::Tip(tip) => {
+            let met = components::told::so_far(ui);
             let shown = ui.scope(|ui| draw(ui)).response;
+            components::told::describe_one(ui, met, tip);
             // Over the content, or a button in it would keep the pointer to itself.
             ui.interact(shown.rect, shown.id.with("tip"), Sense::hover())
                 .on_hover_text(tip);

@@ -361,6 +361,8 @@ fn switch_row_impl(
         lerp_color(pal.fg, pal.on_accent, k),
     );
     a11y_switch(&resp, label, on);
+    let about = note.map_or(desc.to_owned(), |(note, _)| format!("{desc}\n{note}"));
+    crate::components::told::describe_control(&resp, about.trim());
     resp.clicked()
 }
 
@@ -533,6 +535,7 @@ pub fn stepped_slider(
     }
 
     a11y_slider(&resp, label, steps[next].0);
+    crate::components::told::a11y_value(&resp, steps[next].1);
     #[cfg(feature = "accesskit")]
     ui.ctx().accesskit_node_builder(resp.id, |node| {
         use egui::accesskit::Action;
@@ -738,6 +741,7 @@ pub(crate) fn slider_reading<Num: egui::emath::Numeric>(
     );
 
     a11y_slider(&resp, label.0, next);
+    crate::components::told::a11y_value(&resp, &readout(next));
     #[cfg(feature = "accesskit")]
     ui.ctx().accesskit_node_builder(resp.id, |node| {
         use egui::accesskit::Action;

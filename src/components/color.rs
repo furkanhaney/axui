@@ -88,7 +88,7 @@ fn field(
 ) -> egui::Response {
     let previous = *rgba;
     let mut response = swatch(ui, *rgba, SWATCH, false, name.0);
-    egui::Popup::menu(&response)
+    let popup = egui::Popup::menu(&response)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.label(to_hex(*rgba));
@@ -120,7 +120,9 @@ fn field(
         info.current_text_value = Some(to_hex(*rgba));
         info
     });
-    crate::components::tooltip(response, &format!("{} {}", name.0, to_hex(*rgba)))
+    crate::components::told::a11y_opens(&response, popup.is_some());
+    // What it says is told already, as the name and the value.
+    response.on_hover_text(format!("{} {}", name.0, to_hex(*rgba)))
 }
 
 /// The checkerboard that says "this is see-through".

@@ -116,8 +116,7 @@ pub fn seg_pick(ui: &mut egui::Ui, options: &[(&str, bool)]) -> Option<usize> {
         let n = options.len();
         let mut rects: Vec<egui::Rect> = Vec::with_capacity(n);
         for (i, (label, selected)) in options.iter().enumerate() {
-            let (rect, resp) =
-                ui.allocate_exact_size(Vec2::new(widths[i], HEIGHT), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(widths[i], HEIGHT), Sense::click());
             rects.push(rect);
             let t = hover_t(ui, &resp);
             let selected = *selected;
@@ -401,6 +400,7 @@ pub fn switch_line(ui: &mut egui::Ui, label: &str, hint: Option<&str>, on: bool)
     );
     crate::components::focus_ring(p, &resp, crate::design::geometry::Radius::Surface);
     crate::components::a11y_switch(&resp, label, on);
+    crate::components::told::describe_control(&resp, hint.unwrap_or_default());
     resp.clicked()
 }
 
@@ -520,5 +520,6 @@ pub fn radio_line(ui: &mut egui::Ui, label: &str, hint: Option<&str>, selected: 
         crate::design::geometry::Radius::Surface,
     );
     a11y_toggle(&resp, label, selected);
+    crate::components::told::describe_control(&resp, hint.unwrap_or_default());
     resp.clicked() && !selected
 }

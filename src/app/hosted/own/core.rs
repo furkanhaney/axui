@@ -119,6 +119,12 @@ pub struct Region {
 }
 
 impl Region {
+    /// Its tip as its description, where that is more than its name.
+    fn describe(&mut self, words: &str) {
+        if self.name != words && !words.is_empty() {
+            self.said.about.get_or_insert_with(|| words.to_owned());
+        }
+    }
     /// Whether the pointer at `at` is on it. One scrolled out of sight has no
     /// size and is nowhere.
     fn holds(&self, at: Point) -> bool {
@@ -925,9 +931,24 @@ impl State {
     /// Says of the part put on the page last what its tooltip does, where that
     /// is more than its name.
     pub fn about(&mut self, rect: Rect, words: &str) {
-        let last = self.regions.last_mut().filter(|r| r.whole == rect);
-        if let Some(region) = last.filter(|r| r.name != words && !words.is_empty()) {
-            region.said.about.get_or_insert_with(|| words.to_owned());
+        if let Some(region) = self.regions.last_mut().filter(|r| r.whole == rect) {
+            region.describe(words);
+        }
+    }
+    /// Says a tip of the part that came after the first `met`, when it is the
+    /// only one: of several, none is what the tip is about.
+    pub fn about_only(&mut self, met: usize, words: &str) {
+        let since = self.regions.iter_mut().skip(met);
+        let mut named = since.filter(|r| !r.name.is_empty());
+        if let (Some(only), None) = (named.next(), named.next()) {
+            only.describe(words);
+        }
+    }
+    /// Says a tip of the last part put at exactly `rect`.
+    pub fn about_at(&mut self, rect: Rect, words: &str) {
+        let there = |r: &&mut Region| r.whole == rect && !r.name.is_empty();
+        if let Some(last) = self.regions.iter_mut().rev().find(there) {
+            last.describe(words);
         }
     }
     /// The part the keyboard is at.

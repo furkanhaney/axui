@@ -294,8 +294,10 @@ impl Pane<'_> {
                 let along =
                     &|room: Rect, rows: &[f32]| Flow::new(room, way, wraps, rows).spaced(gap);
                 let shape: Shape<'_> = if way == Way::Down { down } else { along };
+                let met = self.core.with(|s| s.regions.len());
                 let rect = self.part(NONE, shape, draw);
                 self.core.with(|s| {
+                    s.about_only(met, tip);
                     if s.over(rect).is_some() {
                         s.tip(rect, tip);
                     }

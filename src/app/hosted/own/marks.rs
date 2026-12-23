@@ -144,6 +144,7 @@ pub fn read_out(pane: &Pane<'_>, reading: &Reading<'_>) {
 pub fn tip_at(pane: &Pane<'_>, rect: Rect, tip: &str) {
     let seen = overlap(rect, pane.clip);
     pane.core.with(|s| {
+        s.about_at(rect, tip);
         if !tip.is_empty() && s.over(seen).is_some() {
             s.tip(rect, tip);
         }

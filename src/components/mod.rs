@@ -624,6 +624,7 @@ pub fn picture_card(
     let at = Pos2::new(rect.center().x - galley.size().x / 2.0, art.bottom() + 38.0);
     painter.galley(at, galley, pal.fg_dim);
     a11y_toggle(&card.resp, title, selected);
+    told::describe_control(&card.resp, explanation);
     card.resp.clicked()
 }
 
@@ -709,16 +710,17 @@ pub fn fold_header_sized(
         title,
         col,
     );
-    if let Some(s) = status {
+    if let Some(s) = &status {
         Token::Metadata.paint(
             p,
             Pos2::new(rect.right() - 2.0, rect.center().y),
             Align2::RIGHT_CENTER,
-            &s,
+            s,
             crate::design::palette::current().fg_faint,
         );
     }
     a11y_disclosure(&resp, title, *open);
+    told::describe_control(&resp, status.as_deref().unwrap_or_default());
     if resp.clicked() {
         *open = !*open;
     }
@@ -1250,3 +1252,4 @@ pub mod table;
 pub mod tabs;
 pub mod theme_thumbnail;
 pub mod titlebar;
+pub(crate) mod told;

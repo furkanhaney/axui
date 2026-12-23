@@ -271,3 +271,54 @@ fn a_heading_is_one_of_our_sizes() {
         assert_eq!(tall("Heading"), tall("Section"));
     });
 }
+
+#[test]
+fn what_is_seen_beside_a_name_is_told_too() {
+    on_each(|setup| {
+        let mut bench = setup().page((1, 30, 0), |(stop, share, kind), ctx| {
+            ctx.body(false, |ui| {
+                ui.icon_button(Icon::Search, "Set up", "Changes how it works");
+                ui.tip("Not saved yet", |ui| ui.text(Token::Body, "draft.txt"));
+                ui.tip("Of both", |ui| {
+                    ui.text(Token::Body, "one");
+                    ui.text(Token::Body, "two");
+                });
+                let rect = ui.claim(100.0, 20.0);
+                ui.spoken(rect, "Tuesday");
+                ui.tip_at(rect, "Three rounds");
+                if let Some(to) = ui.stops("Pace", &[(0.0, "Slow"), (1.0, "Fast")], *stop) {
+                    *stop = to;
+                }
+                ui.amount("Volume", share, 0..=100, 1, |v| format!("{v} %"));
+                if let Some(to) = ui.choice("Kind", &["Small", "Large"], Some(*kind), "None") {
+                    *kind = to;
+                }
+                ui.link("Help", "https://example.org");
+            });
+        });
+        let about = |bench: &Bench<_>, name: &str| bench.part(name).about;
+        for (name, words) in [
+            ("Set up", Some("Changes how it works")),
+            ("draft.txt", Some("Not saved yet")),
+            ("one", None),
+            ("two", None),
+            ("Tuesday", Some("Three rounds")),
+        ] {
+            assert_eq!(about(&bench, name).as_deref(), words, "{name}");
+        }
+        let value = |bench: &Bench<_>, name: &str| bench.part(name).value;
+        assert_eq!(value(&bench, "Pace").as_deref(), Some("Fast"));
+        assert_eq!(value(&bench, "Volume").as_deref(), Some("30 %"));
+        assert_eq!(bench.part("Help").kind, Kind::Link);
+        assert_eq!(bench.part("Kind").open, Some(false));
+        bench.press("Kind");
+        bench.settle();
+        let kind = |bench: &Bench<_>| {
+            let named = bench.named("Kind").into_iter();
+            named
+                .filter(|p| p.kind == Kind::Picker)
+                .find_map(|p| p.open)
+        };
+        assert_eq!(kind(&bench), Some(true));
+    });
+}

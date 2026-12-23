@@ -1,6 +1,7 @@
 //! Where egui would lay something out differently from what the interface
 //! promises on every backend.
 use crate::app::hosted::backend::Parts;
+use crate::components::told::so_far;
 use egui::{Align, Layout, Vec2};
 
 /// Marks a part that floats and yet is as wide as it was made.
@@ -83,7 +84,7 @@ pub fn row(ui: &mut egui::Ui, from_the_end: bool, draw: &mut dyn FnMut(&mut dyn 
         Layout::left_to_right(Align::Center)
     };
     let size = Vec2::new(ui.available_size_before_wrap().x, known.height);
-    let met = parts_so_far(ui);
+    let met = so_far(ui);
     let end = end_below(ui).unwrap_or(ui.available_rect_before_wrap().bottom());
     let row = ui
         .allocate_ui_with_layout(size, layout, |ui| {
@@ -125,12 +126,6 @@ pub fn end_below(ui: &egui::Ui) -> Option<f32> {
     ui.data(|d| d.get_temp(key))
 }
 
-/// How many parts this layer has yet.
-fn parts_so_far(ui: &egui::Ui) -> usize {
-    let layer = ui.layer_id();
-    ui.ctx()
-        .viewport(|v| v.this_pass.widgets.get_layer(layer).count())
-}
 /// The height of the tallest part that came after the first `met` and lies in
 /// `row`. What scrolls or was cut off in it does not.
 fn tallest_since(ui: &egui::Ui, met: usize, row: &egui::Response) -> f32 {

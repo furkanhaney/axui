@@ -1625,6 +1625,7 @@ impl Parts for egui::Ui {
         }
         let rect = native(rect);
         let id = self.make_persistent_id(("tip at", rect.min.to_string()));
+        components::told::describe_at(self, rect, tip);
         self.interact(rect, id, Sense::hover()).on_hover_text(tip);
     }
     fn tip_picture(&mut self, rect: Rect, title: &str, image: &Image, side: f32) {
@@ -1777,6 +1778,8 @@ impl Parts for egui::Ui {
             ),
             Control::Link { label, url } => {
                 let link = self.hyperlink_to(label, url);
+                link.widget_info(|| WidgetInfo::labeled(WidgetType::Link, true, label));
+                components::told::describe_control(&link, url);
                 ringed(self, link)
             }
             Control::Tab { label, selected } => {
@@ -1829,9 +1832,8 @@ impl Parts for egui::Ui {
                 if !note.is_empty() {
                     let end = r.rect.right_center() - Vec2::new(12., 0.);
                     let (side, dim) = (egui::Align2::RIGHT_CENTER, palette::current().fg_dim);
-                    let room = Token::Caption.paint(self.painter(), end, side, note, dim);
-                    self.interact(room, r.id.with("note"), Sense::hover())
-                        .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, note));
+                    Token::Caption.paint(self.painter(), end, side, note, dim);
+                    components::told::describe_control(&r, note);
                 }
                 r
             }
@@ -1859,7 +1861,8 @@ impl Parts for egui::Ui {
             } => {
                 let words = Token::Caption.rich(label, palette::current());
                 let switch = self.toggle_value(&mut on, words);
-                ringed(self, switch).on_hover_text(tooltip)
+                components::a11y_toggle(&switch, label, on);
+                components::tooltip(ringed(self, switch), tooltip)
             }
         };
         answer(&r)
@@ -2155,12 +2158,15 @@ impl Parts for egui::Ui {
                 edited.response.request_focus();
             }
             caret.focused = edited.response.has_focus();
+            let lines = edited.response.clone();
             if shown.read_only {
                 let mut copy = text.clone();
                 components::a11y_text_field(ui, &mut edited.response, shown.label, &mut copy);
+                components::told::a11y_lines(&lines);
                 return false;
             }
             components::a11y_text_field(ui, &mut edited.response, shown.label, text);
+            components::told::a11y_lines(&lines);
             edited.response.changed()
         })
         .inner
@@ -2447,11 +2453,8 @@ impl Parts for egui::Ui {
                 )
             }
         };
-        if let Spot::Over { tooltip, .. } = spot {
+        if let Spot::Over { .. } = spot {
             r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
-            if !tooltip.is_empty() {
-                r = r.on_hover_text(tooltip);
-            }
         }
         let on = self.is_enabled();
         r.widget_info(|| match said {
@@ -2459,6 +2462,11 @@ impl Parts for egui::Ui {
             Said::Toggle(is) => WidgetInfo::selected(WidgetType::Checkbox, on, is, name),
             Said::Button => WidgetInfo::labeled(WidgetType::Button, on, name),
         });
+        if let Spot::Over { tooltip, .. } = spot {
+            if !tooltip.is_empty() {
+                r = components::tooltip(r, tooltip);
+            }
+        }
         let row = answer(&r);
         let clip = rect.intersect(self.clip_rect());
         let p = self.painter().with_clip_rect(clip);
@@ -2762,7 +2770,9 @@ fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response
             match run[0].link {
                 None => _ = ui.label(lay(run)),
                 link => {
+                    let words: String = run.iter().map(|s| s.text).collect();
                     let run = ui.add(egui::Link::new(lay(run)));
+                    run.widget_info(|| WidgetInfo::labeled(WidgetType::Link, true, &words));
                     if ringed(ui, run).clicked() {
                         clicked = link;
                     }
