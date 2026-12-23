@@ -729,11 +729,7 @@ impl Page for egui::Context {
     }
     fn set_palette(&self, id: u8) {
         palette::set_current_theme(id);
-        let mut visuals = palette::visuals(id);
-        let pal = palette::current();
-        visuals.selection.bg_fill = pal.accent_soft;
-        visuals.selection.stroke = egui::Stroke::new(1.0, pal.accent);
-        self.set_visuals(visuals);
+        self.set_visuals(palette::visuals(id));
     }
     fn zoom(&self) -> f32 {
         self.zoom_factor()
@@ -1460,10 +1456,10 @@ impl Parts for egui::Ui {
                 self.colored_label(pal.fg_dim, text);
             }
             Words::Heading => {
-                self.label(egui::RichText::new(text).heading().color(pal.fg));
+                self.label(Token::SectionTitle.rich(text, pal));
             }
             Words::GuideTitle => self
-                .label(egui::RichText::new(text).heading().color(pal.fg))
+                .label(Token::SectionTitle.rich(text, pal))
                 .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text)),
             Words::Title => {
                 self.label(
@@ -2119,13 +2115,6 @@ impl Parts for egui::Ui {
             }
             ui.fonts_mut(|f| f.layout_job(job))
         };
-        // Enough lines that a press anywhere in the room lands in the text.
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the lines of one screen"
-        )]
-        let lines = (self.available_height() / (shown.points * 1.3)).ceil() as usize;
         let scroll = egui::ScrollArea::new([!shown.wrap, true])
             .id_salt(id)
             .auto_shrink([false, false]);
@@ -2135,6 +2124,9 @@ impl Parts for egui::Ui {
             } else {
                 f32::INFINITY
             };
+            // As tall as what is seen of it and no taller, so that a press
+            // anywhere lands in the text and a short one has nothing to scroll.
+            let seen = Vec2::new(0., ui.available_height());
             let mut kept = text.as_str();
             let edit = if shown.read_only {
                 egui::TextEdit::multiline(&mut kept)
@@ -2148,7 +2140,8 @@ impl Parts for egui::Ui {
                 .frame(false)
                 .lock_focus(true)
                 .desired_width(width)
-                .desired_rows(lines)
+                .desired_rows(1)
+                .min_size(seen)
                 .margin(Vec2::new(10., 8.))
                 .show(ui);
             if let Some(range) = edited.cursor_range {

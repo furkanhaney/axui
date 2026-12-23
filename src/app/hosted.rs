@@ -528,6 +528,7 @@ impl Ui<'_> {
     pub fn label(&mut self, s: impl AsRef<str>) {
         self.0.words(Words::Plain, s.as_ref());
     }
+    /// The name of a part of the page, in [`Token::SectionTitle`].
     pub fn heading(&mut self, s: &str) {
         self.0.words(Words::Heading, s);
     }

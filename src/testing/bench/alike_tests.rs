@@ -2,6 +2,9 @@
 //! backend: each of these was once drawn differently by one of them.
 use super::tests::on_each;
 use super::*;
+use crate::app::hosted::{Caret, Document};
+use crate::design::palette;
+use crate::surface::Ink;
 
 /// Where the middle of a part is, from the top.
 fn middle<A: App + 'static>(bench: &Bench<A>, name: &str) -> f32 {
@@ -190,5 +193,81 @@ fn what_slides_is_as_wide_as_what_is_in_it() {
         bench.settle();
         let last = bench.part("Name 7").rect;
         assert!(last.right() <= 400.5, "{last:?}");
+    });
+}
+
+#[test]
+fn a_ring_lies_half_on_each_side_of_its_radius() {
+    on_each(|setup| {
+        let bench = setup().page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                ui.drawing(100.0, 100.0, |canvas, rect| {
+                    canvas.ring(rect.center(), 30.0, 4.0, Ink::ACCENT);
+                });
+            });
+        });
+        let rings = bench.painted().iter().filter(|b| b.line.is_some());
+        let sizes: Vec<_> = rings.map(|b| b.rect.width).collect();
+        assert_eq!(sizes, [64.0]);
+    });
+}
+
+/// The words of a page of one document, `lines` long.
+fn document(setup: &dyn Fn() -> Setup, lines: usize) -> Bench<Page<(String, Caret)>> {
+    let text = (0..lines).map(|i| format!("line {i}")).collect::<Vec<_>>();
+    let page = (text.join("\n"), Caret::default());
+    setup().size(400.0, 300.0).page(page, |(text, caret), ctx| {
+        ctx.body(false, |ui| {
+            ui.document(Document::new("text", "Text", 13.0), text, caret);
+        });
+    })
+}
+
+#[test]
+fn a_document_has_a_bar_only_when_there_is_more_of_it() {
+    on_each(|setup| {
+        // What is painted at the far edge, which is the bar.
+        let bars = |lines: usize| {
+            let mut bench = document(setup, lines);
+            bench.settle();
+            let far = |b: &&Painted| b.rect.x > 370.0;
+            bench.painted().iter().filter(far).count()
+        };
+        assert_eq!(bars(1), 0);
+        assert_eq!(bars(10), 0);
+        assert!(bars(200) > 0);
+    });
+}
+
+#[test]
+fn what_is_on_wears_the_themes_inks() {
+    on_each(|setup| {
+        for theme in Theme::ALL {
+            let mut bench = setup().page(true, |on, ctx| {
+                ctx.body(false, |ui| {
+                    ui.switch("Shuffle", "", on);
+                });
+            });
+            bench.wear(theme);
+            let soft = palette::palette(theme.id()).accent_soft;
+            let lit = |b: &Painted| b.fill == Some(soft.to_srgba_unmultiplied());
+            assert!(bench.painted().iter().any(lit), "{theme:?}");
+            // The desktop's found and selected text take theirs from here.
+            assert_eq!(palette::visuals(theme.id()).selection.bg_fill, soft);
+        }
+    });
+}
+
+#[test]
+fn a_heading_is_one_of_our_sizes() {
+    on_each(|setup| {
+        let bench = setup().page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                ui.heading("Heading");
+                ui.text(Token::SectionTitle, "Section");
+            });
+        });
+        let tall = |name: &str| bench.part(name).rect.height;
+        assert_eq!(tall("Heading"), tall("Section"));
     });
 }

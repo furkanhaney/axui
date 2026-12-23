@@ -48,9 +48,6 @@ use crate::design::{palette, theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Point, Rect};
 use std::time::Duration;
 
-/// The size of a page heading, in the plain face.
-const HEADING: f32 = 18.0;
-
 impl Parts for Pane<'_> {
     fn room(&self) -> Rect {
         Pane::left(self)
@@ -163,10 +160,7 @@ impl Parts for Pane<'_> {
                 return self.write(face, text, pal.fg_dim);
             }
             Words::Written(token) => (token, pal.fg),
-            // The toolkit's own, which is no token.
-            Words::Heading | Words::GuideTitle => {
-                return self.write(Face::plain(HEADING), text, pal.fg);
-            }
+            Words::Heading | Words::GuideTitle => (Token::SectionTitle, pal.fg),
             Words::Warning => (Token::Body, pal.warn),
             Words::Section => return figures::section(self, text, false),
             Words::LongSection => return figures::section(self, text, true),

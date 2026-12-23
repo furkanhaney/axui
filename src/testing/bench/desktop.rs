@@ -422,6 +422,19 @@ fn boxes(shape: &egui::Shape, clip: egui::Rect, painted: &mut Vec<Painted>) {
                     .map(|color| (color, shape.stroke.width)),
             });
         }
+        // The edge of a round one lies outside its radius. A disc without one
+        // is a dot, as in a chart.
+        egui::Shape::Circle(round) if !round.stroke.is_empty() => {
+            let ink = |color: egui::Color32| Some(color.to_srgba_unmultiplied());
+            let across = 2. * (round.radius + round.stroke.width);
+            let whole = egui::Rect::from_center_size(round.center, egui::Vec2::splat(across));
+            painted.push(Painted {
+                rect: place(whole),
+                clip: place(clip),
+                fill: ink(round.fill).filter(|_| round.fill != egui::Color32::TRANSPARENT),
+                line: ink(round.stroke.color).map(|color| (color, round.stroke.width)),
+            });
+        }
         _ => {}
     }
 }

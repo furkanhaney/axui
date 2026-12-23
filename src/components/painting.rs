@@ -163,7 +163,9 @@ impl Canvas for Painting {
     }
     fn ring(&mut self, center: Point, radius: f32, width: f32, ink: Ink) {
         let stroke = egui::Stroke::new(width, color(ink));
-        self.0.circle_stroke(at(center), radius, stroke);
+        // egui draws the whole edge outside the radius it is given.
+        let inner = (radius - width / 2.0).max(0.0);
+        self.0.circle_stroke(at(center), inner, stroke);
     }
     fn line(&mut self, from: Point, to: Point, width: f32, ink: Ink) {
         let stroke = egui::Stroke::new(width, color(ink));
