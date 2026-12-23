@@ -288,6 +288,14 @@ pub enum Nest<'a> {
     },
 }
 
+/// Something drawn, as assistive technology reads it.
+pub struct Reading<'a> {
+    pub rect: Rect,
+    pub name: &'a str,
+    /// A meter's value, what a full one is, and what it means.
+    pub measured: Option<(f64, f64, &'a str)>,
+}
+
 /// What [`Parts::words`] writes.
 pub enum Words {
     Plain,
@@ -500,11 +508,12 @@ pub trait Parts: Pictures {
     fn checkbox(&mut self, label: &str, on: &mut bool) -> bool;
     fn spinner(&mut self, label: &str);
     /// Answers whether it is open now.
-    fn fold(&mut self, title: &str, open: &mut bool) -> bool;
+    fn fold(&mut self, title: &str, status: Option<&str>, open: &mut bool) -> bool;
     fn text_height(&self, style: Token, text: &str, width: f32) -> f32;
     fn text_size(&self, points: f32, text: &str) -> (f32, f32);
     fn passage(&mut self, passage: &Passage<'_>);
     fn passage_at(&mut self, rect: Rect, passage: &Passage<'_>) -> bool;
+    fn read_out(&mut self, reading: &Reading<'_>);
     /// What something is called, then what it is.
     fn mesh(&mut self, within: Rect, mesh: &Mesh, wearing: Option<&Image>);
     fn fact(&mut self, label: &str, value: &str);

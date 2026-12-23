@@ -1,6 +1,6 @@
 //! The parts a page is laid out from: rows, columns, cards, lists, tables and
 //! decorative drawings, each over the Axui component of the same purpose.
-use super::backend::{Amount, Quantity, Spot};
+use super::backend::{Amount, Quantity, Reading, Spot};
 use super::KeyMove;
 use super::{once, Context, Control, Field, FieldResponse, Image, Mesh, Nest, Panel, Ui, Words};
 use crate::components::chart::ChartSpec;
@@ -974,7 +974,21 @@ impl Ui<'_> {
     }
     /// A part under a heading that folds it away, and says whether it is open.
     pub fn fold(&mut self, title: &str, open: &mut bool, draw: impl FnOnce(&mut Ui<'_>)) {
-        if self.0.fold(title, open) {
+        if self.0.fold(title, None, open) {
+            draw(self);
+        }
+    }
+    /// [`Ui::fold`] that says `closed` at the heading's far end while it is
+    /// folded away, such as a count of what is inside.
+    pub fn fold_with(
+        &mut self,
+        title: &str,
+        closed: &str,
+        open: &mut bool,
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) {
+        let status = (!*open).then_some(closed);
+        if self.0.fold(title, status, open) {
             draw(self);
         }
     }
@@ -1253,6 +1267,24 @@ impl Ui<'_> {
     /// read aloud, so the button's name must say it. Answers whether it was cut.
     pub fn passage_at(&mut self, rect: Rect, passage: &Passage<'_>) -> bool {
         self.0.passage_at(rect, passage)
+    }
+    /// Reads `name` aloud for what is already drawn in `rect`, as one label: a
+    /// row of a word and its value, which would be read apart.
+    pub fn spoken(&mut self, rect: Rect, name: &str) {
+        self.0.read_out(&Reading {
+            rect,
+            name,
+            measured: None,
+        });
+    }
+    /// Says that what is drawn in `rect` is a meter, such as a dial, at `value`
+    /// from 0 to `full`. `about` is its description and the tip over it.
+    pub fn meter(&mut self, rect: Rect, name: &str, value: f64, full: f64, about: &str) {
+        self.0.read_out(&Reading {
+            rect,
+            name,
+            measured: Some((value, full, about)),
+        });
     }
     /// How high `text` is when it wraps to `width`, for a page that sizes a
     /// card before it draws on it with [`Ui::text_at`].

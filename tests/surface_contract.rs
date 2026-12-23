@@ -1024,6 +1024,46 @@ mod desktop {
         }
     }
 
+    #[cfg(feature = "accesskit")]
+    #[test]
+    fn what_is_painted_reads_as_a_label_a_meter_or_a_picture() {
+        use egui::accesskit::Role;
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        ctx.enable_accesskit();
+        let room = |y| axui::surface::Rect {
+            x: 10.0,
+            y,
+            width: 80.0,
+            height: 20.0,
+        };
+        let mut open = false;
+        let output = frame(
+            &ctx,
+            Vec::new(),
+            |page| {
+                page.spoken(room(100.0), "Area 12 mm");
+                page.meter(room(140.0), "Speed", 30.0, 200.0, "Strokes in an hour");
+                page.figure(40.0, 40.0, "A map", |_, _| {});
+                page.fold_with("Layers", "3 hidden", &mut open, |_| {});
+            },
+            true,
+        );
+        let written = output
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "3 hidden"));
+        assert!(written);
+        let node = |label| node(&output, label);
+        assert_eq!(node("Area 12 mm").role(), Role::Label);
+        assert_eq!(node("A map").role(), Role::Image);
+        let meter = node("Speed");
+        assert_eq!(meter.role(), Role::Meter);
+        assert_eq!(meter.numeric_value(), Some(30.0));
+        assert_eq!(meter.max_numeric_value(), Some(200.0));
+        assert_eq!(meter.description(), Some("Strokes in an hour"));
+    }
+
     #[test]
     fn plain_words_and_headings_wear_the_theme() {
         let ctx = egui::Context::default();

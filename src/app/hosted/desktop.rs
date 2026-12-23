@@ -1,8 +1,8 @@
 //! Hosted apps over egui and eframe. Everything that ties
 //! [`super`] to a toolkit is in this file.
 use super::backend::{
-    Amount, Control, Draw, Field, Keep, Nest, Page, Panel, Parts, Quantity, Resident, Spot, Start,
-    Window, Words,
+    Amount, Control, Draw, Field, Keep, Nest, Page, Panel, Parts, Quantity, Reading, Resident,
+    Spot, Start, Window, Words,
 };
 use super::{
     App, Button, By, Captured, Caret, Charted, Colours, Context, Cursor, Divider, Document, Edge,
@@ -1676,8 +1676,8 @@ impl Parts for egui::Ui {
         let r = egui::Ui::spinner(self);
         r.widget_info(|| WidgetInfo::labeled(WidgetType::ProgressIndicator, true, label));
     }
-    fn fold(&mut self, title: &str, open: &mut bool) -> bool {
-        components::fold_header(self, open, title, None)
+    fn fold(&mut self, title: &str, status: Option<&str>, open: &mut bool) -> bool {
+        components::fold_header(self, open, title, status.map(str::to_owned))
     }
     fn text_height(&self, style: Token, text: &str, width: f32) -> f32 {
         let ink = egui::Color32::PLACEHOLDER;
@@ -1699,6 +1699,34 @@ impl Parts for egui::Ui {
         at.y = rect.center().y - run.size().y / 2.;
         run.paint(self.painter(), at, ink);
         run.truncated()
+    }
+    fn read_out(&mut self, reading: &Reading<'_>) {
+        let rect = native(reading.rect);
+        let id = self.make_persistent_id(("read out", reading.name, rect.min.to_string()));
+        let response = self.interact(rect, id, Sense::hover());
+        let on = self.is_enabled();
+        let Some((value, full, about)) = reading.measured else {
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, on, reading.name));
+            #[cfg(feature = "accesskit")]
+            self.ctx()
+                .accesskit_node_builder(id, |node| node.set_label(reading.name));
+            return;
+        };
+        response.widget_info(|| {
+            let mut info = WidgetInfo::labeled(WidgetType::ProgressIndicator, on, reading.name);
+            info.value = Some(value);
+            info
+        });
+        #[cfg(feature = "accesskit")]
+        self.ctx().accesskit_node_builder(id, |node| {
+            node.set_role(egui::accesskit::Role::Meter);
+            node.set_min_numeric_value(0.);
+            node.set_max_numeric_value(full);
+            node.set_description(about);
+        });
+        #[cfg(not(feature = "accesskit"))]
+        let _ = full;
+        response.on_hover_text(about);
     }
     fn text_size(&self, points: f32, text: &str) -> (f32, f32) {
         let (font, ink) = (egui::FontId::proportional(points), egui::Color32::WHITE);
@@ -2595,7 +2623,7 @@ impl Pictures for egui::Ui {
         let rect = native(r);
         let on = self.is_enabled();
         self.allocate_rect(rect, egui::Sense::hover())
-            .widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+            .widget_info(|| WidgetInfo::labeled(WidgetType::Image, on, name));
         self.paint(r, paint);
     }
     fn hovering(&self, r: Rect) -> Option<Point> {
