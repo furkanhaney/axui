@@ -160,7 +160,7 @@ impl Layout {
 
     /// How tall a paragraph is, near enough while it has not been shaped:
     /// `advance` is how wide a letter usually is.
-    fn height_of(&self, line: &BufferLine, advance: f32) -> f32 {
+    pub(super) fn height_of(&self, line: &BufferLine, advance: f32) -> f32 {
         let rows = match line.layout_opt() {
             Some(rows) => rows.len(),
             None if self.options.wrap => {

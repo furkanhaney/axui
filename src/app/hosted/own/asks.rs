@@ -1,9 +1,10 @@
 //! What assistive technology asks of a part: to be pressed, to have the
 //! keyboard, to take a value. Each ask has a frame of its own, in which the
 //! part answers as if the person had done it.
-use super::core::{Id, Kind, Region, Response, State};
+use super::core::{id, Id, Kind, Region, Response, State};
+use super::said::Script;
 use crate::surface::{Point, Rect};
-use accesskit::{Action, ActionData, ActionRequest, Role};
+use accesskit::{Action, ActionData, ActionRequest, NodeId, Role, TextPosition};
 use std::time::Duration;
 
 /// What can be asked of a part.
@@ -44,6 +45,9 @@ pub fn actions(region: &Region) -> Vec<Action> {
     if region.kind.types() && !said.fixed {
         can.push(Action::ReplaceSelectedText);
     }
+    if said.script.as_ref().is_some_and(|script| script.chooses) {
+        can.push(Action::SetTextSelection);
+    }
     can
 }
 
@@ -56,6 +60,17 @@ fn moves(region: &Region) -> bool {
     region.kind == Kind::Slider || role && region.said.number.is_some()
 }
 
+/// Names a row of a part's words.
+pub fn row_id(part: Id, row: usize) -> NodeId {
+    NodeId(id(part, ("words", row)))
+}
+
+/// The byte a place in the words of `part` is.
+fn place(part: Id, script: &Script, at: TextPosition) -> Option<usize> {
+    let row = (0..script.rows.len()).find(|&row| row_id(part, row) == at.node)?;
+    Some(script.rows[row].byte(at.character_index))
+}
+
 impl State {
     pub fn ask(&mut self, request: ActionRequest) {
         self.asked.push_back(request);
@@ -64,7 +79,7 @@ impl State {
     /// Takes the next ask for this frame, if the page as it was heard can
     /// still answer it.
     pub fn take_ask(&mut self) {
-        self.asking = None;
+        (self.asking, self.asked_choice) = (None, None);
         let Some(ask) = self.asked.pop_front() else {
             return;
         };
@@ -86,6 +101,16 @@ impl State {
             Action::Click if types => self.bring_focus(id),
             Action::Collapse if self.context.is_some_and(|(on, _)| on == id) => {
                 self.context = None;
+            }
+            Action::SetTextSelection => {
+                let selection = match (&ask.data, &region.said.script) {
+                    (Some(ActionData::SetTextSelection(to)), Some(script)) => {
+                        let anchor = place(id, script, to.anchor);
+                        anchor.zip(place(id, script, to.focus))
+                    }
+                    _ => None,
+                };
+                self.asked_choice = selection.map(|(from, at)| (id, from, at));
             }
             _ => self.asking = Some(ask),
         }
@@ -134,6 +159,13 @@ impl State {
             Some(ActionData::Value(words)) => Some((words.into(), ask.action == Action::SetValue)),
             _ => None,
         }
+    }
+
+    /// The words a part was asked to choose: from which byte to where the caret
+    /// is to be, of what it shows.
+    pub fn asked_selection(&mut self, id: Id) -> Option<(usize, usize)> {
+        let (_, from, at) = self.asked_choice.take_if(|(on, ..)| *on == id)?;
+        Some((from, at))
     }
 
     /// How many views to scroll by, across and down.

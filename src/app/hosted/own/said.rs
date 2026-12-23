@@ -1,6 +1,7 @@
 //! What a part of the page is to someone who hears it instead of seeing it,
 //! besides its name: its role, what it holds and whether it is on. `tree` hands
 //! all of it to the system.
+use crate::text::unicode::Row;
 pub use accesskit::Role;
 
 /// A number that has two ends.
@@ -20,6 +21,26 @@ pub struct Scroll {
     pub most: (f32, f32),
 }
 
+/// The words of a part row by row, for who moves about in them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Script {
+    pub rows: Vec<Row>,
+    /// Where the chosen words begin and where the caret is, as bytes of what
+    /// is shown.
+    pub chosen: Option<(usize, usize)>,
+    /// Whether words of it can be chosen.
+    pub chooses: bool,
+}
+impl Script {
+    /// The row and the letter in it for a byte.
+    pub fn at(&self, byte: usize) -> (usize, usize) {
+        let row = self.rows.partition_point(|row| row.from <= byte);
+        let row = row.saturating_sub(1);
+        let letter = self.rows.get(row).map_or(0, |row| row.letter(byte));
+        (row, letter)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Said {
     /// None for the one its kind has anyway.
@@ -29,6 +50,7 @@ pub struct Said {
     /// What it holds, in words.
     pub value: Option<String>,
     pub number: Option<Number>,
+    pub script: Option<Script>,
     /// What an empty field shows.
     pub hint: Option<String>,
     /// More about it than its name.

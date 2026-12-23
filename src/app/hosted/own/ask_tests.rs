@@ -162,7 +162,7 @@ fn it_puts_words_in_a_field_as_if_they_were_typed() {
 #[test]
 fn what_gets_the_keyboard_comes_into_sight() {
     let mut bench = Bench::new();
-    let mut frame = |bench: &mut Bench| {
+    let frame = |bench: &mut Bench| {
         bench.page(&[], false, |ui| {
             ui.scroll("rows", 60.0, |ui| {
                 for row in 0..20 {
@@ -244,7 +244,7 @@ fn what_a_sheet_covers_waits() {
 #[test]
 fn a_part_with_a_menu_opens_it() {
     let mut bench = Bench::new();
-    let mut frame = |bench: &mut Bench| {
+    let frame = |bench: &mut Bench| {
         let mut picked = None;
         for _ in 0..2 {
             bench.page(&[], false, |ui| {

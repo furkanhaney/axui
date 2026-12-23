@@ -7,16 +7,21 @@ use super::colors;
 use super::core::{Heard, Id, Response, State, DOUBLE};
 use super::input::{Button, Cursor, Press};
 use super::raster::Mask;
+use super::said::Script;
 use super::text::{Face, Text};
 use crate::app::hosted::{Colours, Key};
 use crate::design::palette::{self, Color};
 use crate::surface::{Ink, Point, Rect};
 use crate::text::unicode::{
-    keys, wipe, Did, Document, EditKey, EditMods, Layout, LayoutOptions, Look, Presentation,
+    keys, wipe, Did, Document, EditKey, EditMods, Layout, LayoutOptions, Look, Presentation, Row,
 };
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
+
+/// The most bytes of which all is told to who hears the page; of more only
+/// what is around the sight, which the caret takes along.
+const MOST_HEARD: usize = 200_000;
 
 /// How a field shows and takes its words.
 #[derive(Clone, Copy)]
@@ -197,6 +202,12 @@ impl Editor {
             edited.submitted = self.listen(s, id, options, style);
         } else {
             self.document.cancel_preedit();
+        }
+        if let Some(asked) = s.asked_selection(id) {
+            if style.private {
+                self.layout(&mut s.text, options);
+            }
+            self.choose(asked);
         }
         if let Some((given, all)) = s.asked_words(id) {
             if all {
@@ -466,6 +477,51 @@ impl Editor {
         let points = |size: [f32; 2]| size.map(|v| v / scale);
         Some((points(layout.extent(letter)), points(layout.offset(letter))))
     }
+    /// What it shows, for who hears it, with its corner at that of `rect`. Call
+    /// it once the words are drawn, and before they are forgotten.
+    pub fn script(&self, rect: Rect, scale: f32) -> Script {
+        let corner = [rect.x, rect.y];
+        // What an empty one shows is its hint, and no words of its own.
+        let empty = self.document.display_text().is_empty();
+        let laid = self.laid.as_ref().filter(|_| !empty);
+        let Some(Laid {
+            layout, options, ..
+        }) = laid
+        else {
+            let row = Row::plain("", 0, [rect.x, rect.y, 0.0, rect.height]);
+            return Script {
+                rows: vec![row],
+                chosen: Some((0, 0)),
+                chooses: true,
+            };
+        };
+        let [across, down] = layout.offset(letter(options));
+        let corner = [corner[0] - across / scale, corner[1] - down / scale];
+        let rows = layout.rows(letter(options), MOST_HEARD).into_iter();
+        let shown = |byte| layout.shown(byte);
+        let caret = shown(self.document.display_caret());
+        // An input method's words replace the chosen ones.
+        let from = if self.document.composing() {
+            caret
+        } else {
+            shown(self.document.anchor())
+        };
+        Script {
+            rows: rows.map(|row| row.in_points(corner, scale)).collect(),
+            chosen: Some((from, caret)),
+            chooses: true,
+        }
+    }
+    /// Chooses the words between two bytes of what it shows.
+    fn choose(&mut self, (from, at): (usize, usize)) {
+        let Some(laid) = &self.laid else { return };
+        let (from, at) = (laid.layout.source(from), laid.layout.source(at));
+        self.document.cancel_preedit();
+        self.document.set_caret(from, false);
+        self.document.set_caret(at, true);
+        self.sought = true;
+    }
+
     /// Scrolls to a place answered by [`Editor::reach`].
     pub fn scroll_to(&mut self, s: &mut State, to: [f32; 2]) {
         if let Some(Laid {

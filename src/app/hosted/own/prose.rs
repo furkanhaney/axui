@@ -7,7 +7,7 @@ use super::core::{id, Id, Kind, ShownAt, State};
 use super::input::{Button, Cursor};
 use super::pane::Pane;
 use super::raster::Mask;
-use super::said::Role;
+use super::said::{Role, Script};
 use super::text::{Face, Text, WIDEST};
 use crate::app::hosted::{Key, Shortcut, Span};
 use crate::design::palette::{self, Color};
@@ -110,6 +110,17 @@ impl Passage {
         let mask = Rc::new(text.painted(&self.layout, self.made.light));
         self.slabs[at] = Some(mask.clone());
         mask
+    }
+    /// Its rows, for who hears it, with its corner at that of `rect`.
+    fn script(&self, rect: Rect, scale: f32, chosen: Option<(Id, usize, usize)>) -> Script {
+        let corner = [rect.x, rect.y];
+        // All of it is laid out, so nothing is guessed.
+        let rows = self.layout.rows(0.0, usize::MAX).into_iter();
+        Script {
+            rows: rows.map(|row| row.in_points(corner, scale)).collect(),
+            chosen: chosen.map(|(_, from, to)| (from, to)),
+            chooses: true,
+        }
     }
     /// The byte nearest to a place in it, in pixels.
     fn hit(&mut self, text: &mut Text, x: f32, y: f32) -> usize {
@@ -282,6 +293,14 @@ pub fn show_on(
             }
         }
     }
+    let linked = pieces.iter().any(|piece| piece.link.is_some());
+    // One with links is heard piece by piece.
+    core.with(|s| {
+        if s.heard_out && !linked {
+            let script = passage.script(rect, s.scale, s.selected.filter(|on| on.0 == own));
+            s.say(own, |said| said.script = Some(script));
+        }
+    });
     let followed = core.inside(own, || links(pane, own, pieces, &ranges, &passage, &place));
     core.with(|s| s.passages.insert(own, passage));
     followed
@@ -394,6 +413,9 @@ fn choose(
         if let Some((_, _, to)) = s.selected.as_mut().filter(|c| c.0 == own) {
             *to = byte;
         }
+    }
+    if let Some((from, to)) = s.asked_selection(own) {
+        s.selected = Some((own, from, to));
     }
     let Some((_, from, to)) = s.selected.filter(|c| c.0 == own) else {
         return 0..0;

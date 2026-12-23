@@ -49,7 +49,7 @@ const KNOWN: &[&str] = &[
 ];
 
 /// The same page on both, once it has settled: the desktop's, then ours.
-fn both(mut draw: impl FnMut(&Context<'_>)) -> [TreeUpdate; 2] {
+pub fn both(mut draw: impl FnMut(&Context<'_>)) -> [TreeUpdate; 2] {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     crate::design::typography::install_fonts(&ctx);
@@ -184,6 +184,9 @@ fn shape(tree: &TreeUpdate) -> String {
             .iter()
             .find(|(own, _)| *own == id)
             .expect("a child");
+        if node.role() == Role::TextRun {
+            return;
+        }
         let name = node.label().or(node.value()).unwrap_or_default();
         let line = format!("{}{:?} {name}", "  ".repeat(deep), node.role());
         *out += line.trim_end();

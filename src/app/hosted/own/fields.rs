@@ -117,6 +117,7 @@ pub fn edit(
     let mut editor = kept.unwrap_or_else(|| Editor::new(words));
     let edited = core.with(|s| editor.update(s, own, response, rect, style, words));
     editor.draw(&pane.brush(), own, rect, style);
+    let script = core.with(|s| s.heard_out.then(|| editor.script(rect, s.scale)));
     if style.private {
         editor.forget();
     }
@@ -126,6 +127,7 @@ pub fn edit(
         s.say(own, |said| {
             said.hint = (!style.hint.is_empty()).then(|| style.hint.to_owned());
             said.fixed = style.read_only;
+            said.script = script;
             if style.presentation == Presentation::Password {
                 said.role = Some(Role::PasswordInput);
                 said.value = Some("\u{2022}".repeat(words.chars().count()));

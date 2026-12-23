@@ -1,10 +1,14 @@
 //! The page as the system's assistive technology reads it. It is made of what
 //! every part of a frame said of itself, in the order they were drawn.
-use super::asks::actions;
+use super::asks::{actions, row_id};
 use super::core::{Id, Kind, Region, State, ROOT};
 use super::said::Said;
 use crate::surface::Rect;
-use accesskit::{Affine, Live, Node, NodeId, Role, Toggled, Tree, TreeUpdate};
+use crate::text::unicode::Row;
+use accesskit::{
+    Affine, Live, Node, NodeId, Role, TextDirection, TextPosition, TextSelection, Toggled, Tree,
+    TreeUpdate,
+};
 use std::collections::{HashMap, HashSet};
 
 /// The whole tree of the frame drawn last.
@@ -36,8 +40,12 @@ pub fn tree(s: &State, title: &str) -> TreeUpdate {
     let mut nodes = vec![(NodeId(ROOT), root)];
     for region in regions {
         let mut node = node(region);
-        node.set_children(children.remove(&region.id).unwrap_or_default());
+        let mut inside = children.remove(&region.id).unwrap_or_default();
+        let rows = rows(region, &mut node);
+        inside.extend(rows.iter().map(|(id, _)| *id));
+        node.set_children(inside);
         nodes.push((NodeId(region.id), node));
+        nodes.extend(rows);
     }
     let focus = s.focus().map(|id| {
         let at = s.regions.iter().find(|region| region.id == id);
@@ -50,6 +58,66 @@ pub fn tree(s: &State, title: &str) -> TreeUpdate {
         tree: Some(Tree::new(NodeId(ROOT))),
         focus: NodeId(focus.filter(|id| seen.contains(id)).unwrap_or(ROOT)),
     }
+}
+
+/// The words of a part as the rows that they stand in, for who goes through
+/// them letter by letter. Says of `node` where the caret is.
+fn rows(region: &Region, node: &mut Node) -> Vec<(NodeId, Node)> {
+    if let Some(script) = &region.said.script {
+        if let Some((from, at)) = script.chosen {
+            let place = |byte| {
+                let (row, letter) = script.at(byte);
+                TextPosition {
+                    node: row_id(region.id, row),
+                    character_index: letter,
+                }
+            };
+            node.set_text_selection(TextSelection {
+                anchor: place(from),
+                focus: place(at),
+            });
+        }
+        let rows = script.rows.iter().enumerate();
+        return rows
+            .map(|(at, words)| (row_id(region.id, at), row(words)))
+            .collect();
+    }
+    if node.role() != Role::Label || region.name.is_empty() {
+        return Vec::new();
+    }
+    // A label's rows are not kept, so it is one.
+    let Rect {
+        x,
+        y,
+        width,
+        height,
+    } = region.whole;
+    let words = Row::plain(&region.name, 0, [x, y, width, height]);
+    vec![(row_id(region.id, 0), row(&words))]
+}
+
+fn row(words: &Row) -> Node {
+    let mut node = Node::new(Role::TextRun);
+    let [x, y, width, height] = words.place;
+    node.set_bounds(bounds(Rect {
+        x,
+        y,
+        width,
+        height,
+    }));
+    node.set_text_direction(if words.back {
+        TextDirection::RightToLeft
+    } else {
+        TextDirection::LeftToRight
+    });
+    node.set_value(words.words.as_str());
+    node.set_character_lengths(words.letters.as_slice());
+    node.set_word_lengths(words.runs.as_slice());
+    if let Some((starts, widths)) = &words.spots {
+        node.set_character_positions(starts.as_slice());
+        node.set_character_widths(widths.as_slice());
+    }
+    node
 }
 
 fn bounds(rect: Rect) -> accesskit::Rect {

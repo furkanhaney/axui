@@ -89,6 +89,8 @@ mod prose;
 mod raster;
 mod said;
 mod saved;
+#[cfg(test)]
+mod script_tests;
 mod scroll;
 mod settings;
 mod sheet;

@@ -319,6 +319,7 @@ pub struct State {
     /// is to answer.
     pub asked: VecDeque<ActionRequest>,
     pub asking: Option<ActionRequest>,
+    pub asked_choice: Option<(Id, usize, usize)>,
     /// The groups around the part being drawn, the innermost last.
     around: Vec<Id>,
     queue: Vec<Event>,
@@ -415,6 +416,7 @@ impl State {
             heard_out: false,
             asked: VecDeque::new(),
             asking: None,
+            asked_choice: None,
             around: Vec::new(),
             queue: Vec::new(),
             last: Vec::new(),
