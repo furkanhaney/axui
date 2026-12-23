@@ -331,9 +331,14 @@ impl Layout {
     /// Label hosts can anchor the resulting natural-size image themselves, including
     /// for RTL paragraphs. Editors keep their default paragraph-direction alignment.
     pub fn align_left(&mut self, system: &mut TextSystem) {
+        self.align(system, cosmic_text::Align::Left);
+    }
+
+    /// Put every visual row on one side of the wrapping width, or in its middle.
+    pub(crate) fn align(&mut self, system: &mut TextSystem, side: cosmic_text::Align) {
         let buffer = Arc::make_mut(&mut self.buffer);
         for line in &mut buffer.lines {
-            line.set_align(Some(cosmic_text::Align::Left));
+            line.set_align(Some(side));
         }
         buffer.shape_until_scroll(&mut system.fonts, false);
         self.revision = self.revision.wrapping_add(1);
@@ -589,7 +594,7 @@ impl Layout {
                 for py in y.max(0)..y.saturating_add(h as i32).min(height as i32) {
                     for px in x.max(0)..x.saturating_add(w as i32).min(width as i32) {
                         let at = (py as usize * width + px as usize) * 4;
-                        over(&mut pixels[at..at + 4], color.as_rgba());
+                        over(&mut pixels[at..at + 4], strengthened(color.as_rgba(), ink));
                     }
                 }
             },
@@ -643,11 +648,11 @@ impl Layout {
             color(ink),
             |x, y, w, h, c| {
                 let x = x - self.buffer.scroll().horizontal.round() as i32;
-                let [r, g, b, a] = c.as_rgba();
+                let drawn = strengthened(c.as_rgba(), ink);
                 for py in y.max(0)..(y.saturating_add(h as i32)).min(height as i32) {
                     for px in x.max(0)..(x.saturating_add(w as i32)).min(width as i32) {
                         let at = (py as usize * width + px as usize) * 4;
-                        over(&mut pixels[at..at + 4], [r, g, b, a]);
+                        over(&mut pixels[at..at + 4], drawn);
                     }
                 }
             },
@@ -673,6 +678,18 @@ pub struct Raster {
     pub width: usize,
     pub height: usize,
     pub pixels: Vec<u8>,
+}
+/// Light letters on a dark ground look thinner than they are, so their soft
+/// edges are drawn stronger: twice the coverage less its square, as a canvas
+/// letters them. Dark ink, a highlight and a colored glyph stay as they are.
+fn strengthened(drawn: [u8; 4], ink: [u8; 4]) -> [u8; 4] {
+    let light = ink[..3].iter().map(|&part| u32::from(part)).sum::<u32>() > 3 * 127;
+    if !light || drawn[..3] != ink[..3] || ink[3] == 0 {
+        return drawn;
+    }
+    let covered = (f32::from(drawn[3]) / f32::from(ink[3])).min(1.0);
+    let alpha = (2.0 * covered - covered * covered) * f32::from(ink[3]);
+    [drawn[0], drawn[1], drawn[2], alpha.round() as u8]
 }
 fn over(dst: &mut [u8], src: [u8; 4]) {
     let a = u32::from(src[3]);
@@ -704,4 +721,55 @@ pub struct FittedText {
     pub layout: Layout,
     pub retained_bytes: usize,
     pub truncated: bool,
+}
+
+#[cfg(test)]
+mod ink_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_soft_edges_of_light_letters_are_strengthened() {
+        let half = |ink: [u8; 4]| strengthened([ink[0], ink[1], ink[2], 128], ink)[3];
+        assert_eq!(half([255; 4]), 192);
+        assert_eq!(half([20, 20, 20, 255]), 128);
+        assert_eq!(strengthened([255; 4], [255; 4]), [255; 4]);
+        let highlight = [40, 90, 200, 128];
+        assert_eq!(strengthened(highlight, [255; 4]), highlight);
+    }
+
+    #[test]
+    fn a_centred_row_starts_as_far_in_as_it_ends() {
+        let font = include_bytes!(concat!(env!("OUT_DIR"), "/inter-regular")).to_vec();
+        let mut system = TextSystem::new([font]);
+        let options = LayoutOptions {
+            width: 100.0,
+            height: 100.0,
+            font_size: 14.0,
+            line_height: 18.0,
+            weight: 400,
+            tracking: 0.0,
+            monospace: false,
+            wrap: true,
+            presentation: crate::text::unicode::Presentation::Paragraphs,
+        };
+        let mut layout = Layout::new(&mut system, "a wide enough row then it", options);
+        layout.align(&mut system, cosmic_text::Align::Center);
+        let raster = layout.text_image(&mut system, [255; 4]).raster;
+        let mut rows = 0;
+        for band in raster.pixels.chunks(raster.width * 4 * 18) {
+            let inked: Vec<usize> = band
+                .chunks(4)
+                .enumerate()
+                .filter(|(_, pixel)| pixel[3] > 0)
+                .map(|(at, _)| at % raster.width)
+                .collect();
+            let (Some(first), Some(last)) = (inked.iter().min(), inked.iter().max()) else {
+                continue;
+            };
+            rows += 1;
+            let middle = (first + last) as f32 / 2.0;
+            assert!((middle - 50.0).abs() < 3.0, "row {rows} is around {middle}");
+        }
+        assert!(rows > 1);
+    }
 }

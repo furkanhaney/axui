@@ -994,6 +994,98 @@ mod desktop {
     }
 
     #[test]
+    fn the_systems_paste_is_the_paste_shortcut_and_is_taken_once() {
+        use axui::app::hosted::{Context, Key, Shortcut};
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            events: vec![Event::Paste("a file".into())],
+            ..Default::default()
+        };
+        let mut taken = [false; 2];
+        let _ = ctx.run(input, |ctx| {
+            let page = Context::from(ctx);
+            taken = [(); 2].map(|()| page.consume(Shortcut::Command, Key::V));
+        });
+        assert_eq!(taken, [true, false]);
+    }
+
+    #[test]
+    fn an_app_says_whether_its_window_keeps_its_layout() {
+        use axui::app::hosted::{host, App, Context};
+        struct Keeps(bool);
+        impl App for Keeps {
+            fn frame(&mut self, _: &Context<'_>) {}
+            fn keeps_layout(&self) -> bool {
+                self.0
+            }
+        }
+        for keeps in [true, false] {
+            assert_eq!(host(Keeps(keeps)).persist_egui_memory(), keeps);
+        }
+    }
+
+    #[test]
+    fn plain_words_and_headings_wear_the_theme() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let draw = |page: &mut axui::app::hosted::Ui<'_>| {
+            page.label("plain");
+            page.heading("heading");
+            page.title("title");
+        };
+        let pal = axui::design::palette::current();
+        let mut seen = Vec::new();
+        for shape in frame(&ctx, Vec::new(), draw, true).shapes {
+            if let egui::Shape::Text(t) = shape.shape {
+                let ink = t.galley.job.sections[0].format.color;
+                seen.push((t.galley.text().to_owned(), ink));
+            }
+        }
+        let want = [
+            ("plain", pal.fg_dim),
+            ("heading", pal.fg),
+            ("title", pal.fg),
+        ];
+        assert_eq!(seen, want.map(|(text, ink)| (text.to_owned(), ink)));
+    }
+
+    #[test]
+    fn words_painted_between_two_pixels_are_moved_onto_one() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut corners = Vec::new();
+        for _ in 0..2 {
+            let output = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut page = axui::app::hosted::Ui::from(ui);
+                    let passage = axui::app::hosted::Passage::new(
+                        "Two words",
+                        axui::design::typography::Token::Control,
+                        axui::surface::Ink::STRONG,
+                    );
+                    let room = axui::surface::Rect {
+                        x: 20.3,
+                        y: 31.7,
+                        width: 101.0,
+                        height: 40.5,
+                    };
+                    page.passage_at(room, &passage.centred());
+                });
+            });
+            corners = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Mesh(m) => Some(m.vertices[0].pos),
+                    _ => None,
+                })
+                .collect();
+        }
+        assert_eq!(corners.len(), 1);
+        assert_eq!(corners[0], corners[0].round());
+    }
+
+    #[test]
     fn alt_with_the_command_key_is_a_shortcut_of_its_own() {
         let press = |alt| {
             let ctx = egui::Context::default();
@@ -1449,6 +1541,68 @@ mod desktop {
         }
         assert!(!found[1]);
         assert!(found[7], "{found:?}");
+    }
+
+    /// The search keeps the actions beside it clear, which must not become
+    /// height when it stands on its own in a column.
+    #[test]
+    fn a_search_down_a_column_takes_only_its_own_height() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut query = String::new();
+        let mut taken = 0.;
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            Context::from(ctx).body(false, |ui| {
+                ui.column(300., |ui| {
+                    let before = ui.room().y;
+                    ui.search(&mut query, "Find", false);
+                    taken = ui.room().y - before;
+                });
+            });
+        });
+        assert!((30. ..60.).contains(&taken), "{taken}");
+    }
+
+    #[test]
+    fn a_picture_paints_within_a_part_and_blends_and_letters_in_any_face() {
+        use axui::surface::{Letters, Point, Side};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let part = Rect { width: 20., ..AREA };
+        let corner = |x, ink| (Point::new(AREA.x, AREA.y) + Point::new(x, 0.) * 2., ink);
+        let mut kept = Vec::new();
+        let drawn = ctx.run(egui::RawInput::default(), |ctx| {
+            Context::from(ctx).body(false, |ui| {
+                ui.paint(AREA, &mut |canvas| {
+                    canvas.within(part, &mut |canvas| {
+                        kept.push(canvas.bounds().width);
+                        canvas.within(AREA, &mut |canvas| kept.push(canvas.bounds().width));
+                        let corners = [
+                            corner(0., Ink::PAGE),
+                            corner(5., Ink::ACCENT),
+                            corner(9., Ink::GOLD),
+                        ];
+                        canvas.blend(&corners, &[[0, 1, 2], [0, 1, 7]]);
+                    });
+                    for (face, text) in [("", "Mine"), ("nobody has this", "Mine"), ("", "मेरा")]
+                    {
+                        let letters = Letters { size: 20., face };
+                        let start = (Side::Start, Side::Start);
+                        let end = Point::new(AREA.x, AREA.y);
+                        let took = canvas.letter(end, start, letters, text, Ink::STRONG);
+                        let (wide, high) = canvas.measure_letters(letters, text);
+                        assert_eq!((took.width, took.height), (wide, high));
+                        assert!(took.x == AREA.x && wide > 20. && high > 15.);
+                    }
+                });
+            });
+        });
+        assert_eq!(kept[..2], [20., 20.], "a part of a part stays in it");
+        let blended = |s: &egui::epaint::ClippedShape| match &s.shape {
+            egui::Shape::Mesh(m) => m.indices == [0, 1, 2] && m.vertices.len() == 3,
+            _ => false,
+        };
+        assert!(drawn.shapes.iter().any(blended));
     }
 
     #[test]
@@ -2575,6 +2729,128 @@ mod desktop {
         assert_eq!(offset, 400.0);
         assert_eq!(first[1], 0);
         assert!((18..=20).contains(&first[3]), "{first:?}");
+    }
+
+    /// One app that shows another: the guest is drawn, saved under its own
+    /// name, and gets the window's menus only when asked.
+    #[test]
+    fn a_guest_is_shown_saved_and_ended_with_its_window() {
+        use axui::app::hosted::{host, App, Guest, Host, Hosted, OpenTab, Saved, WindowTabs};
+        use axui::app::runtime::hosting::{AppRegistration, HostContext, NamespacedStorage};
+        use axui::app::runtime::{AppSpec, Harness, KitApp};
+        use axui::components::tabs::{HorizontalTabAction, TabRailResponse};
+        use eframe::App as _;
+        use std::cell::Cell;
+        thread_local!(static ENDED: Cell<usize> = const { Cell::new(0) });
+
+        struct Inner(usize);
+        impl App for Inner {
+            fn frame(&mut self, ctx: &Context<'_>) {
+                self.0 += 1;
+                ctx.body(false, |ui| {
+                    ui.button(90., "Inside");
+                });
+            }
+            fn dirty(&self) -> bool {
+                true
+            }
+            fn on_exit(&mut self) {
+                ENDED.set(ENDED.get() + 1);
+            }
+            fn save(&self, saved: &mut Saved<'_>) {
+                saved.set("drawn", (self.0 > 0).to_string());
+            }
+        }
+        struct Outer {
+            guest: Guest,
+            picked: Option<usize>,
+        }
+        impl App for Outer {
+            fn frame(&mut self, ctx: &Context<'_>) {
+                self.guest.show(ctx);
+            }
+            fn guests(&mut self) -> Vec<&mut Guest> {
+                vec![&mut self.guest]
+            }
+            fn window_tabs(&self) -> Option<WindowTabs<'_>> {
+                Some(WindowTabs {
+                    tabs: vec![OpenTab {
+                        label: self.guest.spec().name,
+                        selected: true,
+                        dirty: self.guest.dirty(),
+                        mark: None,
+                    }],
+                    add: Some("Another"),
+                    menu: Default::default(),
+                })
+            }
+            fn on_window_tabs(&mut self, _: &Context<'_>, done: TabRailResponse) {
+                if let Some(HorizontalTabAction::Select(at)) = done.action {
+                    self.picked = Some(at);
+                }
+            }
+            fn save(&self, saved: &mut Saved<'_>) {
+                saved.set("drawn", "outer".to_owned());
+            }
+        }
+        #[derive(Default)]
+        struct Store(std::collections::HashMap<String, String>);
+        impl eframe::Storage for Store {
+            fn get_string(&self, key: &str) -> Option<String> {
+                self.0.get(key).cloned()
+            }
+            fn set_string(&mut self, key: &str, value: String) {
+                self.0.insert(key.to_owned(), value);
+            }
+            fn flush(&mut self) {}
+        }
+
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let context = HostContext {
+            creation: &creation,
+            storage: None,
+        };
+        let registration = AppRegistration {
+            spec: AppSpec {
+                name: "Inner",
+                app_id: "test.inner",
+                ..AppSpec::default()
+            },
+            create: |_, _, _| Ok(host(Inner(0))),
+            legacy_keys: &[],
+        };
+        let guest = Host::from(&context)
+            .admit(registration, Harness::default(), Vec::new())
+            .expect("a guest");
+        let mut outer = Hosted(Outer {
+            guest,
+            picked: None,
+        });
+        ctx.enable_accesskit();
+        let mut frame = eframe::Frame::_new_kittest();
+        let out = ctx.run(egui::RawInput::default(), |ctx| {
+            outer.update(ctx, &mut frame)
+        });
+        assert_eq!(node(&out, "Inside").role(), egui::accesskit::Role::Button);
+        let tabs = outer.work_tabs().expect("tabs");
+        assert_eq!((tabs.len(), tabs[0].dirty), (1, true));
+        assert_eq!(outer.work_tab_add().as_deref(), Some("Another"));
+        drop(tabs);
+        outer.on_work_tab(&ctx, HorizontalTabAction::Select(0));
+        assert_eq!(outer.0.picked, Some(0));
+
+        let mut store = Store::default();
+        outer.save(&mut store);
+        assert_eq!(store.0.get("drawn").map(String::as_str), Some("outer"));
+        let inner = NamespacedStorage::new("test.inner", &mut store);
+        assert_eq!(
+            eframe::Storage::get_string(&inner, "drawn").as_deref(),
+            Some("true")
+        );
+        outer.on_exit(None);
+        assert_eq!(ENDED.get(), 1);
     }
 
     /// A button over a card is pressed in its place, and by the keyboard too.

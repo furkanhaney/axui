@@ -2,10 +2,11 @@
 //! `parts` names the toolkit underneath: every call goes through `backend`'s
 //! traits, and `desktop` is the one that implements them today.
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
-use crate::app::runtime::Harness;
+use crate::app::runtime::{hosting::AppRegistration, Harness};
 use crate::components::menu::Menu;
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
+use crate::components::tabs::TabRailResponse;
 use crate::components::{DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
@@ -21,6 +22,7 @@ mod backend;
 mod desktop;
 #[cfg(feature = "wgpu")]
 mod gpu;
+mod guests;
 mod image;
 mod listing;
 mod mesh;
@@ -30,10 +32,13 @@ mod mesh;
 ))]
 mod own;
 mod parts;
-use backend::{Control, Field, Nest, Page, Panel, Parts, Start, Words};
+use backend::{Control, Field, Keep, Nest, Page, Panel, Parts, Start, Window, Words};
+#[cfg(target_os = "android")]
+pub use desktop::run_android;
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
 #[cfg(feature = "wgpu")]
 pub use gpu::{Gpu, GpuImage};
+pub use guests::{application_ink, Guest, Offered, WindowTabs};
 pub use image::Image;
 pub use listing::{Divider, Ground, Landing, Load, Piece, Sweep, Touched};
 pub use mesh::{Corner, Mesh};
@@ -56,6 +61,37 @@ pub trait App {
     /// was chosen, or its window got the keyboard back. Take up what may have
     /// changed meanwhile, such as the theme. It may come when nothing has.
     fn on_activate(&mut self, _ctx: &Context<'_>) {}
+    /// Runs before the title bar is drawn, for what the bar shows this frame.
+    fn before_frame(&mut self, _ctx: &Context<'_>) {}
+    /// The apps this one holds. They are saved after it, and end with it.
+    fn guests(&mut self) -> Vec<&mut Guest> {
+        Vec::new()
+    }
+    /// The window's own tabs, in its title bar. None has none.
+    fn window_tabs(&self) -> Option<WindowTabs<'_>> {
+        None
+    }
+    /// What was done on [`App::window_tabs`].
+    fn on_window_tabs(&mut self, _ctx: &Context<'_>, _done: TabRailResponse) {}
+    /// What the title bar's list of apps offers. None lists the desktop's
+    /// windows.
+    fn applications(&self) -> Option<Vec<Offered<'_>>> {
+        None
+    }
+    fn on_application(&mut self, _id: u64) {}
+    /// The width and the name of a panel that the mark opens, instead of that
+    /// list.
+    fn mark_panel(&self) -> Option<(f32, String)> {
+        None
+    }
+    /// Draws the panel. Answers whether it closes.
+    fn mark_panel_ui(&mut self, _ui: &mut Ui<'_>) -> bool {
+        false
+    }
+    /// A mark of the app's own, in place of [`App::mark`]. It gets a square.
+    fn draw_mark(&self) -> Option<fn(&mut dyn Canvas, Rect)> {
+        None
+    }
     /// The picture beside the menus; None is Rasat's own mark.
     fn mark(&self) -> Option<Icon> {
         None
@@ -84,6 +120,12 @@ pub trait App {
     fn on_exit(&mut self) {}
     /// The host is writing what the app wants kept between runs.
     fn save(&self, _saved: &mut Saved<'_>) {}
+    /// Whether a window of the app's own keeps, between runs, where its pages
+    /// were scrolled and how wide its panels were left. Answer false for an app
+    /// that keeps such things itself.
+    fn keeps_layout(&self) -> bool {
+        true
+    }
     /// How often a window of the app's own calls [`App::save`] while it is
     /// open. A host with several apps has its own pace.
     fn save_every(&self) -> Duration {
@@ -94,10 +136,10 @@ pub trait App {
 /// Where [`App::save`] puts values. Each app has its own keys, and reads them
 /// back with [`Host::saved`]. A standalone app needs Axui's `storage`
 /// feature for them to outlive the window.
-pub struct Saved<'a>(Box<dyn FnMut(&str, String) + 'a>);
+pub struct Saved<'a>(Box<dyn Keep + 'a>);
 impl Saved<'_> {
     pub fn set(&mut self, key: &str, value: String) {
-        (self.0)(key, value);
+        self.0.set(key, value);
     }
 }
 
@@ -118,6 +160,18 @@ impl Host<'_> {
     pub fn set_theme(&self, theme: Theme) {
         self.0.set_theme(theme);
     }
+    /// Starts another app as a page of this one's window. Give it a harness
+    /// that takes no screenshot.
+    pub fn admit(
+        &self,
+        registration: AppRegistration,
+        harness: Harness,
+        args: Vec<OsString>,
+    ) -> Result<Guest, String> {
+        let spec = registration.spec;
+        let resident = self.0.admit(registration, harness, args)?;
+        Ok(Guest { spec, resident })
+    }
 }
 
 /// The edge a [`Context::band`] is pinned to.
@@ -128,7 +182,7 @@ pub enum Edge {
 }
 
 /// The page, while a frame is drawn.
-pub struct Context<'a>(&'a dyn Page);
+pub struct Context<'a>(&'a dyn Page, Option<&'a dyn Window>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shortcut {
     Command,
@@ -155,6 +209,11 @@ pub enum Key {
     Digit(u8),
     Space,
     Question,
+    Colon,
+    Exclamation,
+    Pipe,
+    OpenBrace,
+    CloseBrace,
     F1,
     F5,
     ArrowUp,
@@ -260,7 +319,8 @@ impl Context<'_> {
         self.0.panel(panel, &mut once(draw));
     }
     /// Whether this shortcut was pressed; it is then nobody else's.
-    /// [`Shortcut::Command`] with C or X is also the system's Copy or Cut.
+    /// [`Shortcut::Command`] with C, X or V is also the system's Copy, Cut or
+    /// Paste. Let a text field have its own: see [`Context::typing`].
     pub fn consume(&self, modifier: Shortcut, key: Key) -> bool {
         self.0.consume(modifier, key)
     }
@@ -274,6 +334,28 @@ impl Context<'_> {
     }
     pub fn set_theme(&self, theme: Theme) {
         self.0.set_theme(theme);
+    }
+    /// Wears one of the app's own palettes, by its number in
+    /// [`AppSpec::host_palettes`](super::runtime::AppSpec::host_palettes).
+    pub fn set_palette(&self, id: u8) {
+        self.0.set_palette(id);
+    }
+    /// How much larger than the system asks for the window shows everything.
+    /// It belongs to the window: a guest leaves it alone.
+    pub fn zoom(&self) -> f32 {
+        self.0.zoom()
+    }
+    pub fn set_zoom(&self, times: f32) {
+        self.0.set_zoom(times);
+    }
+    /// The screen's pixels in one point, with the zoom counted in.
+    pub fn density(&self) -> f32 {
+        self.0.density()
+    }
+    /// Paints over the whole page, for something that floats up and is gone. It
+    /// takes no clicks and says nothing to assistive technology.
+    pub fn paint_over(&self, id: &str, mut paint: impl FnMut(&mut dyn Canvas)) {
+        self.0.paint_over(id, &mut paint);
     }
     /// Whether a menu or a list of choices is open over the page.
     pub fn menu_open(&self) -> bool {

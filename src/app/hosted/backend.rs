@@ -11,15 +11,16 @@
 use super::{
     Captured, Caret, Charted, Colours, Cursor, Divider, Document, Edge, Embedded, Entry,
     FieldResponse, Frame, Ground, Handled, Held, Image, Input, Key, KeyMove, Landing, Mesh, Notice,
-    OpenTab, Passage, Piece, Place, Row, Shortcut, Span, Sweep, Thing, Touched, Trace, Typed,
-    Waker,
+    OpenTab, Passage, Piece, Place, Row, Saved, Shortcut, Span, Sweep, Thing, Touched, Trace,
+    Typed, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
+use crate::app::runtime::hosting::AppRegistration;
 use crate::app::runtime::Harness;
 use crate::components::chart::ChartSpec;
 use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::level::Level;
-use crate::components::menu::Item;
+use crate::components::menu::{Item, Menu};
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::stat::Stat;
@@ -29,6 +30,9 @@ use crate::components::{ChipKind, DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Pictures, Point, Rect};
+use crate::text::strings::Lang;
+use std::any::Any;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -44,6 +48,41 @@ pub trait Start {
         None
     }
     fn set_theme(&self, theme: Theme);
+    fn admit(
+        &self,
+        _registration: AppRegistration,
+        _harness: Harness,
+        _args: Vec<OsString>,
+    ) -> Result<Box<dyn Resident>, String> {
+        Err("this window takes no guests".to_owned())
+    }
+}
+
+/// Where an app's values are kept.
+pub trait Keep {
+    fn get(&self, key: &str) -> Option<String>;
+    fn set(&mut self, key: &str, value: String);
+}
+
+/// The window being drawn, for a page that shows a guest in it.
+pub trait Window {
+    /// Gives `show` the backend's own window, which [`Resident::show`] knows.
+    fn lend(&self, show: &mut dyn FnMut(&mut dyn Any));
+}
+
+/// An app inside another one's window: the inside of [`super::Guest`].
+pub trait Resident {
+    fn show(&mut self, window: &mut dyn Any);
+    fn dirty(&self) -> bool;
+    fn language(&self) -> Option<Lang>;
+    fn menus(&self) -> Vec<Menu<'_>>;
+    fn on_menu(&mut self, id: &str);
+    fn on_activate(&mut self);
+    fn on_close(&mut self);
+    fn background(&mut self);
+    fn open_args(&mut self, args: Vec<OsString>);
+    fn save(&mut self, saved: &mut Saved<'_>);
+    fn on_exit(&mut self);
 }
 
 /// A part of the window, for [`Page::panel`].
@@ -124,6 +163,11 @@ pub trait Page {
     fn repaint_after(&self, delay: Duration);
     fn waker(&self) -> Waker;
     fn set_theme(&self, theme: Theme);
+    fn set_palette(&self, id: u8);
+    fn zoom(&self) -> f32;
+    fn set_zoom(&self, times: f32);
+    fn density(&self) -> f32;
+    fn paint_over(&self, id: &str, paint: &mut dyn FnMut(&mut dyn Canvas));
     fn close(&self);
     fn notice(&self, notice: &Notice<'_>) -> bool;
     fn filter_band(
@@ -215,7 +259,11 @@ pub enum Nest<'a> {
     Framed(Frame),
     Popup(f32),
     Tip(&'a str),
-    Sliding(&'a str),
+    /// Scrolls across, as high as its content.
+    Sliding {
+        id: &'a str,
+        bar: bool,
+    },
     Scroll {
         id: &'a str,
         height: f32,

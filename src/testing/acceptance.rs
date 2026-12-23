@@ -58,8 +58,8 @@ impl egui::Plugin for Recorder {
     fn debug_name(&self) -> &'static str {
         "native acceptance observation"
     }
+    #[cfg(feature = "accesskit")]
     fn setup(&mut self, ctx: &egui::Context) {
-        #[cfg(feature = "accesskit")]
         ctx.enable_accesskit();
     }
     fn on_end_pass(&mut self, ctx: &egui::Context) {

@@ -1,7 +1,10 @@
 //! [`Canvas`] over egui's painter: what pictures are painted on in a hosted
 //! page, and by the components that draw through the interface themselves.
+use crate::design::icons::logical;
 use crate::design::{palette, typography::Token};
-use crate::surface::{Canvas, Ink, Point, Rect, Role, Side, Style};
+use crate::surface::{Canvas, Ink, Letters, Point, Rect, Role, Side, Style};
+use egui::Vec2;
+use std::sync::Arc;
 
 /// What a picture is painted on: the toolkit's painter.
 pub(crate) struct Painting(pub(crate) egui::Painter);
@@ -53,7 +56,97 @@ pub(crate) fn token(style: Style) -> Token {
 pub(crate) fn at(p: Point) -> egui::Pos2 {
     egui::pos2(p.x, p.y)
 }
+/// Paints an app's own mark in the title bar.
+pub(crate) fn draw_mark(p: &egui::Painter, rect: egui::Rect, paint: fn(&mut dyn Canvas, Rect)) {
+    let p = p.with_clip_rect(rect.intersect(p.clip_rect()));
+    paint(&mut Painting(p), logical(rect));
+}
+
+/// A line of [`Letters`], ready to paint.
+enum Lettered {
+    /// A script whose letters join or stack.
+    #[cfg(feature = "shaped-text")]
+    Shaped(Arc<crate::design::typography::shaped::ShapedRun>),
+    Plain(Arc<egui::Galley>),
+}
+impl Lettered {
+    fn new(painter: &egui::Painter, letters: Letters<'_>, text: &str) -> Self {
+        #[cfg(feature = "shaped-text")]
+        if let Some(run) =
+            crate::design::typography::shaped::layout(painter.ctx(), text, letters.size)
+        {
+            return Self::Shaped(run);
+        }
+        let own = egui::FontFamily::Name(letters.face.into());
+        // Laying text out in a family the toolkit does not have panics.
+        let there = !letters.face.is_empty()
+            && painter
+                .ctx()
+                .fonts(|f| f.definitions().families.contains_key(&own));
+        let family = if there {
+            own
+        } else {
+            Token::Body.font_id().family
+        };
+        let font = egui::FontId::new(letters.size, family);
+        let ink = egui::Color32::PLACEHOLDER;
+        Self::Plain(painter.layout_no_wrap(text.to_owned(), font, ink))
+    }
+    fn size(&self) -> Vec2 {
+        match self {
+            #[cfg(feature = "shaped-text")]
+            Self::Shaped(run) => run.size(),
+            Self::Plain(galley) => galley.size(),
+        }
+    }
+}
+fn anchor((across, down): (Side, Side)) -> egui::Align2 {
+    let align = |side| match side {
+        Side::Start => egui::Align::Min,
+        Side::Middle => egui::Align::Center,
+        Side::End => egui::Align::Max,
+    };
+    egui::Align2([align(across), align(down)])
+}
 impl Canvas for Painting {
+    fn bounds(&self) -> Rect {
+        logical(self.0.clip_rect())
+    }
+    fn within(&mut self, rect: Rect, paint: &mut dyn FnMut(&mut dyn Canvas)) {
+        let part = self.0.clip_rect().intersect(native(rect));
+        paint(&mut Painting(self.0.with_clip_rect(part)));
+    }
+    fn blend(&mut self, corners: &[(Point, Ink)], triangles: &[[u32; 3]]) {
+        let mut mesh = egui::Mesh::default();
+        for &(corner, ink) in corners {
+            mesh.colored_vertex(at(corner), color(ink));
+        }
+        let there = |t: &&[u32; 3]| t.iter().all(|&i| (i as usize) < corners.len());
+        for &[a, b, c] in triangles.iter().filter(there) {
+            mesh.add_triangle(a, b, c);
+        }
+        self.0.add(egui::Shape::mesh(mesh));
+    }
+    fn letter(
+        &mut self,
+        point: Point,
+        sides: (Side, Side),
+        letters: Letters<'_>,
+        text: &str,
+        ink: Ink,
+    ) -> Rect {
+        let line = Lettered::new(&self.0, letters, text);
+        let rect = anchor(sides).anchor_size(at(point), line.size());
+        match line {
+            #[cfg(feature = "shaped-text")]
+            Lettered::Shaped(run) => run.paint(&self.0, rect.min, color(ink)),
+            Lettered::Plain(galley) => _ = self.0.galley(rect.min, galley, color(ink)),
+        }
+        logical(rect)
+    }
+    fn measure_letters(&mut self, letters: Letters<'_>, text: &str) -> (f32, f32) {
+        Lettered::new(&self.0, letters, text).size().into()
+    }
     fn fill(&mut self, rect: Rect, radius: f32, ink: Ink) {
         self.0.rect_filled(native(rect), radius, color(ink));
     }
@@ -108,19 +201,13 @@ impl Canvas for Painting {
     fn write(
         &mut self,
         point: Point,
-        (across, down): (Side, Side),
+        sides: (Side, Side),
         style: Style,
         scale: f32,
         text: &str,
         ink: Ink,
     ) {
-        let align = |side| match side {
-            Side::Start => egui::Align::Min,
-            Side::Middle => egui::Align::Center,
-            Side::End => egui::Align::Max,
-        };
-        let anchor = egui::Align2([align(across), align(down)]);
-        token(style).paint_scaled(&self.0, at(point), anchor, text, color(ink), scale);
+        token(style).paint_scaled(&self.0, at(point), anchor(sides), text, color(ink), scale);
     }
     fn measure_scaled(&mut self, style: Style, scale: f32, text: &str) -> (f32, f32) {
         let ink = egui::Color32::PLACEHOLDER;

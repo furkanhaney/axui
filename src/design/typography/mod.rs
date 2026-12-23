@@ -745,6 +745,7 @@ impl Token {
             1.0,
             None,
             usize::MAX,
+            egui::Align::Min,
         )
     }
 
@@ -765,12 +766,14 @@ impl Token {
             1.0,
             Some(max_width),
             max_rows,
+            egui::Align::Min,
         )
     }
 
     /// [`Self::wrapped_text_run`] at `scale` times the token's size, for text the
     /// reader has asked to be larger (a study card's question). Tracking and line
-    /// height scale with it.
+    /// height scale with it. `side` is where each row stands in `max_width`; a run
+    /// with a side other than the start is as wide as that.
     pub fn wrapped_text_run_scaled(
         self,
         painter: &egui::Painter,
@@ -779,6 +782,7 @@ impl Token {
         max_width: f32,
         max_rows: usize,
         scale: f32,
+        side: egui::Align,
     ) -> crate::text::controls::TextRun {
         crate::text::controls::text_run(
             painter,
@@ -788,6 +792,7 @@ impl Token {
             scale.max(0.1),
             Some(max_width),
             max_rows,
+            side,
         )
     }
 
