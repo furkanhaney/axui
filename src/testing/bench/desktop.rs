@@ -420,7 +420,7 @@ fn images(
 ) {
     let (texture, rect) = match shape {
         egui::Shape::Vec(shapes) => {
-            let mut each = shapes.iter();
+            let each = shapes.iter();
             return each.for_each(|shape| images(ctx, shape, clip, above, found));
         }
         egui::Shape::Mesh(mesh) => (mesh.texture_id, mesh.calc_bounds()),

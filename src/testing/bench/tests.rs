@@ -430,6 +430,12 @@ fn the_keyboard_stays_with_an_open_sheet() {
     let meant = ["Close", "Dismiss", "First", "Kind"];
     assert!(meant.iter().all(|name| met.contains(*name)), "{met:?}");
     assert_eq!(met.len(), meant.len(), "{met:?}");
+    for _ in 0..8 {
+        bench.key(Shortcut::Plain, Key::Tab);
+        if let Some(part) = bench.focused() {
+            assert_eq!(bench.focus_faults(), [], "{}", part.name);
+        }
+    }
     bench.press("Kind");
     bench.press("Large");
     assert_eq!(bench.app().state.1, 1);
@@ -597,4 +603,14 @@ fn pictures_fingers_keys_and_the_screen_are_the_benchs_too() {
         .font_families()
         .values()
         .any(|fonts| !fonts.is_empty()));
+}
+
+#[test]
+fn frames_come_as_far_apart_as_a_test_says() {
+    let mut bench = Setup::new().page(0.0_f64, |time, ctx| *time = ctx.now());
+    let start = bench.app().state;
+    for _ in 0..30 {
+        bench.step_after(1.0 / 30.0);
+    }
+    assert!((bench.app().state - start - 1.0).abs() < 1e-6);
 }

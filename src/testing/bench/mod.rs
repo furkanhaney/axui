@@ -328,6 +328,12 @@ impl<A> Bench<A> {
     pub fn step(&mut self) {
         self.show(Vec::new());
     }
+    /// Draws one frame that comes this long after the last, in seconds: for a
+    /// page that moves by the clock. Other frames are a quarter second apart.
+    pub fn step_after(&mut self, seconds: f64) {
+        self.now += seconds - PACE;
+        self.step();
+    }
     /// Draws `count` frames.
     pub fn steps(&mut self, count: usize) {
         for _ in 0..count {

@@ -144,6 +144,7 @@ pub fn show(
             // genuine keyboard route (Enter/Space activate a focused clickable response),
             // not merely a label on a pointer-only convenience.
             crate::components::a11y_label(&resp, "Dismiss");
+            crate::components::focus_ring(ui.painter(), &resp, 0.0);
             resp
         });
 
