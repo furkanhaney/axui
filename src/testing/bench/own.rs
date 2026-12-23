@@ -406,8 +406,15 @@ fn flat(mut tree: TreeUpdate) -> TreeUpdate {
         }
     }
     for (id, node) in &mut tree.nodes {
-        let root = node.role() == Role::Window;
-        let own = node.transform().filter(|_| !root).copied();
+        if node.role() == Role::Window {
+            // It only has the keyboard while no part does, and no place marks
+            // it as no part, as on the desktop.
+            node.clear_bounds();
+            node.clear_transform();
+            node.clear_label();
+            continue;
+        }
+        let own = node.transform().copied();
         if let Some(by) = own.or(moved.get(id).copied()) {
             if let Some(place) = node.bounds() {
                 node.set_bounds(by.transform_rect_bbox(place));
