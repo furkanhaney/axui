@@ -538,6 +538,7 @@ fn a_document_moved_by_enter_does_not_have_it_typed() {
         label: "Text",
         points: 14.0,
         wrap: true,
+        read_only: false,
     };
     let mut give = |events: &[Event], find: bool| {
         go(&mut bench, events, |ctx| {

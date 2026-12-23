@@ -103,6 +103,8 @@ pub(crate) struct Look {
     pub ink: [u8; 3],
     pub strong: bool,
     pub italic: bool,
+    /// Set in the fixed-width face, this large.
+    pub mono: Option<f32>,
 }
 
 /// Physical-pixel layout bounds. Text is retained even outside the viewport.
@@ -222,7 +224,7 @@ impl Layout {
             starts.push(start);
             buffer.lines.push(long::line(
                 content,
-                long::inked(&attrs, start, content, looks),
+                long::inked(&attrs, options.line_height, start, content, looks),
             ));
         }
         buffer.shape_until_scroll(&mut system.fonts, false);

@@ -17,6 +17,13 @@ pub fn of(ink: Ink) -> Color {
     }
 }
 
+/// An ink as it looks on `ground`. Letters kept in their own colours have no
+/// strength of their own, so a paler one is mixed with the page.
+pub fn over(ground: Color, ink: Ink) -> Color {
+    let strength = f32::from(ink.alpha) / 255.0;
+    crate::components::lerp_color(ground, of(ink.at(u8::MAX)), strength)
+}
+
 fn role(role: Role, pal: &Palette) -> Color {
     match role {
         Role::Page => pal.bg,
@@ -29,6 +36,7 @@ fn role(role: Role, pal: &Palette) -> Color {
         Role::Accent => pal.accent,
         Role::AccentSoft => pal.accent_soft,
         Role::OnAccent => pal.on_accent,
+        Role::Gold => pal.star,
         Role::Warn => pal.warn,
         Role::Good => pal.ok,
         Role::Danger => pal.danger,

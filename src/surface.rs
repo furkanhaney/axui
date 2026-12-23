@@ -125,6 +125,8 @@ pub enum Role {
     Danger,
     /// A ground that says something went wrong here.
     DangerSoft,
+    /// The colour of stars and folders, for one more kind of thing.
+    Gold,
     /// The ground of the thing the pointer is on.
     HoverGround,
     /// The ground of the chosen one among several, such as a list's row.
@@ -158,6 +160,7 @@ impl Ink {
     pub const GOOD: Ink = Ink::of(Role::Good);
     pub const DANGER: Ink = Ink::of(Role::Danger);
     pub const DANGER_SOFT: Ink = Ink::of(Role::DangerSoft);
+    pub const GOLD: Ink = Ink::of(Role::Gold);
     pub const HOVER_GROUND: Ink = Ink::of(Role::HoverGround);
     pub const CHOSEN_GROUND: Ink = Ink::of(Role::ChosenGround);
 

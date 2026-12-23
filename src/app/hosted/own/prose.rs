@@ -3,16 +3,15 @@
 //! not matter.
 use super::brush::overlap;
 use super::controls::focus_ring;
-use super::core::{id, Id, Kind, State};
+use super::core::{id, Id, Kind, ShownAt, State};
 use super::input::{Button, Cursor};
 use super::pane::Pane;
 use super::raster::Mask;
 use super::text::{Face, Text, WIDEST};
 use crate::app::hosted::{Key, Shortcut, Span};
-use crate::components::lerp_color;
 use crate::design::palette::{self, Color};
 use crate::design::typography::{veil, Token};
-use crate::surface::{Ink, Point, Rect};
+use crate::surface::{Point, Rect};
 use crate::text::unicode::{word_segments, Layout, LayoutOptions, Look, Presentation};
 use std::ops::Range;
 use std::rc::Rc;
@@ -30,6 +29,9 @@ pub struct Piece<'a> {
     pub underline: bool,
     pub strong: bool,
     pub italic: bool,
+    /// In the fixed-width face.
+    pub mono: bool,
+    pub struck: bool,
 }
 impl<'a> Piece<'a> {
     pub fn plain(text: &'a str, ink: Color) -> Self {
@@ -41,6 +43,8 @@ impl<'a> Piece<'a> {
             underline: false,
             strong: false,
             italic: false,
+            mono: false,
+            struck: false,
         }
     }
 }
@@ -118,10 +122,24 @@ impl Passage {
 
 /// What [`super::super::Ui::prose`] draws.
 pub fn prose(pane: &mut Pane<'_>, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize> {
+    show(pane, reading(style), &pieces(spans), reveal)
+}
+
+/// How wide that is on one line.
+pub fn width(pane: &Pane<'_>, style: Token, spans: &[Span<'_>]) -> f32 {
+    let face = reading(style);
+    pane.core.with(|s| {
+        let options = options(s, face, None);
+        let (words, looks, _) = looks(&pieces(spans), options.font_size);
+        s.text.width(&words, options, &looks) / s.scale
+    })
+}
+
+fn reading(style: Token) -> Face {
     let mut face = Face::from(style);
     face.line = Some(face.size * 1.45);
     face.tracking = 0.0;
-    show(pane, face, &pieces(spans), reveal)
+    face
 }
 
 /// What a program printed.
@@ -133,39 +151,34 @@ pub fn output(pane: &mut Pane<'_>, scale: f32, spans: &[Span<'_>]) {
     let mut pieces = pieces(spans);
     for piece in &mut pieces {
         piece.link = None;
+        (piece.mono, piece.struck) = (false, false);
     }
     show(pane, face, &pieces, false);
 }
 
 fn pieces<'a>(spans: &[Span<'a>]) -> Vec<Piece<'a>> {
     let page = palette::current().bg;
-    // The letters are kept in their colours, which have no strength of their
-    // own, so a paler ink is mixed with the page.
-    let ink = |ink: Ink| {
-        let strength = f32::from(ink.alpha) / 255.0;
-        lerp_color(page, super::colors::of(ink.at(u8::MAX)), strength)
-    };
     spans
         .iter()
         .map(|span| Piece {
             text: span.text,
-            ink: ink(span.ink),
+            ink: super::colors::over(page, span.ink),
             ground: span.ground.map(super::colors::of),
             link: span.link,
             underline: span.underline || span.link.is_some(),
             strong: span.strong,
             italic: span.italic,
+            mono: span.mono,
+            struck: span.struck,
         })
         .collect()
 }
 
-/// Answers the number of the link that was followed.
-pub fn show(pane: &mut Pane<'_>, face: Face, pieces: &[Piece<'_>], reveal: bool) -> Option<usize> {
-    let core = pane.core;
-    let own = pane.next_id();
-    let mut words = String::new();
-    let mut looks = Vec::new();
-    let mut ranges = Vec::new();
+/// The words of all pieces, how each is drawn when a letter is `size` pixels,
+/// and where each is among them.
+fn looks(pieces: &[Piece<'_>], size: f32) -> (String, Vec<Look>, Vec<Range<usize>>) {
+    let (mut words, mut looks, mut ranges) = (String::new(), Vec::new(), Vec::new());
+    let mono = Token::Mono.spec().size / Token::Body.spec().size;
     for piece in pieces {
         let from = words.len();
         words += &veil(piece.text.to_owned());
@@ -175,9 +188,19 @@ pub fn show(pane: &mut Pane<'_>, face: Face, pieces: &[Piece<'_>], reveal: bool)
             ink: [r, g, b],
             strong: piece.strong,
             italic: piece.italic,
+            mono: piece.mono.then_some(size * mono),
         });
         ranges.push(from..words.len());
     }
+    (words, looks, ranges)
+}
+
+/// Answers the number of the link that was followed.
+pub fn show(pane: &mut Pane<'_>, face: Face, pieces: &[Piece<'_>], reveal: bool) -> Option<usize> {
+    let core = pane.core;
+    let own = pane.next_id();
+    let size = (face.size * core.with(|s| s.scale)).max(1.0);
+    let (words, looks, ranges) = looks(pieces, size);
     let brush = pane.brush();
     let wrap = pane
         .flow
@@ -202,7 +225,7 @@ pub fn show(pane: &mut Pane<'_>, face: Face, pieces: &[Piece<'_>], reveal: bool)
     let [width, height] = passage.size.map(|v| v / scale);
     let rect = pane.flow.place(width, height);
     if reveal {
-        core.with(|s| (s.reveal, s.centre) = (Some(rect), true));
+        core.with(|s| (s.reveal, s.shown_at) = (Some(rect), ShownAt::Middle));
     }
 
     let whole: String = pieces.iter().map(|piece| piece.text).collect();
@@ -228,14 +251,17 @@ pub fn show(pane: &mut Pane<'_>, face: Face, pieces: &[Piece<'_>], reveal: bool)
     }
     letters(pane, &mut passage, face, rect);
     for (piece, range) in pieces.iter().zip(&ranges) {
-        if !piece.underline {
+        if !piece.underline && !piece.struck {
             continue;
         }
         for part in passage.layout.stretches(range) {
             let part = place(part);
             let (from, to) = (part.x, part.right());
-            let y = part.bottom();
-            brush.line(Point::new(from, y), Point::new(to, y), 1.0, piece.ink);
+            let under = piece.underline.then(|| part.bottom());
+            let through = piece.struck.then(|| part.center().y);
+            for y in under.into_iter().chain(through) {
+                brush.line(Point::new(from, y), Point::new(to, y), 1.0, piece.ink);
+            }
         }
     }
     let followed = links(pane, own, pieces, &ranges, &passage, &place);

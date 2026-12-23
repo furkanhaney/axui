@@ -15,9 +15,12 @@
 //!   other, and `controls`, `fields`, `choices`, `settings`, `cards`,
 //!   `figures`, `lists`, `table`, `sliders`, `numbers`, `swatch`, `level`,
 //!   `chart`, `marks` and `pictures` are what is in them;
-//! - `prose` is text to read, of any length, `passages` in any script, `document` one to write, and
-//!   `capture` a part that everything typed and pressed goes to;
-//! - `page`, `panels`, `sidebar`, `filters`, `sheet`, `menu` and `notices` are
+//! - `prose` is text to read, of any length, `passages` in any script,
+//!   `document` one to write, and `capture` a part that everything typed and
+//!   pressed goes to;
+//! - `listing` is many things in one place, to choose and carry, `explorer` the
+//!   files of a folder and `tabs` the documents that are open;
+//! - `page`, `panels`, `side`, `sidebar`, `filters`, `sheet`, `menu` and `notices` are
 //!   what a window is divided into and what comes over it;
 //! - `parts`, `surface` and `page` are the interface apps are written to;
 //! - `shell` is the title bar and what else surrounds every page;
@@ -40,6 +43,7 @@ mod document;
 #[cfg(test)]
 mod document_tests;
 mod editor;
+mod explorer;
 mod facets;
 mod fields;
 mod figures;
@@ -53,6 +57,7 @@ mod input;
 mod keys;
 mod level;
 mod list;
+mod listing;
 mod lists;
 mod marks;
 mod menu;
@@ -76,11 +81,13 @@ mod scroll;
 mod settings;
 mod sheet;
 mod shell;
+mod side;
 mod sidebar;
 mod sliders;
 mod surface;
 mod swatch;
 mod table;
+mod tabs;
 #[cfg(test)]
 mod tests;
 mod text;

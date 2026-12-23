@@ -61,7 +61,7 @@ pub fn notice(core: &Core, notice: &Notice<'_>) -> bool {
             let pad = (f32::from(Pad::Panel.pt()), f32::from(Pad::Snug.pt()));
             let ground =
                 |brush: &Brush<'_>, rect: Rect| ground(brush, rect, notice.error.is_some());
-            pane.ground(pad, true, &ground, &mut card);
+            pane.grounded(pad, true, &ground, &mut card);
         },
     );
     away

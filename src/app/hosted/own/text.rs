@@ -5,6 +5,7 @@ use super::raster::{Mask, Paint};
 use crate::design::typography::{FamilyRole, RealWeight, Token};
 use crate::text::unicode::{Layout, LayoutOptions, Look, Presentation, TextSystem};
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -105,6 +106,8 @@ pub struct Text {
     metrics: [(f32, f32); 2],
     /// Faces a page added to show, each with its ascent and descent.
     faces: HashMap<String, (TextSystem, (f32, f32))>,
+    /// How wide texts of several looks are, by all that decides it.
+    widths: HashMap<u64, f32>,
     /// Whether the system's Chinese face was looked for.
     searched: bool,
 }
@@ -122,6 +125,7 @@ impl Text {
             frame: 0,
             metrics,
             faces: HashMap::new(),
+            widths: HashMap::new(),
             searched: false,
         }
     }
@@ -131,6 +135,9 @@ impl Text {
         if self.runs.len() > KEPT {
             let last = self.frame;
             self.runs.retain(|_, kept| kept.used == last);
+        }
+        if self.widths.len() > KEPT {
+            self.widths.clear();
         }
         self.frame += 1;
     }
@@ -274,6 +281,23 @@ impl Text {
         }
         layout
     }
+    /// How wide the longest line of such words is, in physical pixels.
+    pub fn width(&mut self, words: &str, options: LayoutOptions, looks: &[Look]) -> f32 {
+        let mut hasher = DefaultHasher::new();
+        (words, self.fonts(), options.font_size.to_bits()).hash(&mut hasher);
+        (options.weight, options.monospace).hash(&mut hasher);
+        for look in looks {
+            (look.to, look.strong, look.mono.map(f32::to_bits)).hash(&mut hasher);
+        }
+        let key = hasher.finish();
+        if let Some(&width) = self.widths.get(&key) {
+            return width;
+        }
+        let mut layout = self.inked(words, options, looks);
+        let [width, _] = layout.total_size(&mut self.system);
+        self.widths.insert(key, width);
+        width
+    }
     /// What a layout of [`Text::inked`] shows, in its own colours.
     pub fn painted(&mut self, layout: &Layout, light: bool) -> Mask {
         const NONE: [u8; 4] = [0; 4];
@@ -301,12 +325,13 @@ impl Text {
         }
     }
     /// What a layout shows of itself: the ground of the bytes `chosen`, if
-    /// any are, and the letters.
+    /// any are, and the letters, which have inks of their own when `inked`.
     pub fn masks(
         &mut self,
         layout: &Layout,
         chosen: &Range<usize>,
         light: bool,
+        inked: bool,
     ) -> (Option<Rc<Mask>>, Rc<Mask>) {
         const WHITE: [u8; 4] = [255; 4];
         let mut draw = |chosen: Range<usize>| {
@@ -324,6 +349,11 @@ impl Text {
             both.own = None;
             Rc::new(both)
         });
+        let ink = if inked {
+            self.painted(layout, light)
+        } else {
+            ink
+        };
         (ground, Rc::new(ink))
     }
 

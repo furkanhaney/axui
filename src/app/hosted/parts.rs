@@ -1,14 +1,17 @@
 //! The parts a page is laid out from: rows, columns, cards, lists, tables and
 //! decorative drawings, each over the Axui component of the same purpose.
-use super::backend::{Amount, Spot};
+use super::backend::{Amount, Quantity, Spot};
 use super::KeyMove;
 use super::{once, Context, Control, Field, FieldResponse, Image, Mesh, Nest, Panel, Ui, Words};
 use crate::components::chart::ChartSpec;
+use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::level::Level;
 use crate::components::menu::Item;
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
+use crate::components::tabs::{HorizontalTab, TabCommand, TabMenu, TabRailResponse};
 use crate::components::{ChipKind, ToolbarActionKind};
+use crate::design::file_icons::FileIcon;
 use crate::design::geometry::Radius;
 use crate::design::icons::Icon;
 use crate::design::theme::Theme;
@@ -51,6 +54,8 @@ pub struct Entry<'a> {
     pub focus: bool,
     /// Fixed-width, this many times the usual size, and without a frame.
     pub prompt: Option<f32>,
+    /// Without a frame, to change words where they stand.
+    pub bare: bool,
 }
 impl<'a> Entry<'a> {
     pub fn new(label: &'a str, width: f32) -> Self {
@@ -64,6 +69,7 @@ impl<'a> Entry<'a> {
             lines: None,
             focus: false,
             prompt: None,
+            bare: false,
         }
     }
     /// Shown while the field is empty.
@@ -99,6 +105,11 @@ impl<'a> Entry<'a> {
             ..self
         }
     }
+    /// Without a frame, for words changed where they stand, such as a file's
+    /// name in a list.
+    pub fn bare(self) -> Self {
+        Self { bare: true, ..self }
+    }
     pub fn focus(self, focus: bool) -> Self {
         Self { focus, ..self }
     }
@@ -124,6 +135,10 @@ pub struct Span<'a> {
     pub underline: bool,
     pub strong: bool,
     pub italic: bool,
+    /// In letters of one width, as code is.
+    pub mono: bool,
+    /// Struck through.
+    pub struck: bool,
 }
 impl<'a> Span<'a> {
     pub fn new(text: &'a str, ink: Ink) -> Self {
@@ -135,6 +150,17 @@ impl<'a> Span<'a> {
             underline: false,
             strong: false,
             italic: false,
+            mono: false,
+            struck: false,
+        }
+    }
+    pub fn mono(self) -> Self {
+        Self { mono: true, ..self }
+    }
+    pub fn struck(self) -> Self {
+        Self {
+            struck: true,
+            ..self
         }
     }
     pub fn strong(self) -> Self {
@@ -214,6 +240,32 @@ pub enum Cursor {
     ResizeAcross,
     ResizeDown,
     Hidden,
+    /// Text that can be selected, and text that runs down the page.
+    Text,
+    TextDown,
+    Help,
+    /// A menu opens here.
+    Menu,
+    /// Busy, though it can be used, and busy so that it cannot.
+    Working,
+    Wait,
+    /// A link to this will be made, a copy, or it will be moved.
+    Link,
+    Copy,
+    Move,
+    /// What is held cannot be put down, or done, here.
+    Refused,
+    /// The page moves with the pointer, any way.
+    PanAnywhere,
+    ZoomIn,
+    ZoomOut,
+    /// A corner that moves along the diagonal that rises to the right, or
+    /// falls.
+    ResizeRising,
+    ResizeFalling,
+    /// The line between two columns, or two rows.
+    ResizeColumn,
+    ResizeRow,
 }
 
 /// A button of the pointer.
@@ -266,6 +318,54 @@ pub struct Captured {
     pub wheel: f32,
 }
 
+/// What a wheel's turn is counted in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    Points,
+    Lines,
+    Pages,
+}
+
+/// One thing done to a [`Ui::embed`] part.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Given {
+    Moved(Point),
+    Button {
+        at: Point,
+        button: Button,
+        down: bool,
+    },
+    /// The button at the side of the pointer that goes back, or forward.
+    Side {
+        at: Point,
+        forward: bool,
+        down: bool,
+    },
+    /// Up and to the left count up.
+    Wheel {
+        at: Point,
+        by: By,
+        across: f32,
+        down: f32,
+    },
+    Text(String),
+    Key(KeyMove),
+    Copy,
+    Cut,
+    Paste(String),
+}
+
+/// What a [`Ui::embed`] part was given this frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Embedded {
+    pub hovered: bool,
+    /// It has the keyboard. Without it, only the pointer's doings come.
+    pub focused: bool,
+    /// Shift, Ctrl, Alt and Command as they are now, in that order.
+    pub modifiers: [bool; 4],
+    pub events: Vec<Given>,
+}
+
 /// A [`Context::notice`].
 pub struct Notice<'a> {
     /// Tells it from another notice; the same while it lasts.
@@ -300,7 +400,30 @@ pub struct Document<'a> {
     pub points: f32,
     /// Break long lines at the edge, or let them run on and scroll across.
     pub wrap: bool,
+    /// It can be read, selected and copied, and nothing can change it.
+    pub read_only: bool,
 }
+impl<'a> Document<'a> {
+    pub fn new(id: &'a str, label: &'a str, points: f32) -> Self {
+        Self {
+            id,
+            label,
+            points,
+            wrap: true,
+            read_only: false,
+        }
+    }
+    pub fn wrap(self, wrap: bool) -> Self {
+        Self { wrap, ..self }
+    }
+    pub fn read_only(self, read_only: bool) -> Self {
+        Self { read_only, ..self }
+    }
+}
+
+/// The colours of a text, for [`Ui::code`]: how many bytes each run takes, in
+/// order, and its ink. Text past the last run is plain.
+pub type Colours<'a> = &'a dyn Fn(&str) -> Vec<(usize, Ink)>;
 
 /// The caret of a [`Ui::document`], counted in characters. The document keeps
 /// it current; [`Self::select`] moves it.
@@ -310,7 +433,11 @@ pub struct Caret {
     pub at: usize,
     /// The other end of the selection: the same as `at` when there is none.
     pub from: usize,
+    /// The document has the keyboard.
+    pub focused: bool,
     pub(super) moved: bool,
+    /// The text before the app changed it, and the selection there.
+    pub(super) before: Option<(String, usize, usize)>,
 }
 impl Caret {
     /// The selection in order. Empty where there is none.
@@ -324,7 +451,14 @@ impl Caret {
             at,
             from,
             moved: true,
+            focused: self.focused,
+            before: self.before.take(),
         };
+    }
+    /// Says the app itself changed the text, which was `before`, so that undo
+    /// brings that back. Call it ahead of [`Self::select`].
+    pub fn replaced(&mut self, before: String) {
+        self.before = Some((before, self.from, self.at));
     }
 }
 
@@ -335,6 +469,27 @@ pub struct Thing<'a> {
     pub icon: Icon,
     /// How many others it sits under.
     pub depth: u8,
+}
+
+/// One of [`Context::document_tabs`]. It can be closed and dragged.
+#[derive(Clone, Copy, Debug)]
+pub struct OpenTab<'a> {
+    pub label: &'a str,
+    pub selected: bool,
+    /// Has changes that are not saved.
+    pub dirty: bool,
+    pub mark: Option<FileIcon>,
+}
+impl OpenTab<'_> {
+    /// Which of `tabs` a command chosen on the one at `index` closes, in
+    /// order.
+    pub fn closed_by(command: TabCommand, index: usize, tabs: &[OpenTab<'_>]) -> Vec<usize> {
+        let rail: Vec<HorizontalTab<'_>> = tabs
+            .iter()
+            .map(|tab| HorizontalTab::new(tab.label, tab.selected).dirty(tab.dirty))
+            .collect();
+        command.targets(index, &rail)
+    }
 }
 
 /// What was done to a [`Ui::handle`] this frame.
@@ -446,6 +601,31 @@ impl Context<'_> {
     pub fn sidebar_file(&self, path: &std::path::Path) {
         self.0.sidebar_file(path);
     }
+    /// A folder's tree down the left side: see [`Explorer`]. Drawn before the
+    /// action bar, so it runs the full height.
+    pub fn explorer(&self, explorer: &mut Explorer) -> ExplorerResponse {
+        self.0.explorer(explorer)
+    }
+    /// Something else for now where `explorer` stands, such as what a search
+    /// found: the same width, and hidden when the person hid the tree.
+    pub fn in_place_of_explorer(&self, explorer: &Explorer, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.panel(Panel::Explorer(explorer), draw);
+    }
+    /// The documents open in the page, on a rail over its content.
+    pub fn document_tabs(&self, id: &str, tabs: &[OpenTab<'_>], menu: TabMenu) -> TabRailResponse {
+        self.0.document_tabs(id, tabs, None, menu)
+    }
+    /// [`Context::document_tabs`] with a button after the last one that opens
+    /// another; `add` says so.
+    pub fn document_tabs_with_add(
+        &self,
+        id: &str,
+        tabs: &[OpenTab<'_>],
+        add: &str,
+        menu: TabMenu,
+    ) -> TabRailResponse {
+        self.0.document_tabs(id, tabs, Some(add), menu)
+    }
     /// The page's actions, over its content.
     pub fn action_bar(&self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
         self.panel(Panel::Actions { id }, draw);
@@ -491,7 +671,19 @@ impl Context<'_> {
     }
     /// [`Context::side_panel`]'s place on a page too narrow for one.
     pub fn bottom_panel(&self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.panel(Panel::Bottom { id }, draw);
+        self.panel(Panel::Bottom { id, height: None }, draw);
+    }
+    /// [`Context::bottom_panel`], `height` tall at first, that the person can
+    /// drag between two heights.
+    pub fn bottom_panel_between(
+        &self,
+        id: &str,
+        height: f32,
+        between: (f32, f32),
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) {
+        let height = Some((height, between));
+        self.panel(Panel::Bottom { id, height }, draw);
     }
     /// A scrolling body whose content is at most `width` wide.
     pub fn scroll_column(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
@@ -701,6 +893,10 @@ impl Ui<'_> {
     pub fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize> {
         self.0.prose(style, spans, reveal)
     }
+    /// How wide [`Ui::prose`] is on one line.
+    pub fn prose_width(&mut self, style: Token, spans: &[Span<'_>]) -> f32 {
+        self.0.prose_width(style, spans)
+    }
     /// Reading text from outside the app, such as a file's name, which may be in
     /// any script.
     pub fn written(&mut self, s: &str) {
@@ -740,9 +936,18 @@ impl Ui<'_> {
     pub fn image_rounded_at(&mut self, rect: Rect, image: &Image, part: Rect, radius: f32) {
         self.0.image_at(rect, image, part, radius);
     }
+    /// Shows what the app drew on the graphics device, filling `rect`.
+    #[cfg(feature = "wgpu")]
+    pub fn gpu_image_at(&mut self, rect: Rect, image: &super::GpuImage) {
+        self.0.gpu_image_at(rect, image);
+    }
     /// Scrolls the page so that `rect`, a place on it, is in the middle.
     pub fn reveal(&mut self, rect: Rect) {
         self.0.reveal(rect);
+    }
+    /// Scrolls the page until `rect` is at the top of it, as for a heading.
+    pub fn reveal_first(&mut self, rect: Rect) {
+        self.0.reveal_first(rect);
     }
     /// A box to tick. Answers whether it changed.
     pub fn checkbox(&mut self, label: &str, on: &mut bool) -> bool {
@@ -837,6 +1042,35 @@ impl Ui<'_> {
     ) -> Option<usize> {
         self.0.choice_line(id, label, hint, options)
     }
+    /// A setting with a control of the caller's at its right: a field, a
+    /// button, a word.
+    pub fn setting_line(
+        &mut self,
+        label: &str,
+        hint: Option<&str>,
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) {
+        self.nest(Nest::Setting { label, hint }, draw);
+    }
+    /// One of a list where exactly one is chosen, as a line. Answers whether
+    /// it was newly chosen.
+    pub fn radio_line(&mut self, label: &str, hint: Option<&str>, chosen: bool) -> bool {
+        self.0.radio_line(label, hint, chosen)
+    }
+    /// A setting with a few stops in order, named at the right with their
+    /// slider below. Answers the index of a newly chosen one.
+    pub fn slider_line(
+        &mut self,
+        label: &str,
+        stops: &[(f64, &str)],
+        chosen: usize,
+    ) -> Option<usize> {
+        self.0.slider_line(label, stops, chosen)
+    }
+    /// A small switch that says its own name, beside others.
+    pub fn toggle_chip(&mut self, label: &str, on: bool) -> bool {
+        self.0.toggle_chip(label, on)
+    }
     /// A small button that says how grave its action is.
     pub fn action_chip(&mut self, label: &str, kind: ChipKind) -> bool {
         self.0.press(Control::Act { label, kind }).clicked
@@ -888,12 +1122,42 @@ impl Ui<'_> {
     pub fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool {
         self.0.color(label, rgb)
     }
+    /// [`Ui::color`] for one that may be seen through: the fourth byte is how
+    /// little.
+    pub fn color_and_opacity(&mut self, label: &str, rgba: &mut [u8; 4]) -> bool {
+        self.0.color_and_opacity(label, rgba)
+    }
+    /// A measured number in a field, dragged or moved with the arrows by
+    /// `step`. Answers whether it changed.
+    pub fn quantity(
+        &mut self,
+        label: &str,
+        value: &mut f64,
+        ends: RangeInclusive<f64>,
+        step: f64,
+        unit: &str,
+    ) -> bool {
+        let quantity = Quantity {
+            label,
+            least: *ends.start(),
+            most: *ends.end(),
+            step,
+            unit,
+        };
+        self.0.quantity(quantity, value)
+    }
     /// A part that everything the person does goes to, such as the screen of
     /// another computer. A press on it takes hold; a press elsewhere, an open
     /// menu or Tab lets go. The page tells the far side to release what it
     /// held when that happens.
     pub fn capture_input(&mut self, rect: Rect, name: &str) -> Captured {
         self.0.capture_input(rect, name)
+    }
+    /// A page some other engine draws in `rect`, such as a web browser's: it
+    /// feels the pointer as it passes, and the keyboard once it was clicked.
+    /// Tab still leaves it.
+    pub fn embed(&mut self, rect: Rect, name: &str) -> Embedded {
+        self.0.embed(rect, name)
     }
     /// All the pointer did this frame, in order, for a drawing that follows a
     /// fast stroke more finely than frames do. It is not tied to a place: ask
@@ -977,12 +1241,12 @@ impl Ui<'_> {
     }
     /// How high `text` is when it wraps to `width`, for a page that sizes a
     /// card before it draws on it with [`Ui::text_at`].
-    pub fn text_height(&mut self, style: Token, text: &str, width: f32) -> f32 {
+    pub fn text_height(&self, style: Token, text: &str, width: f32) -> f32 {
         self.0.text_height(style, text, width)
     }
     /// The width and height one line of plain text takes at a size in points,
     /// as [`Canvas::text`] draws it.
-    pub fn text_size(&mut self, points: f32, text: &str) -> (f32, f32) {
+    pub fn text_size(&self, points: f32, text: &str) -> (f32, f32) {
         self.0.text_size(points, text)
     }
     /// A number between two ends, moved by `step` and shown beside the track
@@ -1004,6 +1268,26 @@ impl Ui<'_> {
             shown: &shown,
         };
         self.0.amount(amount, value)
+    }
+    /// [`Ui::amount`] for something that should hear of a change once, such as
+    /// a device: the slider moves under the hand, and the new number is
+    /// answered when it is let go or the keyboard goes elsewhere.
+    pub fn amount_once(
+        &mut self,
+        label: &str,
+        value: i32,
+        ends: RangeInclusive<i32>,
+        step: i32,
+        shown: impl Fn(i32) -> String,
+    ) -> Option<i32> {
+        let amount = Amount {
+            label,
+            least: *ends.start(),
+            most: *ends.end(),
+            step: step.max(1),
+            shown: &shown,
+        };
+        self.0.amount_once(amount, value)
     }
     /// A place between 0 and `most` on a continuous line, such as the time in
     /// a film, shown beside the track as `shown` puts it. An arrow key moves
@@ -1037,7 +1321,22 @@ impl Ui<'_> {
     /// A plain text filling the room, in letters of one width, where Tab types
     /// a tab. Answers whether it was changed.
     pub fn document(&mut self, shown: Document<'_>, text: &mut String, caret: &mut Caret) -> bool {
-        self.0.document(shown, text, caret)
+        self.0.document(shown, text, caret, None)
+    }
+    /// [`Ui::document`] in colours, for source code.
+    pub fn code(
+        &mut self,
+        shown: Document<'_>,
+        text: &mut String,
+        caret: &mut Caret,
+        colours: Colours<'_>,
+    ) -> bool {
+        self.0.document(shown, text, caret, Some(colours))
+    }
+    /// Lets the wheel with Ctrl (Command on a Mac) set the size of the letters
+    /// drawn in this room. Call it ahead of the text.
+    pub fn wheel_sizes(&mut self, points: &mut f32) {
+        self.0.wheel_sizes(points);
     }
     /// [`Ui::entry`] with everything a text field can be.
     pub fn enter(&mut self, entry: Entry<'_>, text: &mut String) -> FieldResponse {
@@ -1143,6 +1442,15 @@ impl Ui<'_> {
             selected,
         };
         self.0.press(row)
+    }
+    /// [`Ui::list_row`] with a picture of what kind of thing it is.
+    pub fn list_row_with(&mut self, icon: Icon, label: &str, selected: bool) -> Row {
+        self.0.press(Control::ListRow {
+            icon: Some(icon),
+            label,
+            note: "",
+            selected,
+        })
     }
     /// One of the page's main places, in a [`Context::nav_panel`].
     pub fn nav_item(&mut self, icon: Icon, label: &str, selected: bool) -> bool {

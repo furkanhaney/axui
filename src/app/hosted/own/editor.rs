@@ -3,15 +3,16 @@
 //! it are `text::unicode`'s; this gives them the keys and the pointer, and
 //! says what to draw.
 use super::brush::Brush;
+use super::colors;
 use super::core::{Heard, Id, Response, State, DOUBLE};
 use super::input::{Button, Cursor, Press};
 use super::raster::Mask;
 use super::text::{Face, Text};
-use crate::app::hosted::Key;
+use crate::app::hosted::{Colours, Key};
 use crate::design::palette::{self, Color};
-use crate::surface::{Point, Rect};
+use crate::surface::{Ink, Point, Rect};
 use crate::text::unicode::{
-    keys, wipe, Did, Document, EditKey, EditMods, Layout, LayoutOptions, Presentation,
+    keys, wipe, Did, Document, EditKey, EditMods, Layout, LayoutOptions, Look, Presentation,
 };
 use std::ops::Range;
 use std::rc::Rc;
@@ -33,6 +34,10 @@ pub struct Style<'a> {
     pub tabs: bool,
     /// No copy of the words is kept between frames, so nothing can be undone.
     pub private: bool,
+    /// The words can be chosen and copied, not changed.
+    pub read_only: bool,
+    /// What the letters are drawn in, where not all in one ink.
+    pub colours: Option<Colours<'a>>,
 }
 
 /// What happened to a field this frame.
@@ -61,6 +66,8 @@ struct Laid {
     options: LayoutOptions,
     number: u64,
     layout: Layout,
+    /// The inks its letters have now.
+    tinted: Option<Vec<Look>>,
 }
 
 /// What a field keeps from one frame to the next.
@@ -109,8 +116,7 @@ impl Editor {
             let caret = self.document.caret();
             if self.stays {
                 self.document.cancel_preedit();
-                self.document.select_all();
-                self.document.insert(words);
+                self.document.become_words(words);
             } else {
                 self.document = Document::new(words);
             }
@@ -141,6 +147,7 @@ impl Editor {
                     text.change(&mut laid.layout, words);
                     // Another system of fonts may have come in with them.
                     laid.fonts = text.fonts();
+                    laid.tinted = None;
                 }
                 laid
             }
@@ -154,6 +161,7 @@ impl Editor {
                     options,
                     number: number + 1,
                     layout,
+                    tinted: None,
                 }
             }
         };
@@ -287,6 +295,10 @@ impl Editor {
                     left.push(event);
                     continue;
                 }
+                Heard::Text(_) if style.read_only => {
+                    left.push(event);
+                    continue;
+                }
                 Heard::Text(c) => {
                     typed.push(c);
                     moved = true;
@@ -316,7 +328,7 @@ impl Editor {
         }
         s.heard = left;
         self.insert(&typed, style);
-        if s.preedit.is_empty() {
+        if s.preedit.is_empty() || style.read_only {
             self.document.cancel_preedit();
         } else {
             let words = style.presentation.prepare_input(&s.preedit);
@@ -332,7 +344,7 @@ impl Editor {
     }
 
     fn insert(&mut self, words: &str, style: &Style<'_>) {
-        if words.is_empty() {
+        if words.is_empty() || style.read_only {
             return;
         }
         let words = style.presentation.prepare_input(words);
@@ -365,7 +377,7 @@ impl Editor {
                     if !secret && !document.selection().is_empty() {
                         s.clipboard.copy(document.selected_text().to_owned());
                     }
-                    if press.key == Key::X {
+                    if press.key == Key::X && !style.read_only {
                         document.insert("");
                     }
                     return Did::Edit;
@@ -381,6 +393,9 @@ impl Editor {
         let Some(key) = edit_key(press.key) else {
             return Did::Nothing;
         };
+        if style.read_only && changes(key) {
+            return Did::Nothing;
+        }
         let held = EditMods {
             command: mods.command,
             shift: mods.shift,
@@ -461,6 +476,10 @@ impl Editor {
         }
         let words = if hint { style.hint } else { &shown };
         let caret = self.document.display_caret();
+        let inks = style.colours.filter(|_| !hint).map(|colours| {
+            // The page's own, which may ask anything of it.
+            looks(&colours(&shown), shown.len())
+        });
         core.with(|s| {
             let layout = Self::lay_out(&mut self.laid, &mut s.text, words, options);
             let line = style.presentation != Presentation::Paragraphs;
@@ -470,6 +489,12 @@ impl Editor {
             }
             if !line && !hint {
                 self.turn(s, rect, brush.clip);
+            }
+            if let (Some(inks), Some(laid)) = (inks, &mut self.laid) {
+                if laid.tinted.as_ref() != Some(&inks) {
+                    laid.layout.tint(s.text.system(), &inks);
+                    laid.tinted = Some(inks);
+                }
             }
         });
         let chosen = if self.document.composing() || hint {
@@ -521,7 +546,9 @@ impl Editor {
         // It may stand right after the last pixel of the words.
         brush.fill(at, 0.0, pal.fg);
         let secret = style.private;
-        core.with(|s| s.out.typing = Some(Typing { id, at, secret }));
+        if !style.read_only {
+            core.with(|s| s.out.typing = Some(Typing { id, at, secret }));
+        }
     }
 
     /// Takes what the wheel turned, where there is somewhere to go; the rest is
@@ -545,6 +572,7 @@ impl Editor {
     fn redraw(&mut self, brush: &Brush<'_>, chosen: Range<usize>, words: &str, light: bool) {
         let Some(laid) = &self.laid else { return };
         let layout = (laid.number, laid.layout.revision());
+        let inked = laid.tinted.is_some();
         let same = self.drawn.as_ref().is_some_and(|drawn| {
             drawn.layout == layout
                 && drawn.light == light
@@ -556,7 +584,7 @@ impl Editor {
         }
         let (ground, ink) = brush
             .core
-            .with(|s| s.text.masks(&laid.layout, &chosen, light));
+            .with(|s| s.text.masks(&laid.layout, &chosen, light, inked));
         self.drawn = Some(Drawn {
             words: words.into(),
             layout,
@@ -589,6 +617,38 @@ fn unfinished(brush: &Brush<'_>, from: Rect, to: Rect, ink: Color) {
 /// one of the fixed-width face.
 fn letter(options: &LayoutOptions) -> f32 {
     options.font_size * 0.6
+}
+
+/// The inks of a text `length` bytes long. What is past the last is plain.
+fn looks(runs: &[(usize, Ink)], length: usize) -> Vec<Look> {
+    let page = palette::current().bg;
+    let rest = [(length, Ink::STRONG)];
+    let mut to = 0;
+    let runs = runs.iter().chain(&rest).map(|&(bytes, ink)| {
+        to = length.min(to + bytes);
+        let [r, g, b, _] = colors::paint(colors::over(page, ink));
+        Look {
+            to,
+            ink: [r, g, b],
+            strong: false,
+            italic: false,
+            mono: None,
+        }
+    });
+    runs.collect()
+}
+
+/// Whether a key changes the words rather than moves in them.
+fn changes(key: EditKey) -> bool {
+    matches!(
+        key,
+        EditKey::Enter
+            | EditKey::Tab
+            | EditKey::Backspace
+            | EditKey::Delete
+            | EditKey::Y
+            | EditKey::Z
+    )
 }
 
 fn edit_key(key: Key) -> Option<EditKey> {

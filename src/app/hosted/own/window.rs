@@ -9,7 +9,7 @@ use super::saved::{self, Kept};
 use super::shell::Shell;
 use super::text::Text;
 use super::view::View;
-use crate::app::hosted::{App, Context, Host, Saved, Waker};
+use crate::app::hosted::{App, By, Context, Host, Saved, Waker};
 use crate::app::runtime::{AppSpec, Harness};
 use crate::design::{palette, theme::Theme};
 use crate::surface::Point;
@@ -422,10 +422,15 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         /// How far one notch of a wheel goes, in points.
         const NOTCH: f32 = 40.0;
         let (across, down) = match delta {
-            MouseScrollDelta::LineDelta(across, down) => (across * NOTCH, down * NOTCH),
+            MouseScrollDelta::LineDelta(across, down) => {
+                self.tell(Event::Turn(By::Lines, across, down));
+                (across * NOTCH, down * NOTCH)
+            }
             MouseScrollDelta::PixelDelta(by) => {
                 let scale = self.scale();
-                (by.x as f32 / scale, by.y as f32 / scale)
+                let (across, down) = (by.x as f32 / scale, by.y as f32 / scale);
+                self.tell(Event::Turn(By::Points, across, down));
+                (across, down)
             }
         };
         let mods = keys::mods(self.mods);
@@ -506,14 +511,17 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
                 self.redraw();
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                let down = state == ElementState::Pressed;
+                let side = |forward| Event::Side { forward, down };
                 let button = match button {
                     MouseButton::Left => Button::Primary,
                     MouseButton::Middle => Button::Middle,
                     MouseButton::Right => Button::Secondary,
-                    // Back and Forward do nothing here.
-                    _ => return,
+                    MouseButton::Back => return self.tell(side(false)),
+                    MouseButton::Forward => return self.tell(side(true)),
+                    MouseButton::Other(_) => return,
                 };
-                self.tell(Event::Button(button, state == ElementState::Pressed));
+                self.tell(Event::Button(button, down));
             }
             _ => {}
         }
@@ -539,5 +547,8 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
         self.save();
+        if let Some(app) = &mut self.app {
+            app.on_exit();
+        }
     }
 }

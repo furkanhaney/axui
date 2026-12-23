@@ -110,7 +110,7 @@ impl Pane<'_> {
     }
 
     /// A part on a ground of its own, which `paint` draws under it.
-    pub fn ground(
+    pub fn grounded(
         &mut self,
         pad: (f32, f32),
         fills: bool,
@@ -236,7 +236,7 @@ impl Pane<'_> {
                         brush.fill(rect, 6.0, super::colors::of(ink));
                     }
                 };
-                self.ground((x, y), false, &paint, draw);
+                self.grounded((x, y), false, &paint, draw);
             }
             Nest::Ruled(x, y) => {
                 let core = self.core;
@@ -246,7 +246,7 @@ impl Pane<'_> {
                         brush.fill(rect, Radius::Inset.pt(), pal.hover_ground());
                     }
                 };
-                let rect = self.ground((x, y), true, &paint, draw);
+                let rect = self.grounded((x, y), true, &paint, draw);
                 let (from, to) = (
                     Point::new(rect.x, rect.bottom()),
                     Point::new(rect.right(), rect.bottom()),
@@ -256,7 +256,7 @@ impl Pane<'_> {
             Nest::Card => {
                 // The edge is outside the padding.
                 let pad = |pad: Pad| f32::from(pad.pt()) + 1.0;
-                self.ground(
+                self.grounded(
                     (pad(Pad::Card), pad(Pad::Panel)),
                     true,
                     &raised(Radius::Surface.pt()),
@@ -266,7 +266,7 @@ impl Pane<'_> {
             Nest::Popup(pad) => {
                 // As in a card.
                 let pad = pad + 1.0;
-                self.ground((pad, pad), false, &raised(10.0), draw);
+                self.grounded((pad, pad), false, &raised(10.0), draw);
             }
             Nest::Tip(tip) => {
                 let rect = self.part(NONE, down, draw);
@@ -298,6 +298,7 @@ impl Pane<'_> {
                 scroll::show(self, own, room, ways, &mut |pane| draw(pane));
                 self.flow.place(room.width, room.height);
             }
+            Nest::Setting { label, hint } => super::settings::line(self, label, hint, draw),
             Nest::Grid {
                 id,
                 columns,
@@ -320,7 +321,7 @@ impl Pane<'_> {
                     draw(parts);
                 };
                 let ground = raised(Radius::Surface.pt());
-                self.ground((pad, pad), true, &ground, &mut draw);
+                self.grounded((pad, pad), true, &ground, &mut draw);
             }
             Nest::Themed(theme) => {
                 let outer = palette::current_theme();
@@ -337,12 +338,12 @@ impl Pane<'_> {
                         brush.outline(rect, frame.radius, 1.0, super::colors::of(edge));
                     }
                 };
-                self.ground((pad, pad), true, &paint, draw);
+                self.grounded((pad, pad), true, &paint, draw);
             }
         }
     }
 
-    pub fn split(&mut self, count: usize, draw: &mut dyn FnMut(&mut dyn Parts, usize)) {
+    pub fn side_by_side(&mut self, count: usize, draw: &mut dyn FnMut(&mut dyn Parts, usize)) {
         let own = self.next_id();
         let room = self.flow.left();
         let count = count.max(1);

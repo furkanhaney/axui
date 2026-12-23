@@ -1,6 +1,6 @@
 //! Text fields in the forms pages ask for, to the look `components::controls`
 //! gives them. The typing itself is `editor`'s.
-use super::brush::{Brush, START};
+use super::brush::{overlap, Brush, START};
 use super::controls::{focus_ring, say, warmth};
 use super::core::{id, Id, Kind, Response};
 use super::editor::{Edited, Editor, Style};
@@ -18,6 +18,7 @@ use crate::design::{palette, typography::Token};
 use crate::surface::{Point, Rect};
 use crate::text::strings::Word;
 use crate::text::unicode::Presentation;
+use std::time::Duration;
 
 const HEIGHT: f32 = BAND_CONTROL_H;
 const RADIUS: f32 = HEIGHT / 2.0;
@@ -42,6 +43,8 @@ pub fn line(hint: &str) -> Style<'_> {
         wrap: false,
         tabs: false,
         private: false,
+        read_only: false,
+        colours: None,
     }
 }
 
@@ -61,7 +64,11 @@ pub fn field(pane: &mut Pane<'_>, field: Field<'_>, words: &mut String) -> Field
         }
         Field::Plain(entry) => match (entry.lines, entry.prompt) {
             (Some(lines), _) => prose(pane, &entry, lines, words),
-            (None, Some(scale)) => prompt(pane, &entry, scale, words),
+            (None, Some(scale)) => {
+                let face = Face::scaled(Token::Mono, scale);
+                unframed(pane, &entry, face, words)
+            }
+            (None, None) if entry.bare => unframed(pane, &entry, Token::Control.into(), words),
             (None, None) => capsule(pane, &entry, words),
         },
     };
@@ -79,6 +86,20 @@ fn ask(pane: &Pane<'_>, own: Id, wanted: bool, response: &Response) {
             }
         });
     }
+}
+
+/// Lets the wheel with the command key set the size of letters in the room.
+pub fn wheel_sizes(pane: &Pane<'_>, points: &mut f32) {
+    /// The smallest and the largest, as on the desktop.
+    const ENDS: (f32, f32) = (10.0, 32.0);
+    let room = overlap(pane.flow.room, pane.clip);
+    pane.core.with(|s| {
+        if s.turned != 0.0 && pane.enabled && s.over(room).is_some() {
+            *points = (*points + s.turned.signum()).clamp(ENDS.0, ENDS.1);
+            (s.turned, s.zoom) = (0.0, 1.0);
+            s.again(Duration::ZERO);
+        }
+    });
 }
 
 /// Types in the field `own` and draws its words in `rect`.
@@ -223,11 +244,12 @@ fn prose(pane: &mut Pane<'_>, entry: &Entry<'_>, lines: usize, words: &mut Strin
     edited
 }
 
-/// A place for commands: fixed-width, and without a frame.
-fn prompt(pane: &mut Pane<'_>, entry: &Entry<'_>, scale: f32, words: &mut String) -> Edited {
+/// A line without a frame: a place for commands, or words changed where they
+/// stand.
+fn unframed(pane: &mut Pane<'_>, entry: &Entry<'_>, face: Face, words: &mut String) -> Edited {
     const PAD: (f32, f32) = (4.0, 2.0);
     let style = Style {
-        face: Face::scaled(Token::Mono, scale),
+        face,
         hint_stays: true,
         private: entry.secret || entry.revealed,
         presentation: if entry.secret {

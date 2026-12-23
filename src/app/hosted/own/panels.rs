@@ -90,7 +90,7 @@ impl Core {
     }
 
     /// Fills a strip and draws the line between it and the page.
-    fn ground(&self, rect: Rect, wall: Wall, ground: Color) {
+    pub fn ground(&self, rect: Rect, wall: Wall, ground: Color) {
         let brush = Brush::new(self, rect);
         brush.fill(rect, 0.0, ground);
         let (left, right) = (rect.x, rect.right());
@@ -141,34 +141,63 @@ impl Core {
         };
         self.ground(rect, wall, ground);
         self.column(own, rect, None, true, draw);
+        self.edge(own, rect, wall, (least, most));
+    }
+
+    /// A panel under the page, as tall as the person dragged it.
+    fn foot(&self, own: Id, height: f32, (least, most): (f32, f32), draw: Draw<'_>) {
+        let kept = self.with(|s| s.kept.get(&own).copied());
+        let height = kept.unwrap_or(height).clamp(least, most.max(least));
+        let rect = self.take(Wall::Bottom, height);
+        self.ground(rect, Wall::Bottom, palette::current().panel);
+        let flow = Flow::down(within(rect, PANEL));
+        draw(&mut Pane::new(self, own, flow, true).clipped(rect));
+        self.edge(own, rect, Wall::Bottom, (least, most));
+    }
+
+    /// The edge of a panel that can be dragged between two sizes. It keeps the
+    /// one it was dragged to.
+    fn edge(&self, own: Id, rect: Rect, wall: Wall, (least, most): (f32, f32)) {
+        const HALF: f32 = 3.0;
         if least >= most {
             return;
         }
-        let x = if wall == Wall::Left {
-            rect.right()
+        let down = matches!(wall, Wall::Top | Wall::Bottom);
+        let far = matches!(wall, Wall::Left | Wall::Top);
+        let grab = if down {
+            Rect {
+                y: if far { rect.bottom() } else { rect.y } - HALF,
+                height: 2.0 * HALF,
+                ..rect
+            }
         } else {
-            rect.x
-        };
-        let grab = Rect {
-            x: x - 3.0,
-            width: 6.0,
-            ..rect
+            Rect {
+                x: if far { rect.right() } else { rect.x } - HALF,
+                width: 2.0 * HALF,
+                ..rect
+            }
         };
         let window = self.with(|s| s.window());
         let mut pane = Pane::new(self, id(own, "edge"), Flow::down(window), true);
         let (_, response) = pane.sense(grab, Kind::Label, "Resize panel", false);
         if response.hover.is_some() || response.drag.is_some() {
-            pane.show_cursor(grab, Cursor::ResizeAcross);
+            let cursor = if down {
+                Cursor::ResizeDown
+            } else {
+                Cursor::ResizeAcross
+            };
+            pane.show_cursor(grab, cursor);
         }
         if let Some(at) = response.drag {
-            let wanted = if wall == Wall::Left {
-                at.x - rect.x
-            } else {
-                rect.right() - at.x
+            let (wanted, size) = match wall {
+                Wall::Left => (at.x - rect.x, rect.width),
+                Wall::Right => (rect.right() - at.x, rect.width),
+                Wall::Top => (at.y - rect.y, rect.height),
+                Wall::Bottom => (rect.bottom() - at.y, rect.height),
             };
             self.with(|s| {
                 s.kept.insert(own, wanted.clamp(least, most));
-                s.out.unsettled |= wanted.clamp(least, most) != width;
+                s.out.unsettled |= wanted.clamp(least, most) != size;
             });
         }
     }
@@ -244,9 +273,12 @@ impl Core {
                 self.band(id(0, ("band", name)), wall, ground, BAND, draw);
             }
             Panel::Actions { id: name } => self.actions(id(0, ("actions", name)), draw),
-            Panel::Bottom { id: name } => {
+            Panel::Bottom { id: name, height } => {
                 let own = id(0, ("bottom", name));
-                self.band(own, Wall::Bottom, pal.panel, PANEL, draw);
+                match height {
+                    None => self.band(own, Wall::Bottom, pal.panel, PANEL, draw),
+                    Some((height, between)) => self.foot(own, height, between, draw),
+                }
             }
             Panel::Side { id: name, width } => {
                 self.side(id(0, ("side", name)), Wall::Right, width, PANEL, draw);
@@ -282,6 +314,9 @@ impl Core {
                 let rect = self.with(|s| s.free);
                 Brush::new(self, rect).fill(rect, 0.0, pal.bg);
                 self.column(id(0, ("scroll", name)), rect, width, !disabled, draw);
+            }
+            Panel::Explorer(tree) => {
+                super::explorer::in_its_place(self, tree, &mut |pane| draw(pane));
             }
             Panel::Floating { id: name, place } => {
                 let own = id(0, ("floating", name));

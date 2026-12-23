@@ -16,6 +16,15 @@ const FIELDS: [Field; 5] = [
     Field::Password,
     Field::Title,
 ];
+impl Field {
+    /// What undo leaves of `now`: a password field keeps no copy of `before`.
+    fn undone<'a>(self, now: &'a str, before: &'a str) -> &'a str {
+        match self {
+            Field::Password => now,
+            _ => before,
+        }
+    }
+}
 fn key(key: Key, modifiers: Modifiers) -> Event {
     Event::Key {
         key,
@@ -113,7 +122,8 @@ fn every_shared_single_line_field_deletes_one_grapheme() {
             );
             assert_eq!(h.text, "prefix", "{field:?}: {cluster}");
             h.frame(vec![key(Key::Z, Modifiers::COMMAND)], false);
-            assert_eq!(h.text, format!("prefix{cluster}"));
+            let before = format!("prefix{cluster}");
+            assert_eq!(h.text, field.undone("prefix", &before));
         }
     }
 }
@@ -178,7 +188,7 @@ fn single_line_paste_and_ime_preserve_spelling_and_undo() {
         );
         assert_eq!(h.text, "日本語");
         h.frame(vec![key(Key::Z, Modifiers::COMMAND)], false);
-        assert_eq!(h.text, "e\u{301}  עברית العربية");
+        assert_eq!(h.text, field.undone("日本語", "e\u{301}  עברית العربية"));
     }
 }
 
@@ -196,7 +206,7 @@ fn word_delete_is_one_undo_and_tab_leaves_the_field() {
         );
         assert_eq!(h.text, "one ", "{field:?}");
         h.frame(vec![key(Key::Z, Modifiers::COMMAND)], false);
-        assert_eq!(h.text, "one e\u{301}cole");
+        assert_eq!(h.text, field.undone("one ", "one e\u{301}cole"));
         h.frame(vec![key(Key::Tab, Modifiers::NONE)], false);
         h.frame(vec![], false);
         assert!(!h.response.as_ref().unwrap().has_focus());
@@ -297,7 +307,7 @@ fn accessibility_set_value_obeys_the_single_line_input_policy() {
         );
         assert_eq!(h.text, "e\u{301} 新");
         h.frame(vec![key(Key::Z, Modifiers::COMMAND)], false);
-        assert_eq!(h.text, "old");
+        assert_eq!(h.text, field.undone("e\u{301} 新", "old"));
     }
 }
 

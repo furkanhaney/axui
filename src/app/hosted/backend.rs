@@ -9,19 +9,22 @@
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
 use super::{
-    Captured, Caret, Charted, Cursor, Document, Edge, Entry, FieldResponse, Frame, Handled, Held,
-    Image, Input, Key, KeyMove, Mesh, Notice, Passage, Place, Row, Shortcut, Span, Thing, Trace,
-    Typed, Waker,
+    Captured, Caret, Charted, Colours, Cursor, Divider, Document, Edge, Embedded, Entry,
+    FieldResponse, Frame, Ground, Handled, Held, Image, Input, Key, KeyMove, Landing, Mesh, Notice,
+    OpenTab, Passage, Piece, Place, Row, Shortcut, Span, Sweep, Thing, Touched, Trace, Typed,
+    Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
 use crate::components::chart::ChartSpec;
+use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::level::Level;
 use crate::components::menu::Item;
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::stat::Stat;
 use crate::components::table::{SortValue, Table, TableResponse};
+use crate::components::tabs::{TabMenu, TabRailResponse};
 use crate::components::{ChipKind, DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
@@ -36,6 +39,10 @@ pub type Draw<'d> = &'d mut dyn FnMut(&mut dyn Parts);
 /// What a starting app may ask, before there is a page.
 pub trait Start {
     fn saved(&self, key: &str) -> Option<String>;
+    #[cfg(feature = "wgpu")]
+    fn gpu(&self) -> Option<super::Gpu> {
+        None
+    }
     fn set_theme(&self, theme: Theme);
 }
 
@@ -73,6 +80,9 @@ pub enum Panel<'a> {
     },
     Bottom {
         id: &'a str,
+        /// Its height, and the two it can be dragged between. None is as high
+        /// as its content.
+        height: Option<(f32, (f32, f32))>,
     },
     /// Scrolls. The person can drag its edge between the two widths.
     List {
@@ -90,6 +100,8 @@ pub enum Panel<'a> {
         id: &'a str,
         place: Place,
     },
+    /// Where the Explorer stands, holding something else.
+    Explorer(&'a Explorer),
 }
 
 /// One window's page.
@@ -154,6 +166,14 @@ pub trait Page {
     ) -> Option<usize>;
     fn toggle_sidebar(&self, app_id: &str) -> bool;
     fn sidebar_file(&self, path: &std::path::Path);
+    fn document_tabs(
+        &self,
+        id: &str,
+        tabs: &[OpenTab<'_>],
+        add: Option<&str>,
+        menu: TabMenu,
+    ) -> TabRailResponse;
+    fn explorer(&self, explorer: &mut Explorer) -> ExplorerResponse;
 }
 
 /// How [`Parts::nest`] lays its content out. Each is the [`super::Ui`] method
@@ -184,6 +204,11 @@ pub enum Nest<'a> {
     Section {
         icon: Option<Icon>,
         title: &'a str,
+    },
+    /// The control of a setting's line.
+    Setting {
+        label: &'a str,
+        hint: Option<&'a str>,
     },
     /// Drawn in the theme with this palette id, not the page's.
     Themed(u8),
@@ -323,6 +348,16 @@ pub enum Control<'a> {
     },
 }
 
+/// A field for a measured number.
+pub struct Quantity<'a> {
+    pub label: &'a str,
+    pub least: f64,
+    pub most: f64,
+    /// How far an arrow key, or a point of dragging, moves it.
+    pub step: f64,
+    pub unit: &'a str,
+}
+
 /// A slider that shows its value, as wide as its room.
 pub struct Amount<'a> {
     pub label: &'a str,
@@ -368,7 +403,15 @@ pub trait Parts: Pictures {
     fn copy_text(&self, value: String);
     fn open_url(&self, url: &str);
     fn capture_input(&mut self, rect: Rect, name: &str) -> Captured;
-    fn document(&mut self, shown: Document<'_>, text: &mut String, caret: &mut Caret) -> bool;
+    fn embed(&mut self, rect: Rect, name: &str) -> Embedded;
+    fn document(
+        &mut self,
+        shown: Document<'_>,
+        text: &mut String,
+        caret: &mut Caret,
+        colours: Option<Colours<'_>>,
+    ) -> bool;
+    fn wheel_sizes(&mut self, points: &mut f32);
     fn trail(&self) -> Vec<Trace>;
     fn show_cursor(&mut self, rect: Rect, cursor: Cursor);
 
@@ -397,19 +440,21 @@ pub trait Parts: Pictures {
     fn shortcuts(&mut self, rows: &[(&str, &str)]);
     /// Wrapping text of several inks. Answers the link clicked.
     fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize>;
+    fn prose_width(&mut self, style: Token, spans: &[Span<'_>]) -> f32;
     /// Wrapping fixed-width text, its lines close together.
     fn output(&mut self, scale: f32, spans: &[Span<'_>]);
     fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink);
     /// `part` of the image, as fractions of its size, stretched over `rect`.
     fn image_at(&mut self, rect: Rect, image: &Image, part: Rect, radius: f32);
     fn reveal(&mut self, rect: Rect);
+    fn reveal_first(&mut self, rect: Rect);
     fn thumbnail(&mut self, rect: Rect, name: &str, image: Option<&Image>, initial: char) -> bool;
     fn checkbox(&mut self, label: &str, on: &mut bool) -> bool;
     fn spinner(&mut self, label: &str);
     /// Answers whether it is open now.
     fn fold(&mut self, title: &str, open: &mut bool) -> bool;
-    fn text_height(&mut self, style: Token, text: &str, width: f32) -> f32;
-    fn text_size(&mut self, points: f32, text: &str) -> (f32, f32);
+    fn text_height(&self, style: Token, text: &str, width: f32) -> f32;
+    fn text_size(&self, points: f32, text: &str) -> (f32, f32);
     fn passage(&mut self, passage: &Passage<'_>);
     fn passage_at(&mut self, rect: Rect, passage: &Passage<'_>) -> bool;
     /// What something is called, then what it is.
@@ -429,6 +474,30 @@ pub trait Parts: Pictures {
         menu: &[Item<'_>],
         draw: Draw<'_>,
     ) -> Handled;
+    fn piece(
+        &mut self,
+        piece: Piece<'_>,
+        menu: &[Item<'_>],
+        draw: &mut dyn FnMut(&mut dyn Parts, Row),
+    ) -> Touched;
+    fn landing(&mut self, rect: Rect) -> Landing;
+    fn ground(
+        &mut self,
+        id: &str,
+        menu: &[Item<'_>],
+        draw: &mut dyn FnMut(&mut dyn Parts, Option<Sweep>),
+    ) -> Ground;
+    /// `draw` gets the first part, then the second.
+    fn split(
+        &mut self,
+        divider: Divider<'_>,
+        size: &mut f32,
+        draw: &mut dyn FnMut(&mut dyn Parts, bool),
+    ) -> bool;
+    fn divider(&mut self, part: Rect, divider: Divider<'_>, size: &mut f32) -> bool;
+    fn scroll_from(&mut self, id: &str, offset: &mut f32, draw: Draw<'_>);
+    fn scroll_across(&mut self, id: &str, draw: Draw<'_>);
+    fn explorer_tree(&mut self, explorer: &mut Explorer) -> ExplorerResponse;
     fn footer(&mut self, secondary: &str, primary: &str) -> DialogFooter;
     fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize>;
     /// A closed list of `options`; `missing` stands in while none is chosen.
@@ -450,6 +519,11 @@ pub trait Parts: Pictures {
     fn theme_thumbnail(&mut self, rect: Rect, theme: Theme);
     fn slider(&mut self, label: &str, at: &mut usize, last: usize) -> bool;
     fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool;
+    /// Answers the number the person settled on, if it is not `value`.
+    fn amount_once(&mut self, amount: Amount<'_>, value: i32) -> Option<i32>;
+    fn radio_line(&mut self, label: &str, hint: Option<&str>, chosen: bool) -> bool;
+    fn slider_line(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize>;
+    fn toggle_chip(&mut self, label: &str, on: bool) -> bool;
     /// A slider over the fractions from 0 to `most`, as wide as its room. An
     /// arrow key moves it a hundredth of the way.
     fn position(
@@ -461,6 +535,10 @@ pub trait Parts: Pictures {
     ) -> bool;
     fn number(&mut self, label: &str, value: &mut i32, ends: (i32, i32), unit: &str) -> bool;
     fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool;
+    fn color_and_opacity(&mut self, label: &str, rgba: &mut [u8; 4]) -> bool;
+    fn quantity(&mut self, quantity: Quantity<'_>, value: &mut f64) -> bool;
+    #[cfg(feature = "wgpu")]
+    fn gpu_image_at(&mut self, rect: Rect, image: &super::GpuImage);
     fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize>;
     fn field(&mut self, field: Field<'_>, text: &mut String) -> FieldResponse;
     fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>);

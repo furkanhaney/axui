@@ -67,8 +67,9 @@ struct Line<'a> {
     shown: &'a dyn Fn(f64) -> String,
 }
 
-/// A track as wide as its room, and the value beside it.
-fn reading(pane: &mut Pane<'_>, line: &Line<'_>, value: f64) -> f64 {
+/// A track as wide as its room, and the value beside it. Answers what was done
+/// to it, too.
+fn reading(pane: &mut Pane<'_>, line: &Line<'_>, value: f64) -> (f64, Response) {
     const APART: f32 = 8.0;
     let (low, high) = line.ends;
     let rect = pane.flow.place(pane.flow.left().width, BAND_CONTROL_H);
@@ -115,7 +116,7 @@ fn reading(pane: &mut Pane<'_>, line: &Line<'_>, value: f64) -> f64 {
     brush.disc(knob, 2.5, pal.on_accent);
     let end = Point::new(rect.right(), y);
     brush.text(end, END, Token::Control, &(line.shown)(next), pal.fg);
-    next
+    (next, response)
 }
 
 /// The line from `from` to `right`, in the accent as far as `reached`.
@@ -125,7 +126,7 @@ fn track(brush: &Brush<'_>, from: Point, right: f32, reached: f32) {
     brush.line(from, Point::new(reached, from.y), TRACK, pal.accent);
 }
 
-pub fn amount(pane: &mut Pane<'_>, amount: &Amount<'_>, value: &mut i32) -> bool {
+fn whole(pane: &mut Pane<'_>, amount: &Amount<'_>, value: i32) -> (i32, Response) {
     let line = Line {
         label: amount.label,
         ends: (f64::from(amount.least), f64::from(amount.most)),
@@ -133,8 +134,32 @@ pub fn amount(pane: &mut Pane<'_>, amount: &Amount<'_>, value: &mut i32) -> bool
         whole: true,
         shown: &|value| (amount.shown)(value as i32),
     };
-    let next = reading(pane, &line, f64::from(*value)) as i32;
+    let (next, response) = reading(pane, &line, f64::from(value));
+    (next as i32, response)
+}
+
+pub fn amount(pane: &mut Pane<'_>, amount: &Amount<'_>, value: &mut i32) -> bool {
+    let (next, _) = whole(pane, amount, *value);
     std::mem::replace(value, next) != next
+}
+
+/// [`amount`], answering only what the person settles on: once it is let go, or
+/// the keyboard goes elsewhere.
+pub fn amount_once(pane: &mut Pane<'_>, amount: &Amount<'_>, value: i32) -> Option<i32> {
+    let own = id(pane.id, ("once", amount.label));
+    let held = pane.core.with(|s| s.settling.get(&own).copied());
+    let now = held.map_or(value, |(value, _)| value);
+    let (next, response) = whole(pane, amount, now);
+    let drags = response.drag.is_some();
+    let let_go = held.is_some_and(|(_, dragged)| !drags && (dragged || !response.focused));
+    if response.click.is_some() || let_go {
+        pane.core.with(|s| s.settling.remove(&own));
+        return (next != value).then_some(next);
+    }
+    if next != now {
+        pane.core.with(|s| s.settling.insert(own, (next, drags)));
+    }
+    None
 }
 
 pub fn position(
@@ -151,7 +176,7 @@ pub fn position(
         whole: false,
         shown,
     };
-    let next = reading(pane, &line, *value);
+    let (next, _) = reading(pane, &line, *value);
     let changed = (next - *value).abs() > f64::EPSILON;
     if changed {
         *value = next;

@@ -3,7 +3,8 @@
 use super::{cosmic_text, paragraphs, Layout, LayoutOptions, Look, TextSystem};
 use crate::text::unicode::Presentation;
 use cosmic_text::{
-    Attrs, AttrsList, BufferLine, CacheKeyFlags, Color, LineEnding, Scroll, Shaping, Weight,
+    Attrs, AttrsList, BufferLine, CacheKeyFlags, Color, Family, LineEnding, Metrics, Scroll,
+    Shaping, Weight,
 };
 use std::ops::Range;
 use std::sync::Arc;
@@ -13,8 +14,14 @@ pub(super) fn line(content: &str, attrs: AttrsList) -> BufferLine {
 }
 
 /// `attrs` for a paragraph that starts at byte `start`, in the looks of the
-/// whole text.
-pub(super) fn inked(attrs: &Attrs<'_>, start: usize, content: &str, looks: &[Look]) -> AttrsList {
+/// whole text. `height` is that of its rows.
+pub(super) fn inked(
+    attrs: &Attrs<'_>,
+    height: f32,
+    start: usize,
+    content: &str,
+    looks: &[Look],
+) -> AttrsList {
     let mut list = AttrsList::new(attrs);
     let mut from = 0;
     for look in looks {
@@ -22,7 +29,10 @@ pub(super) fn inked(attrs: &Attrs<'_>, start: usize, content: &str, looks: &[Loo
         if part.start < part.end {
             let [r, g, b] = look.ink;
             let mut own = attrs.clone().color(Color::rgb(r, g, b));
-            if look.strong {
+            if let Some(size) = look.mono {
+                let metrics = Metrics::new(size, height);
+                own = own.family(Family::Monospace).metrics(metrics);
+            } else if look.strong {
                 own = own.weight(Weight::SEMIBOLD);
             }
             if look.italic {
@@ -90,6 +100,33 @@ impl Layout {
         buffer.set_scroll(scroll);
         buffer.shape_until_scroll(&mut system.fonts, false);
         self.revision += 1;
+    }
+
+    /// Colours the letters anew, whose looks may differ only in their ink. What
+    /// is past the last one is plain. Only the paragraphs that change are
+    /// shaped again.
+    pub(crate) fn tint(&mut self, system: &mut TextSystem, looks: &[Look]) {
+        let attrs = system.attrs(&self.options);
+        let height = self.options.line_height;
+        let buffer = Arc::make_mut(&mut self.buffer);
+        let mut first = 0;
+        let mut changed = false;
+        for (line, &start) in buffer.lines.iter_mut().zip(&self.starts) {
+            while looks.get(first).is_some_and(|look| look.to <= start) {
+                first += 1;
+            }
+            // The looks this paragraph has a part in.
+            let end = start + line.text().len();
+            let count = looks[first..].partition_point(|look| look.to < end) + 1;
+            let own = &looks[first..looks.len().min(first + count)];
+            let own = inked(&attrs, height, start, line.text(), own);
+            changed |= line.set_attrs_list(own);
+        }
+        if changed {
+            buffer.set_redraw(true);
+            buffer.shape_until_scroll(&mut system.fonts, false);
+            self.revision += 1;
+        }
     }
 
     pub(crate) fn options(&self) -> LayoutOptions {

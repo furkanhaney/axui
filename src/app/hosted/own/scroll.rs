@@ -2,7 +2,7 @@
 //! wheel, a bar, the keyboard, and the focus coming to something out of sight.
 use super::brush::Brush;
 use super::controls::focus_ring;
-use super::core::{id, Id, Kind, State};
+use super::core::{id, Id, Kind, ShownAt, State};
 use super::flow::Flow;
 use super::pane::Pane;
 use crate::app::hosted::{Key, Shortcut};
@@ -21,6 +21,8 @@ pub enum Bar {
     /// With buttons to go a step or all the way at its ends.
     Full,
     Plain,
+    /// Over the content, while the pointer is there.
+    Floating,
     /// None: the wheel and the focus still scroll.
     Hidden,
 }
@@ -65,10 +67,9 @@ pub fn show(
         let known = s.measured(own).map_or((0.0, 0.0), |m| (m[0], m[1]));
         (known, s.scrolls.get(&own).copied().unwrap_or_default())
     });
-    let bar = if ways.bar == Bar::Hidden {
-        0.0
-    } else {
-        BAR_WIDTH
+    let bar = match ways.bar {
+        Bar::Hidden | Bar::Floating => 0.0,
+        Bar::Full | Bar::Plain => BAR_WIDTH,
     };
     let down = ways.down && known.1 > room.height + 0.5;
     let across = ways.across && known.0 > room.width - if down { bar } else { 0.0 } + 0.5;
@@ -129,11 +130,16 @@ pub fn show(
         s.measure(own, vec![size.0, size.1]);
         match s.reveal.take() {
             Some(shown) => {
-                let past = if s.centre { middle } else { past };
+                let (across, down) = match s.shown_at {
+                    ShownAt::Near => (past as Goal, past as Goal),
+                    ShownAt::Middle => (middle as Goal, middle as Goal),
+                    ShownAt::Top => (past as Goal, first as Goal),
+                    ShownAt::Edge => (past as Goal, just as Goal),
+                };
                 next.0 +=
-                    past(shown.x, shown.width, inner.x, inner.width).clamp(-at.0, most.0 - at.0);
+                    across(shown.x, shown.width, inner.x, inner.width).clamp(-at.0, most.0 - at.0);
                 next.1 +=
-                    past(shown.y, shown.height, inner.y, inner.height).clamp(-at.1, most.1 - at.1);
+                    down(shown.y, shown.height, inner.y, inner.height).clamp(-at.1, most.1 - at.1);
                 s.reveal = Some(Rect {
                     x: shown.x + at.0 - next.0,
                     y: shown.y + at.1 - next.1,
@@ -183,6 +189,27 @@ pub fn show(
             );
         }
     }
+    if ways.bar == Bar::Floating {
+        /// How near the edge the pointer has it.
+        const NEAR: f32 = 10.0;
+        let side = Rect {
+            x: inner.right() - NEAR,
+            width: NEAR,
+            ..room
+        };
+        let foot = Rect {
+            y: inner.bottom() - NEAR,
+            height: NEAR,
+            ..room
+        };
+        let bar = ways.bar;
+        if down {
+            next.1 = rails(pane, own, side, true, bar, most.1, inner.height, next.1);
+        }
+        if across {
+            next.0 = rails(pane, own, foot, false, bar, most.0, inner.width, next.0);
+        }
+    }
     let next = (next.0.clamp(0.0, most.0), next.1.clamp(0.0, most.1));
     core.with(|s| {
         // Shown where it now is, not where it was: the page is laid out again.
@@ -194,6 +221,24 @@ pub fn show(
         s.scrolls.insert(own, now);
     });
     size
+}
+
+/// How far to go for a part `size` long at `from` to be where it is wanted in
+/// `room` from `start`.
+type Goal = fn(f32, f32, f32, f32) -> f32;
+
+fn first(from: f32, _: f32, start: f32, _: f32) -> f32 {
+    from - start
+}
+
+/// No further than needed.
+fn just(from: f32, size: f32, start: f32, room: f32) -> f32 {
+    let (over, under) = (from - start, from + size - start - room);
+    if over < 0.0 {
+        over
+    } else {
+        under.max(0.0)
+    }
 }
 
 /// How far to go for a part to be seen: to the middle when it is not.
@@ -266,7 +311,10 @@ pub fn rails(
         "Horizontal scrollbar"
     };
     let bar_id = id(own, name);
-    let response = pane.sense_as(bar_id, slot(ends, track), Kind::Bar, name, false);
+    // The keys move what it is over already.
+    let floats = bar == Bar::Floating;
+    let kind = if floats { Kind::Label } else { Kind::Bar };
+    let response = pane.sense_as(bar_id, slot(ends, track), kind, name, false);
     let before = if down { rail.y } else { rail.x } + ends;
     let top = before + play * at / most.max(0.001);
     if let Some(pointer) = response.drag {
@@ -301,6 +349,21 @@ pub fn rails(
         palette::gray_tier(pal, 0x3c)
     };
     let from = ends + play * at / most.max(0.001);
+    if floats {
+        let hot = response.drag.is_some() || response.hover.is_some();
+        if hot || pane.core.with(|s| s.over(pane.clip)).is_some() {
+            let near = if down { rail.width } else { rail.height };
+            let wide = if hot { near - 2.0 } else { 2.0 };
+            let mut place = slot(from, thumb);
+            if down {
+                (place.x, place.width) = (rail.right() - wide, wide);
+            } else {
+                (place.y, place.height) = (rail.bottom() - wide, wide);
+            }
+            brush.fill(place, wide / 2.0, ink.gamma_multiply(0.6));
+        }
+        return to;
+    }
     brush.fill(slot(from, thumb), 2.0, ink);
     focus_ring(&brush, slot(ends, track), 0.0, &response);
 

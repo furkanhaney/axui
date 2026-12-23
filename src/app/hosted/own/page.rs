@@ -1,13 +1,17 @@
 //! One window's page: [`Page`] over [`Core`], and what an app asks while it
 //! starts.
 use super::core::{id, Core, Shot};
-use super::{filters, notices, sheet, sidebar};
+use super::{explorer, filters, notices, sheet, sidebar, tabs};
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::hosted::backend::{Draw, Field, Page, Panel, Start};
-use crate::app::hosted::{Held, Image, Input, Key, KeyMove, Notice, Shortcut, Thing, Typed, Waker};
+use crate::app::hosted::{
+    Held, Image, Input, Key, KeyMove, Notice, OpenTab, Shortcut, Thing, Typed, Waker,
+};
 use crate::app::runtime::Harness;
+use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
+use crate::components::tabs::{TabMenu, TabRailResponse};
 use crate::design::icons::Icon;
 use crate::design::{palette, theme::Theme};
 use std::collections::BTreeMap;
@@ -183,6 +187,18 @@ impl Page for Core {
     fn toggle_sidebar(&self, app_id: &str) -> bool {
         self.with(|s| s.again(Duration::ZERO));
         sidebar::toggle(self, app_id)
+    }
+    fn document_tabs(
+        &self,
+        name: &str,
+        tabs: &[OpenTab<'_>],
+        add: Option<&str>,
+        menu: TabMenu,
+    ) -> TabRailResponse {
+        tabs::show(self, name, tabs, add, menu)
+    }
+    fn explorer(&self, tree: &mut Explorer) -> ExplorerResponse {
+        explorer::show(self, tree)
     }
     fn sidebar_file(&self, path: &std::path::Path) {
         self.with(|s| s.sidebar_file = Some(path.to_path_buf()));

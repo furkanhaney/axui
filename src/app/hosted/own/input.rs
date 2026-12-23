@@ -1,6 +1,6 @@
 //! What a window tells the page, in words no windowing library owns.
 pub use super::super::Button;
-use super::super::{Key, KeyMove, Shortcut};
+use super::super::{By, Key, KeyMove, Shortcut};
 use crate::surface::Point;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,6 +46,13 @@ pub enum Event {
     Text(char),
     /// The wheel turned this far across and down, in points: down is negative.
     Wheel(f32, f32),
+    /// What the wheel's turn came as, before the event that says what it does.
+    Turn(By, f32, f32),
+    /// The button at the side of the pointer that goes back, or forward.
+    Side {
+        forward: bool,
+        down: bool,
+    },
     /// A pinch, or the wheel with Ctrl, asks to zoom by this factor.
     Zoom(f32),
     /// The window came to the front, or lost it.

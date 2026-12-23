@@ -15,7 +15,7 @@ use super::prose::Passage;
 use super::scroll::Scrolled;
 use super::table::Memory;
 use super::text::Text;
-use crate::app::hosted::{Input, Key, KeyMove, Shortcut, Taken, Trace, Typed, Waker};
+use crate::app::hosted::{Given, Input, Key, KeyMove, Load, Shortcut, Taken, Trace, Typed, Waker};
 use crate::components::pane::PaneDrag;
 use crate::surface::{Point, Rect};
 use std::cell::RefCell;
@@ -58,6 +58,8 @@ pub enum Kind {
     Bar,
     /// A value moved along a line, or by dragging.
     Slider,
+    /// Rows walked with the arrows: Tab stops at them once.
+    Tree,
     /// What everything the person does goes to once it is pressed.
     Capture,
     Picture,
@@ -78,7 +80,7 @@ impl Kind {
         self.types()
             || matches!(
                 self,
-                Self::Button | Self::Bar | Self::Slider | Self::Capture
+                Self::Button | Self::Bar | Self::Slider | Self::Tree | Self::Capture
             )
     }
 }
@@ -136,6 +138,9 @@ impl Response {
 /// The most time between the two clicks of a double one, in seconds.
 pub const DOUBLE: f64 = 0.3;
 
+/// How far the pointer goes from a press before it drags, as on the desktop.
+const FAR: f32 = 6.0;
+
 /// What was typed, in order. What takes a key takes it out of the list.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Heard {
@@ -143,10 +148,25 @@ pub enum Heard {
     Text(char),
 }
 
+/// Where [`State::reveal`] is to be brought.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShownAt {
+    /// Anywhere in sight.
+    #[default]
+    Near,
+    /// To the middle, even if it is in sight already.
+    Middle,
+    /// To the top.
+    Top,
+    /// Only just in sight.
+    Edge,
+}
+
 struct Held {
     /// None when the press landed on nothing.
     on: Option<Id>,
     button: Button,
+    from: Point,
 }
 
 /// A screenshot a harness asked for.
@@ -222,8 +242,12 @@ pub struct State {
     pub key_moves: Vec<KeyMove>,
     /// The text and the presses of this frame, in one order.
     pub written: Vec<Typed>,
+    /// How far the wheel turned down with the command key held.
+    pub turned: f32,
     /// The keys, letters and presses, as they came.
     pub taken: Vec<Taken>,
+    /// The same, and all the pointer did, for a part some other engine draws.
+    pub given: Vec<Given>,
     /// The buttons that are down: primary, middle and secondary.
     pub buttons: [bool; 3],
     /// Shift, Ctrl, Alt and Command as they are held.
@@ -231,8 +255,7 @@ pub struct State {
     pub dropped: Vec<PathBuf>,
     /// The part the keyboard's focus just came to, for what scrolls to show.
     pub reveal: Option<Rect>,
-    /// It is to be in the middle, even if it is in sight already.
-    pub centre: bool,
+    pub shown_at: ShownAt,
     pub scrolls: HashMap<Id, Scrolled>,
     pub tables: HashMap<Id, Memory>,
     pub fields: HashMap<Id, Editor>,
@@ -245,7 +268,21 @@ pub struct State {
     pub heard: Vec<Heard>,
     /// Where a dragged edge is, or what else a part keeps as one number.
     pub kept: HashMap<Id, f32>,
-    pub pane_drag: Option<PaneDrag>,
+    /// The numbers a person has not settled on yet, and whether they drag.
+    pub settling: HashMap<Id, (i32, bool)>,
+    /// Where the pointer has dragged a number, before it was rounded.
+    pub exact: HashMap<Id, f64>,
+    /// The pane whose edge is dragged.
+    pub pane_drag: Option<(Id, PaneDrag)>,
+    /// What the person carries.
+    pub carried: Option<Load>,
+    /// The button that carries was let go this frame.
+    pub released: bool,
+    /// The ground a rectangle is drawn over, from where, and whether to add to
+    /// what is chosen.
+    pub sweep: Option<(Id, Point, bool)>,
+    /// What is drawn is only a picture of a part that is elsewhere.
+    pub ghost: bool,
     /// The part whose own menu or list is open, and where.
     pub context: Option<(Id, Point)>,
     /// What the open list is searched for.
@@ -264,6 +301,9 @@ pub struct State {
     /// pointer moves about on its part.
     tipped: bool,
     held: Option<Held>,
+    /// The pointer went far enough from the last press for that to be a drag.
+    far: bool,
+    turned_far: bool,
     pressed: Option<(Button, Point)>,
     clicked: Option<(Id, Button, Point)>,
     double: bool,
@@ -310,13 +350,15 @@ impl State {
             trail: Vec::new(),
             key_moves: Vec::new(),
             written: Vec::new(),
+            turned: 0.0,
             taken: Vec::new(),
+            given: Vec::new(),
             buttons: [false; 3],
             held_keys: [false; 4],
             dropped: Vec::new(),
             reveal: None,
             port: None,
-            centre: false,
+            shown_at: ShownAt::Near,
             scrolls: HashMap::new(),
             tables: HashMap::new(),
             fields: HashMap::new(),
@@ -326,7 +368,13 @@ impl State {
             preedit: String::new(),
             heard: Vec::new(),
             kept: HashMap::new(),
+            settling: HashMap::new(),
+            exact: HashMap::new(),
             pane_drag: None,
+            carried: None,
+            released: false,
+            sweep: None,
+            ghost: false,
             context: None,
             filter: String::new(),
             sidebar_file: None,
@@ -338,6 +386,8 @@ impl State {
             moved_at: 0.0,
             tipped: false,
             held: None,
+            far: false,
+            turned_far: false,
             pressed: None,
             clicked: None,
             double: false,
@@ -380,7 +430,7 @@ impl State {
         self.out = Output::default();
         self.tipped = self.tip.take().is_some();
         self.reveal = None;
-        self.centre = false;
+        self.shown_at = ShownAt::Near;
         self.text.next_frame();
         self.keep_focus_in_front();
         self.take_events();
@@ -394,12 +444,16 @@ impl State {
         self.pressed = None;
         self.clicked = None;
         self.double = false;
+        self.released = false;
+        self.turned_far = false;
         self.focus_moved = false;
         self.tabbed_from = None;
         self.wheel = (0.0, 0.0);
         self.zoom = 1.0;
         self.trail.clear();
+        self.turned = 0.0;
         self.taken.clear();
+        self.given.clear();
         self.key_moves.clear();
         self.written.clear();
         let from = self.pointer;
@@ -444,6 +498,11 @@ impl State {
             Event::Moved(at) => {
                 self.pointer = Some(at);
                 self.moved_at = self.now;
+                let gone = |from: Point| (at.x - from.x).hypot(at.y - from.y);
+                let far = |held: &Held| gone(held.from) > FAR;
+                let was = self.far;
+                self.far |= self.held.as_ref().is_some_and(far);
+                self.turned_far |= self.far && !was;
                 self.trail.push(Trace::Moved(at));
             }
             Event::Left => {
@@ -466,10 +525,15 @@ impl State {
                     on.filter(|&id| kind(id).is_some_and(|r| r.enabled && r.focusable && takes(r)));
                 self.selected = self.selected.filter(|&(id, ..)| on == Some(id));
                 self.trail.push(Trace::Pressed(at, button));
+                self.far &= self.held.is_some();
                 self.pressed = Some((button, at));
                 // A second button does not take over the first one's press.
                 if self.held.is_none() {
-                    self.held = Some(Held { on, button });
+                    self.held = Some(Held {
+                        on,
+                        button,
+                        from: at,
+                    });
                 }
             }
             Event::Button(button, false) => {
@@ -479,6 +543,7 @@ impl State {
                 if self.held.as_ref().is_none_or(|held| held.button != button) {
                     return;
                 }
+                self.released |= button == Button::Primary;
                 let on = self.held.take().and_then(|held| held.on);
                 if let (Some(on), Some(at)) = (on, self.pointer) {
                     if self.hit(at) == Some(on) {
@@ -520,11 +585,14 @@ impl State {
                 self.wheel.1 += down;
             }
             Event::Zoom(by) => self.zoom *= by,
+            Event::Turn(_, _, down) if self.mods.command => self.turned += down,
+            Event::Turn(..) | Event::Side { .. } => {}
         }
     }
 
     /// Keeps an event for a part that takes them all.
     fn note(&mut self, event: Event) {
+        self.pass_on(event);
         match event {
             Event::Move(key) => self.taken.push(Taken::Key(key)),
             Event::Text(c) => self.taken.push(Taken::Text(c.to_string())),
@@ -543,6 +611,25 @@ impl State {
             Event::Front(false) => self.buttons = [false; 3],
             _ => {}
         }
+    }
+
+    /// Keeps an event for a part that some other engine draws.
+    fn pass_on(&mut self, event: Event) {
+        let at = self.pointer;
+        self.given.extend(match event {
+            Event::Moved(at) => Some(Given::Moved(at)),
+            Event::Button(button, down) => at.map(|at| Given::Button { at, button, down }),
+            Event::Side { forward, down } => at.map(|at| Given::Side { at, forward, down }),
+            Event::Turn(by, across, down) => at.map(|at| Given::Wheel {
+                at,
+                by,
+                across,
+                down,
+            }),
+            Event::Text(c) => Some(Given::Text(c.to_string())),
+            Event::Move(key) => Some(Given::Key(key)),
+            _ => None,
+        });
     }
 
     /// Whether an event takes the keyboard from what has it.
@@ -657,6 +744,10 @@ impl State {
     pub fn focused(&self) -> bool {
         self.focus.is_some()
     }
+    /// Whether a press became a drag in this frame.
+    pub fn began_to_drag(&self) -> bool {
+        self.turned_far
+    }
     /// Whether no sheet or menu keeps the keyboard from this layer.
     pub fn in_front(&self) -> bool {
         Self::front_layer(&self.last) <= self.layer
@@ -727,6 +818,9 @@ impl State {
     /// is done to it.
     pub fn region(&mut self, region: Region, clip: Rect) -> Response {
         let (id, enabled, region_kind) = (region.id, region.enabled, region.kind);
+        if self.ghost {
+            return Response::default();
+        }
         let whole = region.rect;
         let focusable = region.focusable && enabled;
         self.regions.push(Region {
@@ -749,7 +843,8 @@ impl State {
             _ => None,
         };
         let (primary, other) = (click(Button::Primary), click(Button::Secondary));
-        let key = focused && !region_kind.types() && self.activating();
+        let hears = region_kind.types() || region_kind == Kind::Tree;
+        let key = focused && !hears && self.activating();
         Response {
             hover: over,
             held: over.filter(|_| held),
@@ -777,6 +872,23 @@ impl State {
         let pressed = self.heard.iter().filter_map(key).any(|p| !p.repeat);
         self.heard.retain(|heard| key(heard).is_none());
         pressed
+    }
+
+    /// Where the press began that drags `id` with the primary button.
+    pub fn dragged(&self, id: Id) -> Option<Point> {
+        let held = self.held.as_ref().filter(|_| self.far)?;
+        (held.on == Some(id) && held.button == Button::Primary).then_some(held.from)
+    }
+    /// Whether the last press became a drag.
+    pub fn went_far(&self) -> bool {
+        self.far
+    }
+    /// Puts a part's region over the ones that came after it.
+    pub fn raise(&mut self, id: Id) {
+        if let Some(at) = self.regions.iter().position(|region| region.id == id) {
+            let region = self.regions.remove(at);
+            self.regions.push(region);
+        }
     }
 
     /// Where the pointer is while a button is down, wherever that is.
@@ -882,6 +994,9 @@ impl State {
     }
 
     fn finish(&mut self) -> Output {
+        if self.held.is_none() {
+            self.carried = None;
+        }
         // A stable sort: within a layer, later still covers earlier.
         self.items.sort_by_key(|item| item.layer);
         // What a sheet covered answers the pointer again, or no longer does.

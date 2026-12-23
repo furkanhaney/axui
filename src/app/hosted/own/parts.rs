@@ -7,14 +7,16 @@ use super::chart;
 use super::choices;
 use super::colors;
 use super::controls::{self, Tool};
-use super::core::Kind;
+use super::core::{Kind, ShownAt};
 use super::document;
+use super::explorer;
 use super::fields;
 use super::figures;
 use super::flow::{Way, ROW};
 use super::icons;
 use super::input;
 use super::level;
+use super::listing;
 use super::lists::{self, Line};
 use super::marks;
 use super::numbers;
@@ -27,12 +29,15 @@ use super::sliders;
 use super::swatch;
 use super::table;
 use super::text::Face;
-use crate::app::hosted::backend::{Amount, Control, Draw, Field, Nest, Parts, Spot, Words};
+use crate::app::hosted::backend::{
+    Amount, Control, Draw, Field, Nest, Parts, Quantity, Spot, Words,
+};
 use crate::app::hosted::{
-    Captured, Caret, Charted, Cursor, Document, FieldResponse, Handled, Image, Mesh, Passage, Row,
-    Span, Trace, Waker,
+    Captured, Caret, Charted, Colours, Cursor, Divider, Document, Embedded, FieldResponse, Ground,
+    Handled, Image, Landing, Mesh, Passage, Piece, Row, Span, Sweep, Touched, Trace, Waker,
 };
 use crate::components::chart::{ChartSpec, Mode};
+use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::level::Level;
 use crate::components::menu::Item;
 use crate::components::stat::Stat;
@@ -81,8 +86,20 @@ impl Parts for Pane<'_> {
     fn capture_input(&mut self, rect: Rect, name: &str) -> Captured {
         capture::capture(self, rect, name)
     }
-    fn document(&mut self, shown: Document<'_>, text: &mut String, caret: &mut Caret) -> bool {
-        document::show(self, &shown, text, caret)
+    fn document(
+        &mut self,
+        shown: Document<'_>,
+        text: &mut String,
+        caret: &mut Caret,
+        colours: Option<Colours<'_>>,
+    ) -> bool {
+        document::show(self, &shown, text, caret, colours)
+    }
+    fn embed(&mut self, rect: Rect, name: &str) -> Embedded {
+        capture::embed(self, rect, name)
+    }
+    fn wheel_sizes(&mut self, points: &mut f32) {
+        fields::wheel_sizes(self, points);
     }
     fn trail(&self) -> Vec<Trace> {
         self.core.with(|s| s.trail.clone())
@@ -100,7 +117,7 @@ impl Parts for Pane<'_> {
         self.lay(how, draw);
     }
     fn columns(&mut self, count: usize, draw: &mut dyn FnMut(&mut dyn Parts, usize)) {
-        self.split(count, draw);
+        self.side_by_side(count, draw);
     }
     fn rows(
         &mut self,
@@ -181,6 +198,9 @@ impl Parts for Pane<'_> {
     fn prose(&mut self, style: Token, spans: &[Span<'_>], reveal: bool) -> Option<usize> {
         prose::prose(self, style, spans, reveal)
     }
+    fn prose_width(&mut self, style: Token, spans: &[Span<'_>]) -> f32 {
+        prose::width(self, style, spans)
+    }
     fn output(&mut self, scale: f32, spans: &[Span<'_>]) {
         prose::output(self, scale, spans);
     }
@@ -198,7 +218,11 @@ impl Parts for Pane<'_> {
     }
     fn reveal(&mut self, rect: Rect) {
         self.core
-            .with(|s| (s.reveal, s.centre) = (Some(rect), true));
+            .with(|s| (s.reveal, s.shown_at) = (Some(rect), ShownAt::Middle));
+    }
+    fn reveal_first(&mut self, rect: Rect) {
+        self.core
+            .with(|s| (s.reveal, s.shown_at) = (Some(rect), ShownAt::Top));
     }
     fn checkbox(&mut self, label: &str, on: &mut bool) -> bool {
         marks::checkbox(self, label, on)
@@ -209,10 +233,10 @@ impl Parts for Pane<'_> {
     fn fold(&mut self, title: &str, open: &mut bool) -> bool {
         marks::fold(self, title, open)
     }
-    fn text_height(&mut self, style: Token, text: &str, width: f32) -> f32 {
+    fn text_height(&self, style: Token, text: &str, width: f32) -> f32 {
         prose::height(self, style.into(), text, width)
     }
-    fn text_size(&mut self, points: f32, text: &str) -> (f32, f32) {
+    fn text_size(&self, points: f32, text: &str) -> (f32, f32) {
         let run = self.brush().lay_out(Face::plain(points), text, None);
         (run.width, run.height)
     }
@@ -376,6 +400,45 @@ impl Parts for Pane<'_> {
     ) -> Handled {
         cards::handle(self, height, (name, chosen), menu, draw)
     }
+    fn piece(
+        &mut self,
+        piece: Piece<'_>,
+        menu: &[Item<'_>],
+        draw: &mut dyn FnMut(&mut dyn Parts, Row),
+    ) -> Touched {
+        listing::piece(self, &piece, menu, draw)
+    }
+    fn landing(&mut self, rect: Rect) -> Landing {
+        listing::landing(self, rect)
+    }
+    fn ground(
+        &mut self,
+        id: &str,
+        menu: &[Item<'_>],
+        draw: &mut dyn FnMut(&mut dyn Parts, Option<Sweep>),
+    ) -> Ground {
+        listing::ground(self, id, menu, draw)
+    }
+    fn split(
+        &mut self,
+        divider: Divider<'_>,
+        size: &mut f32,
+        draw: &mut dyn FnMut(&mut dyn Parts, bool),
+    ) -> bool {
+        listing::split(self, divider, size, draw)
+    }
+    fn divider(&mut self, part: Rect, divider: Divider<'_>, size: &mut f32) -> bool {
+        listing::divider(self, part, divider, size)
+    }
+    fn scroll_from(&mut self, id: &str, offset: &mut f32, draw: Draw<'_>) {
+        listing::scroll_from(self, id, offset, draw);
+    }
+    fn scroll_across(&mut self, id: &str, draw: Draw<'_>) {
+        listing::scroll_across(self, id, draw);
+    }
+    fn explorer_tree(&mut self, explorer: &mut Explorer) -> ExplorerResponse {
+        explorer::tree(self, explorer)
+    }
     fn footer(&mut self, secondary: &str, primary: &str) -> DialogFooter {
         controls::footer(self, secondary, primary)
     }
@@ -411,6 +474,18 @@ impl Parts for Pane<'_> {
     fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool {
         sliders::amount(self, &amount, value)
     }
+    fn amount_once(&mut self, amount: Amount<'_>, value: i32) -> Option<i32> {
+        sliders::amount_once(self, &amount, value)
+    }
+    fn radio_line(&mut self, label: &str, hint: Option<&str>, chosen: bool) -> bool {
+        settings::radio_line(self, label, hint, chosen)
+    }
+    fn slider_line(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
+        settings::slider_line(self, label, stops, chosen)
+    }
+    fn toggle_chip(&mut self, label: &str, on: bool) -> bool {
+        settings::toggle_chip(self, label, on)
+    }
     fn position(
         &mut self,
         label: &str,
@@ -425,6 +500,28 @@ impl Parts for Pane<'_> {
     }
     fn color(&mut self, label: &str, rgb: &mut [u8; 3]) -> bool {
         swatch::color(self, label, rgb)
+    }
+    fn color_and_opacity(&mut self, label: &str, rgba: &mut [u8; 4]) -> bool {
+        swatch::see_through(self, label, rgba)
+    }
+    fn quantity(&mut self, quantity: Quantity<'_>, value: &mut f64) -> bool {
+        numbers::quantity(self, &quantity, value)
+    }
+    /// It has no graphics device to show one from: [`Start::gpu`] answers None,
+    /// so an app never has such a picture to give.
+    ///
+    /// [`Start::gpu`]: crate::app::hosted::backend::Start::gpu
+    #[cfg(feature = "wgpu")]
+    fn gpu_image_at(&mut self, rect: Rect, _: &crate::app::hosted::GpuImage) {
+        let words = "This picture needs a graphics device.";
+        figures::text_at(
+            self,
+            rect,
+            Token::Caption,
+            words,
+            palette::current().fg_dim,
+            (2, true),
+        );
     }
     fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
         sliders::stops(self, label, stops, chosen)

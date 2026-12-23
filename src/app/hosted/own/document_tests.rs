@@ -48,6 +48,7 @@ impl Page {
             label: "Text",
             points: 14.0,
             wrap: self.wrap,
+            read_only: false,
         };
         go(bench, events, |ctx| {
             ctx.body(false, |ui| {

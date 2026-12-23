@@ -6,7 +6,7 @@ use super::fields::{edit, line};
 use super::pane::Pane;
 use super::scroll::{rails, Bar};
 use super::text::Face;
-use crate::app::hosted::{Caret, Document};
+use crate::app::hosted::{Caret, Colours, Document};
 use crate::components::scroll::BAR_WIDTH;
 use crate::surface::Rect;
 use crate::text::unicode::Presentation;
@@ -19,6 +19,7 @@ pub fn show(
     shown: &Document<'_>,
     words: &mut String,
     caret: &mut Caret,
+    colours: Option<Colours<'_>>,
 ) -> bool {
     let core = pane.core;
     let own = id(0, ("document", shown.id));
@@ -36,15 +37,22 @@ pub fn show(
         presentation: Presentation::Paragraphs,
         wrap: shown.wrap,
         tabs: true,
+        read_only: shown.read_only,
+        colours,
         ..line("")
     };
 
     let (mut editor, scale) = core.with(|s| {
         let kept = s.fields.remove(&own);
-        let editor = kept.unwrap_or_else(|| Editor::new(words));
-        (editor, s.scale)
+        (kept.unwrap_or_else(|| Editor::new(words)), s.scale)
     });
     editor.stays = true;
+    if let Some((before, from, at)) = caret.before.take() {
+        // The page's change is a step of its own: undo goes back to this.
+        editor.agree(&before);
+        editor.select(from, at);
+        editor.agree(words);
+    }
     let moved = std::mem::take(&mut caret.moved);
     if moved {
         editor.agree(words);
@@ -69,7 +77,13 @@ pub fn show(
         width: (view.width - 2.0 * PAD.0).max(1.0),
         height: (view.height - 2.0 * PAD.1).max(1.0),
     };
-    let response = pane.sense_as(own, view, Kind::Document, shown.label, false);
+    // Tab types in one that can be changed, and leaves another.
+    let kind = if shown.read_only {
+        Kind::Field
+    } else {
+        Kind::Document
+    };
+    let response = pane.sense_as(own, view, kind, shown.label, false);
     let edited = edit(pane, own, &response, inside, &style, words);
     if moved {
         // Only now: the key that moved it, such as Enter in a search, is still
@@ -113,6 +127,9 @@ pub fn show(
         });
     }
     (caret.at, caret.from) = editor.caret();
-    core.with(|s| s.fields.insert(own, editor));
+    caret.focused = core.with(|s| {
+        s.fields.insert(own, editor);
+        s.has_focus(own)
+    });
     edited.changed
 }

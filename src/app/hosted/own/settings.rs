@@ -1,18 +1,21 @@
 //! Settings: a switch in its forms, and a choice at the end of its line, to
 //! the look of `components::settings`.
-use super::brush::{Brush, MIDDLE};
+use super::brush::{Brush, MIDDLE, START};
 use super::choices;
 use super::controls::{answer, focus_ring, say, segments, warmth};
 use super::core::{Id, Kind, Response};
 use super::flow::{Flow, Way};
+use super::icons;
 use super::pane::Pane;
 use super::text::Face;
+use crate::app::hosted::backend::{Draw, Words};
 use crate::app::hosted::Row;
-use crate::components::lerp_color;
+use crate::components::{lerp_color, BAND_CONTROL_H};
 use crate::design::geometry::Radius;
+use crate::design::icons::Icon;
 use crate::design::palette::{self, Color};
 use crate::design::typography::Token;
-use crate::surface::{Point, Rect};
+use crate::surface::{Ink, Point, Rect};
 
 const RADIUS: f32 = Radius::Surface.pt();
 /// The space between a line's words and its control.
@@ -111,14 +114,121 @@ fn tall(hint: Option<&str>) -> f32 {
 
 /// A line's words at the left of `rect`, in the middle of its height.
 fn words(brush: &Brush<'_>, rect: Rect, label: &str, hint: Option<&str>) {
+    words_in(brush, rect, label, hint, palette::current().fg);
+}
+fn words_in(brush: &Brush<'_>, rect: Rect, label: &str, hint: Option<&str>, ink: Color) {
     let pal = palette::current();
     let width = rect.width.max(1.0);
     let lay = |token: Token, words: &str| brush.shortened(token.into(), words, width, 2).0;
-    let mut runs = vec![(lay(Token::Control, label), pal.fg)];
+    let mut runs = vec![(lay(Token::Control, label), ink)];
     runs.extend(hint.map(|hint| (lay(Token::Subtitle, hint), pal.fg_faint)));
     let words = Stacked { runs, gap: 2.0 };
     let top = rect.center().y - words.height() / 2.0;
     words.draw(brush, Point::new(rect.x, top));
+}
+
+/// The ground of a line that is pressed, a little past its words.
+fn widened(rect: Rect) -> Rect {
+    Rect {
+        x: rect.x - 6.0,
+        width: rect.width + 12.0,
+        ..rect
+    }
+}
+
+/// A line with a control at its end, which is drawn first: the words have what
+/// it leaves.
+pub fn line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, draw: Draw<'_>) {
+    let height = tall(hint);
+    let rect = pane.flow.place(pane.flow.left().width, height);
+    let own = pane.next_id();
+    let flow = Flow::new(rect, Way::Back, false, &[height]).spaced(pane.flow.gap);
+    let used = pane.inner(own, flow, draw).used().0;
+    let room = Rect {
+        width: (rect.width - used - APART).max(0.0),
+        ..rect
+    };
+    words(&pane.brush(), room, label, hint);
+}
+
+/// One of a list where one is chosen. Answers whether it was newly chosen.
+pub fn radio_line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, chosen: bool) -> bool {
+    const TICK: f32 = 16.0;
+    let rect = pane.flow.place(pane.flow.left().width, tall(hint));
+    let (own, response) = pane.sense(rect, Kind::Button, label, false);
+    pane.core.with(|s| s.mark(Some(chosen)));
+    let t = warmth(pane, own, &response);
+    let pal = palette::current();
+    let brush = pane.brush();
+    let ground = if chosen {
+        pal.accent_soft
+    } else {
+        pal.edge.gamma_multiply(t)
+    };
+    brush.fill(widened(rect), RADIUS, ground);
+    let tick = Rect::centered(Point::new(rect.right() - 12.0, rect.center().y), TICK, TICK);
+    if chosen {
+        icons::draw(&brush, tick, Icon::Complete, pal.accent);
+    }
+    let from = rect.x + 4.0;
+    let room = Rect {
+        x: from,
+        width: tick.x - APART - from,
+        ..rect
+    };
+    let ink = if chosen { pal.fg } else { pal.fg_dim };
+    words_in(&brush, room, label, hint, ink);
+    focus_ring(&brush, rect, RADIUS, &response);
+    response.activated() && !chosen
+}
+
+/// A setting with a few stops: where it is at the right, the stops below.
+pub fn slider_line(
+    pane: &mut Pane<'_>,
+    label: &str,
+    stops: &[(f64, &str)],
+    chosen: usize,
+) -> Option<usize> {
+    let now = stops.get(chosen).map_or("", |stop| stop.1);
+    line(pane, label, None, &mut |parts| {
+        let faint = Words::Styled(Token::Body, Some(Ink::FAINT));
+        parts.words(faint, now);
+    });
+    super::sliders::stops(pane, label, stops, chosen)
+}
+
+/// A small switch that says its own name.
+pub fn toggle_chip(pane: &mut Pane<'_>, label: &str, on: bool) -> bool {
+    const PAD: f32 = 12.0;
+    const DOT: f32 = 6.0;
+    const APART: f32 = 6.0;
+    let brush = pane.brush();
+    let run = brush.lay_out(Token::Control.into(), label, None);
+    let width = 2.0 * PAD + DOT + APART + run.width;
+    let rect = pane.flow.place(width, BAND_CONTROL_H);
+    let (own, response) = pane.sense(rect, Kind::Button, label, false);
+    pane.core.with(|s| s.mark(Some(on)));
+    let t = warmth(pane, own, &response);
+    let pal = palette::current();
+    let round = rect.height / 2.0;
+    let (ground, edge, width) = if on {
+        (pal.accent_soft, pal.accent, 1.4)
+    } else {
+        let edge = lerp_color(pal.edge, pal.accent.gamma_multiply(0.5), t);
+        (lerp_color(pal.panel, pal.edge, t), edge, 1.0)
+    };
+    brush.fill(rect, round, ground);
+    // Half of it goes outside.
+    let around = rect.inset(-width / 2.0);
+    brush.outline(around, round + width / 2.0, width, edge);
+    let middle = rect.center().y;
+    let dot = Point::new(rect.x + PAD + DOT / 2.0, middle);
+    brush.disc(dot, DOT / 2.0, if on { pal.accent } else { pal.fg_faint });
+    let at = Point::new(rect.x + PAD + DOT + APART, middle);
+    let ink = if on { pal.fg } else { pal.fg_dim };
+    brush.text(at, START, Token::Control, label, ink);
+    focus_ring(&brush, rect, round, &response);
+    response.activated()
 }
 
 /// A line with a switch at its end, pressed anywhere.
@@ -127,12 +237,11 @@ pub fn switch_line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, on: boo
     let (own, response) = pane.sense(rect, Kind::Button, label, false);
     let t = warmth(pane, own, &response);
     let brush = pane.brush();
-    let wide = Rect {
-        x: rect.x - 6.0,
-        width: rect.width + 12.0,
-        ..rect
-    };
-    brush.fill(wide, RADIUS, palette::current().edge.gamma_multiply(t));
+    brush.fill(
+        widened(rect),
+        RADIUS,
+        palette::current().edge.gamma_multiply(t),
+    );
     let middle = Point::new(rect.right() - 18.0, rect.center().y);
     let room = Rect {
         width: middle.x - 18.0 - APART - rect.x,

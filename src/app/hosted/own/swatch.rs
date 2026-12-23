@@ -24,17 +24,33 @@ const APART: f32 = 8.0;
 
 /// Answers whether the colour changed.
 pub fn color(pane: &mut Pane<'_>, label: &str, rgb: &mut [u8; 3]) -> bool {
-    let before = *rgb;
+    let [r, g, b] = *rgb;
+    let mut rgba = [r, g, b, 255];
+    let changed = swatch(pane, label, &mut rgba, true);
+    rgb.copy_from_slice(&rgba[..3]);
+    changed
+}
+/// [`color`] for one that may be seen through: only its four numbers.
+pub fn see_through(pane: &mut Pane<'_>, label: &str, rgba: &mut [u8; 4]) -> bool {
+    swatch(pane, label, rgba, false)
+}
+
+fn swatch(pane: &mut Pane<'_>, label: &str, rgba: &mut [u8; 4], opaque: bool) -> bool {
+    let before = *rgba;
     let rect = pane.flow.place(SWATCH, SWATCH);
     let (own, response) = pane.sense(rect, Kind::Button, label, false);
     let t = warmth(pane, own, &response);
-    let [r, g, b] = *rgb;
-    let hex = to_hex([r, g, b, 255]);
+    let hex = to_hex(*rgba);
     say(pane, rect, &response, &format!("{label} {hex}"));
     let pal = palette::current();
     let brush = pane.brush();
     let radius = Radius::Inset.pt();
-    brush.fill(rect, radius, palette::color(*rgb));
+    let [r, g, b, a] = *rgba;
+    if a < u8::MAX {
+        checked(&brush, rect, radius);
+    }
+    let shown = palette::at_alpha(palette::color([r, g, b]), a);
+    brush.fill(rect, radius, shown);
     let ring = lerp_color(pal.edge, pal.fg_dim, t);
     brush.outline(rect.inset(-1.0), radius + 1.0, 1.0, ring);
     focus_ring(&brush, rect, radius, &response);
@@ -42,7 +58,7 @@ pub fn color(pane: &mut Pane<'_>, label: &str, rgb: &mut [u8; 3]) -> bool {
     let open = core.with(|s| s.context.is_some_and(|(on, _)| on == own));
     if open {
         let away = menu::walk(core);
-        let beside = core.on_layer(layer::MENU, || picker(pane, own, rect, rgb));
+        let beside = core.on_layer(layer::MENU, || picker(pane, own, rect, rgba, opaque));
         if away || beside {
             core.with(|s| {
                 s.context = None;
@@ -56,11 +72,31 @@ pub fn color(pane: &mut Pane<'_>, label: &str, rgb: &mut [u8; 3]) -> bool {
             s.again(Duration::ZERO);
         });
     }
-    *rgb != before
+    *rgba != before
+}
+
+/// The squares that say something can be seen through.
+fn checked(brush: &Brush<'_>, rect: Rect, radius: f32) {
+    const SQUARE: f32 = 4.0;
+    let pal = palette::current();
+    brush.fill(rect, radius, pal.panel);
+    let dark = palette::at_alpha(pal.fg, 36);
+    let count = (SWATCH / SQUARE) as usize;
+    for (row, column) in (0..count).flat_map(|r| (0..count).map(move |c| (r, c))) {
+        if (row + column) % 2 == 0 {
+            let square = Rect {
+                x: rect.x + column as f32 * SQUARE,
+                y: rect.y + row as f32 * SQUARE,
+                width: SQUARE,
+                height: SQUARE,
+            };
+            brush.fill(square, 0.0, dark);
+        }
+    }
 }
 
 /// Answers whether the person pressed beside it.
-fn picker(pane: &Pane<'_>, swatch: Id, under: Rect, rgb: &mut [u8; 3]) -> bool {
+fn picker(pane: &Pane<'_>, swatch: Id, under: Rect, rgba: &mut [u8; 4], opaque: bool) -> bool {
     let core = pane.core;
     let own = id(swatch, "picker");
     let pad = f32::from(Pad::Card.pt()) + 1.0;
@@ -92,10 +128,17 @@ fn picker(pane: &Pane<'_>, swatch: Id, under: Rect, rgb: &mut [u8; 3]) -> bool {
     };
     let mut inside = Pane::new(core, id(own, "inside"), Flow::down(room), true);
     inside.clip = window;
-    let [r, g, b] = *rgb;
-    inside.words(Words::Plain, &to_hex([r, g, b, 255]));
-    shades(&mut inside, id(swatch, "hue"), rgb);
-    for (channel, name) in rgb.iter_mut().zip(["Red", "Green", "Blue"]) {
+    inside.words(Words::Plain, &to_hex(*rgba));
+    if opaque {
+        let [r, g, b, a] = *rgba;
+        let mut rgb = [r, g, b];
+        shades(&mut inside, id(swatch, "hue"), &mut rgb);
+        let [r, g, b] = rgb;
+        *rgba = [r, g, b, a];
+    }
+    let names = ["Red", "Green", "Blue", "Alpha"];
+    let count = if opaque { 3 } else { 4 };
+    for (channel, name) in rgba.iter_mut().zip(names).take(count) {
         let mut value = i32::from(*channel);
         if inside.number(name, &mut value, (0, 255), "") {
             *channel = u8::try_from(value).unwrap_or(*channel);
