@@ -48,6 +48,9 @@ use crate::design::{palette, theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Point, Rect};
 use std::time::Duration;
 
+/// The size of a page heading, in the plain face.
+const HEADING: f32 = 18.0;
+
 impl Parts for Pane<'_> {
     fn room(&self) -> Rect {
         Pane::left(self)
@@ -135,7 +138,9 @@ impl Parts for Pane<'_> {
         self.flow.space(points);
     }
     fn fill_width(&mut self) {
-        self.flow.fill_width();
+        if !self.core.with(|s| s.sizing) {
+            self.flow.fill_width();
+        }
     }
     fn set_height(&mut self, height: f32) {
         self.flow.set_height(height);
@@ -154,7 +159,10 @@ impl Parts for Pane<'_> {
                 return self.write(face, text, pal.fg_dim);
             }
             Words::Written(token) => (token, pal.fg),
-            Words::Heading | Words::GuideTitle => (Token::SectionTitle, pal.fg),
+            // The toolkit's own, which is no token.
+            Words::Heading | Words::GuideTitle => {
+                return self.write(Face::plain(HEADING), text, pal.fg);
+            }
             Words::Warning => (Token::Body, pal.warn),
             Words::Section => return figures::section(self, text, false),
             Words::LongSection => return figures::section(self, text, true),
@@ -173,7 +181,9 @@ impl Parts for Pane<'_> {
         let color = palette::current().edge;
         let brush = self.brush();
         let (from, to) = if self.flow.way == Way::Down {
-            let rect = self.flow.place(self.flow.left().width, ROOM);
+            let whole = !self.core.with(|s| s.sizing);
+            let width = if whole { self.flow.left().width } else { 0.0 };
+            let rect = self.flow.place(width, ROOM);
             let y = rect.center().y;
             (Point::new(rect.x, y), Point::new(rect.right(), y))
         } else {

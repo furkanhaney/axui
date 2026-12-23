@@ -108,8 +108,8 @@ impl Shell {
                 .right();
         }
         if app.dirty() {
-            brush.disc(Point::new(x + 8.0, middle), 2.5, pal.accent);
-            x += 11.0;
+            brush.disc(Point::new(x + 10.0, middle), 4.1, pal.accent);
+            x += 15.0;
         }
         let controls = bar.right() - 3.0 * WINDOW_CONTROL_W - 1.0;
         if tabbed {

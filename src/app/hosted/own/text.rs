@@ -19,6 +19,9 @@ pub const TALLEST: f32 = 2048.0;
 /// Runs kept before those the last frame did not use are dropped.
 const KEPT: usize = 512;
 
+/// Stands for a letter that no font has.
+const UNKNOWN: char = '\u{25FB}';
+
 /// How a run is set, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Face {
@@ -142,7 +145,7 @@ pub struct Text {
 
 impl Text {
     pub fn new() -> Self {
-        let fonts = crate::text::controls::bundled_fonts();
+        let fonts = fonts();
         // The order `bundled_fonts` has them in: Inter first, mono fifth.
         let metrics = [&fonts[0], &fonts[4]].map(|bytes| height(bytes));
         Self {
@@ -253,6 +256,13 @@ impl Text {
             Some((system, _)) => Layout::new(system, &key.words, options),
             None => self.editable(&key.words, options),
         };
+        let unknown = layout.unknown();
+        if own.is_empty() && !unknown.is_empty() {
+            // A plain box, as on the desktop, and not the font's own sign.
+            let known = |c| if unknown.contains(&c) { UNKNOWN } else { c };
+            let words: String = key.words.chars().map(known).collect();
+            layout = self.editable(&words, options);
+        }
         let system = match self.faces.get_mut(own) {
             Some((system, _)) => system,
             None => &mut self.system,
@@ -264,7 +274,7 @@ impl Text {
             width = options.width;
         }
         let image = layout.text_image(system, asked(light));
-        let missing = layout.missing_glyphs() > 0;
+        let missing = !unknown.is_empty();
         // The engine centres letters in a line taller than they are and cuts
         // the baseline to whole pixels. The desktop hangs them from the top.
         let drawn = ((line - natural) / 2.0 + up * size).trunc() as i32;
@@ -404,12 +414,17 @@ impl Text {
         }
         #[cfg(feature = "cjk")]
         if let Some((bytes, _)) = crate::design::typography::system_cjk_font() {
-            let fonts = crate::text::controls::bundled_fonts();
-            self.system = TextSystem::new(fonts.into_iter().chain([bytes.clone()])).unjoined();
+            self.system = TextSystem::new(fonts().into_iter().chain([bytes.clone()])).unjoined();
             return true;
         }
         false
     }
+}
+
+fn fonts() -> Vec<Vec<u8>> {
+    let mut fonts = crate::text::controls::bundled_fonts();
+    fonts.extend(crate::design::typography::symbol_fonts());
+    fonts
 }
 
 /// A font's ascent and descent for a size of 1.

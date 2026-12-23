@@ -94,7 +94,9 @@ impl Pane<'_> {
         let flow = self.inner(id, flow, draw);
         let (width, height) = flow.used();
         self.core.with(|s| s.measure(id, vec![width, height]));
-        self.flow.place(room.width, height);
+        let whole = !self.core.with(|s| s.sizing);
+        self.flow
+            .place(if whole { room.width } else { width }, height);
     }
 
     /// A part of a set size; content that needs more makes it larger.

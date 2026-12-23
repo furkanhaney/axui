@@ -100,6 +100,8 @@ mod sidebar;
 mod sliders;
 mod surface;
 mod swatch;
+#[cfg(test)]
+mod sweep_tests;
 mod switcher;
 mod table;
 mod tabs;

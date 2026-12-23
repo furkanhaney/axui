@@ -9,7 +9,7 @@ use super::said::Said;
 use super::text::Face;
 use crate::app::hosted::backend::Draw;
 use crate::design::palette::Color;
-use crate::surface::{Point, Rect};
+use crate::surface::{Point, Rect, Side};
 
 /// How opaque a part that is switched off is.
 const OFF: f32 = 0.5;
@@ -139,6 +139,16 @@ impl<'a> Pane<'a> {
             prose::show(self, face, &[Piece::plain(words, color)], false);
             return;
         }
+        let line = brush.lay_out(face, "", None).height;
+        let run = if self.flow.centres() && run.height > 1.5 * line {
+            let brush = Brush {
+                side: Side::Middle,
+                ..self.brush()
+            };
+            brush.lay_out(face, words, Some(run.width))
+        } else {
+            run
+        };
         let rect = self.flow.place(run.width, run.height);
         self.sense(rect, Kind::Label, words, true);
         brush.put(&run, Point::new(rect.x, rect.y), color);

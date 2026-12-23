@@ -520,6 +520,16 @@ impl Layout {
             .filter(|g| g.glyph_id == 0)
             .count()
     }
+    /// The letters in sight that no font has a picture for.
+    #[cfg(feature = "own-backend")]
+    pub(crate) fn unknown(&self) -> Vec<char> {
+        let runs = self.buffer.layout_runs();
+        let found = runs.flat_map(|run| {
+            let none = run.glyphs.iter().filter(|glyph| glyph.glyph_id == 0);
+            none.flat_map(move |glyph| run.text[glyph.start..glyph.end].chars())
+        });
+        found.collect()
+    }
     pub fn content_size(&self) -> [f32; 2] {
         self.buffer.layout_runs().fold([0.0, 0.0], |a, r| {
             [a[0].max(r.line_w), a[1].max(r.line_top + r.line_height)]

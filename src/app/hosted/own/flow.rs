@@ -148,6 +148,10 @@ impl Flow {
         }
         level
     }
+    /// Whether parts are centred across the page.
+    pub fn centres(&self) -> bool {
+        self.way == Way::Down && self.level == 0.5
+    }
     pub fn is_hung(&self) -> bool {
         self.level == 0.0
     }

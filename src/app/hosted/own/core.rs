@@ -247,6 +247,8 @@ pub struct State {
     pub layer: u8,
     /// The sheets drawn so far this frame.
     pub sheets: u8,
+    /// What is laid out only shows how wide it is: nothing fills its room.
+    pub sizing: bool,
     /// What the dialog being drawn begins with.
     pub first_words: FirstWords,
     pub items: Vec<Item>,
@@ -376,6 +378,7 @@ impl State {
             },
             layer: layer::PAGE,
             sheets: 0,
+            sizing: false,
             first_words: FirstWords::default(),
             items: Vec::new(),
             regions: Vec::new(),
@@ -1034,6 +1037,12 @@ impl State {
             self.out.unsettled = true;
             self.measured.insert(id, sizes);
         }
+    }
+
+    /// Has a part measured anew.
+    pub fn forget(&mut self, id: Id) {
+        self.out.unsettled = true;
+        self.measured.remove(&id);
     }
 
     /// How far a control has warmed to the pointer, from 0 to 1.
