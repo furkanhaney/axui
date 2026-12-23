@@ -33,9 +33,9 @@ use crate::app::hosted::backend::{
     Amount, Control, Draw, Field, Nest, Parts, Quantity, Reading, Said, Spot, Words,
 };
 use crate::app::hosted::{
-    Captured, Caret, Charted, Chip, Colours, Cursor, Divider, Document, Embedded, FieldResponse,
-    Ground, Handled, Image, Landing, Mesh, Passage, Piece, Row, Slid, Span, SplitPressed,
-    SplitTool, Sweep, Touched, Trace, Waker,
+    Captured, Caret, Charted, Chip, Choice, Colours, Cursor, Divider, Document, Embedded,
+    FieldResponse, Ground, Handled, Image, Landing, Mesh, Passage, Piece, Row, Slid, Span,
+    SplitPressed, SplitTool, Sweep, Touched, Trace, Waker,
 };
 use crate::components::chart::{ChartSpec, Mode};
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -492,14 +492,8 @@ impl Parts for Pane<'_> {
     fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize> {
         controls::segments(self, options)
     }
-    fn choice(
-        &mut self,
-        label: &str,
-        options: &[&str],
-        chosen: Option<usize>,
-        missing: &str,
-    ) -> Option<usize> {
-        choices::choice(self, label, options, chosen, missing, choices::WIDEST)
+    fn choice(&mut self, choice: &Choice<'_>) -> Option<usize> {
+        choices::choice(self, choice, choices::WIDEST)
     }
     fn choice_line(
         &mut self,

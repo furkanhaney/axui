@@ -1,7 +1,7 @@
 //! One of a list that opens under its field, to the look of
 //! `components::inputs::choice_field`.
 use super::brush::{overlap, MIDDLE, START};
-use super::controls::{focus_ring, say, warmth};
+use super::controls::{focus_ring, refuse, say, warmth};
 use super::core::{id, layer, Id, Kind};
 use super::fields::{closed, search};
 use super::flow::Flow;
@@ -9,6 +9,7 @@ use super::menu;
 use super::pane::Pane;
 use super::said::Role;
 use super::scroll::{self, Bar, Ways};
+use crate::app::hosted::Choice;
 use crate::components::BAND_CONTROL_H;
 use crate::design::geometry::{Height, Pad, Radius};
 use crate::design::{palette, typography::Token};
@@ -28,20 +29,14 @@ const LIST_WIDEST: f32 = 420.0;
 const MANY: usize = 12;
 
 /// Answers a newly chosen one.
-pub fn choice(
-    pane: &mut Pane<'_>,
-    name: &str,
-    options: &[&str],
-    chosen: Option<usize>,
-    missing: &str,
-    widest: f32,
-) -> Option<usize> {
+pub fn choice(pane: &mut Pane<'_>, choice: &Choice<'_>, widest: f32) -> Option<usize> {
+    let (name, options, chosen) = (choice.label, choice.options, choice.chosen);
     let width = pane.flow.breadth().min(widest);
     let rect = pane.flow.place(width, BAND_CONTROL_H);
     let (own, response) = pane.sense(rect, Kind::Button, name, false);
     warmth(pane, own, &response);
     let known = chosen.and_then(|i| options.get(i));
-    let words = known.copied().unwrap_or(missing);
+    let words = known.copied().unwrap_or(choice.missing);
     closed(&pane.brush(), rect, &response, words, known.is_some());
     let core = pane.core;
     let open = core.with(|s| s.context.is_some_and(|(on, _)| on == own));
@@ -50,6 +45,10 @@ pub fn choice(
         said.value = Some(words.to_owned());
         said.open = Some(open);
     });
+    if let Some(why) = choice.why {
+        refuse(pane, own, rect, &response, why);
+        return None;
+    }
     if !open {
         say(pane, rect, &response, name);
         if response.activated() {
@@ -62,7 +61,7 @@ pub fn choice(
         return None;
     }
     let away = menu::walk(core);
-    let picked = core.on_layer(layer::MENU, || list(pane, own, rect, name, options, chosen));
+    let picked = core.on_layer(layer::MENU, || list(pane, own, rect, choice));
     if !away && matches!(picked, Picked::Nothing) {
         return None;
     }
@@ -82,14 +81,8 @@ enum Picked {
     Row(usize),
 }
 
-fn list(
-    pane: &Pane<'_>,
-    own: Id,
-    field: Rect,
-    name: &str,
-    options: &[&str],
-    chosen: Option<usize>,
-) -> Picked {
+fn list(pane: &Pane<'_>, own: Id, field: Rect, choice: &Choice<'_>) -> Picked {
+    let (name, options, chosen) = (choice.label, choice.options, choice.chosen);
     let core = pane.core;
     let window = core.with(|s| s.window());
     let own = id(own, "list");
@@ -155,6 +148,9 @@ fn list(
             let response = pane.sense_as(part, rect, Kind::Button, options[i], false);
             pane.core.with(|s| s.mark(Some(chosen == Some(i))));
             pane.tell(part, |said| said.role = Some(Role::ListBoxOption));
+            if let Some(about) = choice.about.get(i) {
+                say(pane, rect, &response, about);
+            }
             let t = warmth(pane, part, &response);
             let brush = pane.brush();
             let radius = Radius::Inset.pt();

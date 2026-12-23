@@ -53,7 +53,7 @@ pub use parts::{
 };
 pub(in crate::app) use registration::Maker;
 pub use registration::{Create, Registration};
-pub use tools::{Chip, SplitPressed, SplitTool};
+pub use tools::{Chip, Choice, SplitPressed, SplitTool};
 
 pub trait App {
     /// Describes the page and acts on what its parts answer. A page may be

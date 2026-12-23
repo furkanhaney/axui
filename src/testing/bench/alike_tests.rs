@@ -685,3 +685,34 @@ fn a_dialog_keeps_inside_a_narrow_window() {
         assert!(across.width > 280.0, "{across:?}");
     });
 }
+
+#[test]
+fn a_choice_says_what_its_options_do_and_why_it_refuses() {
+    use crate::app::hosted::{Choice, Key, Shortcut};
+    on_each(|setup| {
+        let mut bench = setup().page((0, false), |(role, locked), ctx| {
+            let why = locked.then_some("The project is read-only.");
+            ctx.body(false, |ui| {
+                let options = ["Solid", "Edge"];
+                let about = ["Fills its outline.", "Only bounds another part."];
+                let choice = Choice::new("Role", &options, Some(*role));
+                if let Some(now) = ui.choose(choice.about(&about).unless(why)) {
+                    *role = now;
+                }
+            });
+        });
+        bench.press("Role");
+        let edge = bench.part("Edge");
+        assert_eq!(edge.about.as_deref(), Some("Only bounds another part."));
+        bench.press("Edge");
+        assert_eq!(bench.app().state.0, 1);
+        bench.app_mut().state.1 = true;
+        bench.settle();
+        bench.focus("Role");
+        assert!(bench.part("Role").focused);
+        bench.key(Shortcut::Plain, Key::Enter);
+        assert!(!bench.has("Solid"));
+        assert!(bench.shows("The project is read-only."));
+        assert_eq!(bench.part("Role").value.as_deref(), Some("Edge"));
+    });
+}

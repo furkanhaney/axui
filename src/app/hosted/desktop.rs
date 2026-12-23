@@ -5,10 +5,10 @@ use super::backend::{
     Resident, Said, Spot, Start, Window, Words,
 };
 use super::{
-    App, Button, By, Captured, Caret, Charted, Colours, Context, Cursor, Divider, Document, Edge,
-    Embedded, Entry, FieldResponse, Given, Ground, Handled, Held, Host, Image, Input, Key, KeyMove,
-    Landing, Load, Mesh, Notice, OpenTab, Passage, Piece, Place, Row, Saved, Shortcut, Span, Sweep,
-    Taken, Thing, Touched, Trace, Typed, Ui, Waker,
+    App, Button, By, Captured, Caret, Charted, Choice, Colours, Context, Cursor, Divider, Document,
+    Edge, Embedded, Entry, FieldResponse, Given, Ground, Handled, Held, Host, Image, Input, Key,
+    KeyMove, Landing, Load, Mesh, Notice, OpenTab, Passage, Piece, Place, Row, Saved, Shortcut,
+    Span, Sweep, Taken, Thing, Touched, Trace, Typed, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::{is_guest, HostContext, HostedApp};
@@ -1899,18 +1899,21 @@ impl Parts for egui::Ui {
     fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize> {
         components::settings::seg_pick(self, options)
     }
-    fn choice(
-        &mut self,
-        label: &str,
-        options: &[&str],
-        chosen: Option<usize>,
-        missing: &str,
-    ) -> Option<usize> {
-        let mut now = chosen;
-        let named = options.iter().enumerate().map(|(i, &name)| (Some(i), name));
-        let (id, name, missing) = (Id(label), A11y(label), Placeholder(missing));
-        components::inputs::choice_field(self, id, &mut now, name, missing, named);
-        now.filter(|_| now != chosen)
+    fn choice(&mut self, choice: &Choice<'_>) -> Option<usize> {
+        let mut now = choice.chosen;
+        let options = choice.options.iter().enumerate().map(|(i, &label)| {
+            let about = choice.about.get(i).copied().unwrap_or_default();
+            components::inputs::Offered {
+                value: Some(i),
+                label,
+                about,
+            }
+        });
+        let options = options.collect();
+        let missing = Placeholder(choice.missing);
+        let names = (Id(choice.label), A11y(choice.label), missing);
+        components::inputs::choice_of(self, names, &mut now, options, choice.why);
+        now.filter(|_| now != choice.chosen)
     }
     fn choice_line(
         &mut self,

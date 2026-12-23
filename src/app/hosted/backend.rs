@@ -9,7 +9,7 @@
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
 use super::{
-    Captured, Caret, Charted, Colours, Cursor, Divider, Document, Edge, Embedded, Entry,
+    Captured, Caret, Charted, Choice, Colours, Cursor, Divider, Document, Edge, Embedded, Entry,
     FieldResponse, Frame, Ground, Handled, Held, Image, Input, Key, KeyMove, Landing, Mesh, Notice,
     OpenTab, Passage, Piece, Place, Registration, Row, Saved, Shortcut, Span, Sweep, Thing,
     Touched, Trace, Typed, Waker, Wording,
@@ -607,13 +607,7 @@ pub trait Parts: Pictures {
     fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize>;
     /// A closed list of `options`; `missing` stands in while none is chosen.
     /// Answers the index of a newly chosen one.
-    fn choice(
-        &mut self,
-        label: &str,
-        options: &[&str],
-        chosen: Option<usize>,
-        missing: &str,
-    ) -> Option<usize>;
+    fn choice(&mut self, choice: &Choice<'_>) -> Option<usize>;
     fn choice_line(
         &mut self,
         id: &str,

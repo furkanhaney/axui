@@ -2,7 +2,9 @@
 //! decorative drawings, each over the Axui component of the same purpose.
 use super::backend::{Amount, Look, Quantity, Reading, Said, Spot};
 use super::KeyMove;
-use super::{once, Context, Control, Field, FieldResponse, Image, Mesh, Nest, Panel, Ui, Words};
+use super::{
+    once, Choice, Context, Control, Field, FieldResponse, Image, Mesh, Nest, Panel, Ui, Words,
+};
 use crate::components::chart::ChartSpec;
 use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::level::Level;
@@ -1556,7 +1558,11 @@ impl Ui<'_> {
         chosen: Option<usize>,
         missing: &str,
     ) -> Option<usize> {
-        self.0.choice(label, options, chosen, missing)
+        self.choose(Choice::new(label, options, chosen).missing(missing))
+    }
+    /// [`Ui::choice`] that can say what each option does, or why it refuses.
+    pub fn choose(&mut self, choice: Choice<'_>) -> Option<usize> {
+        self.0.choice(&choice)
     }
     /// One of a row of views, of which one is in effect.
     pub fn tab(&mut self, label: &str, selected: bool) -> bool {
