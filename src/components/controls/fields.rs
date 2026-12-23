@@ -46,7 +46,7 @@ pub fn search_field(
         Pos2::new(editor_right, rect.bottom()),
     );
     let mut edit = crate::text::controls::single_line(
-        ui, query, editor_rect, Token::Body,
+        &mut inside(ui, rect), query, editor_rect, Token::Body,
         crate::components::labels::A11y(accessible_label), placeholder, false,
     );
 
@@ -106,9 +106,6 @@ pub fn search_field(
             edit.request_focus();
         }
     }
-    // The editor's scope left the layout cursor at the end of the editor lane, short of the
-    // capsule's right edge; the next widget in a row belongs after the capsule.
-    ui.advance_cursor_after_rect(rect);
     // Callers that attach chrome beneath the field need the WHOLE capsule geometry, while the
     // response's id/focus/interaction still belong to the text editor inside it.
     let mut response = edit;
@@ -210,6 +207,13 @@ pub(crate) fn revealed_field(
     capsule_text_input(ui, text, width, name, hint, Secrecy::Revealed, Token::Mono)
 }
 
+/// Room for the editor in a capsule that has its place already. It leaves the
+/// layout alone: a second advance would put the next part beside the lane, not
+/// the capsule, and take a wrapped line for a new one, as low as the capsule.
+fn inside(ui: &mut egui::Ui, capsule: Rect) -> egui::Ui {
+    ui.new_child(egui::UiBuilder::new().max_rect(capsule))
+}
+
 fn capsule_text_input(
     ui: &mut egui::Ui,
     text: &mut String,
@@ -232,12 +236,13 @@ fn capsule_text_input(
         Pos2::new((rect.right() - PAD).max(rect.left() + PAD), rect.bottom()),
     );
     let name = crate::components::labels::A11y(accessible_label);
+    let lane = &mut inside(ui, rect);
     let edit = if secrecy == Secrecy::Revealed {
-        crate::text::controls::revealed_line(ui, text, editor_rect, typography, name, placeholder)
+        crate::text::controls::revealed_line(lane, text, editor_rect, typography, name, placeholder)
     } else {
         let masked = secrecy == Secrecy::Masked;
         crate::text::controls::single_line(
-            ui, text, editor_rect, typography, name, placeholder, masked,
+            lane, text, editor_rect, typography, name, placeholder, masked,
         )
     };
     let active = edit.has_focus();
@@ -265,8 +270,6 @@ fn capsule_text_input(
         egui::StrokeKind::Inside,
     );
     crate::components::focus_ring_at(ui.painter(), rect, active, crate::design::geometry::pill(HEIGHT));
-    // As in [`search_field`]: the next widget in a row goes after the capsule, not the lane.
-    ui.advance_cursor_after_rect(rect);
     let mut response = edit;
     response.rect = rect;
     response

@@ -655,6 +655,25 @@ fn a_line_that_wraps_stands_its_small_parts_on_its_middle() {
 }
 
 #[test]
+fn a_field_that_begins_a_line_stands_on_its_middle() {
+    on_each(|setup| {
+        let bench = setup().size(400.0, 500.0).page(String::new(), |text, ctx| {
+            ctx.body(false, |ui| {
+                ui.wrapped(6.0, |ui| {
+                    ui.label("Date");
+                    ui.button(250.0, "First");
+                    ui.entry(200.0, text, "Where", "");
+                    ui.primary(130.0, "Log run");
+                });
+            });
+        });
+        let off = middle(&bench, "Where") - middle(&bench, "Log run");
+        assert!(off.abs() < 1.0, "{off}");
+        assert!(bench.part("Where").rect.y >= bench.part("First").rect.bottom());
+    });
+}
+
+#[test]
 fn a_tip_around_several_parts_is_told_of_a_group_around_them() {
     on_each(|setup| {
         let bench = setup().page((), |(), ctx| {

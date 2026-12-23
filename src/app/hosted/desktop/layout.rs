@@ -151,7 +151,7 @@ pub fn wrapped(ui: &mut egui::Ui, gap: Option<f32>, draw: &mut dyn FnMut(&mut dy
             draw(ui);
         })
         .response;
-    let needed = begins(&parts_since(ui, met, &whole), least);
+    let needed = begins(&parts_since(ui, met, &whole), known, least);
     if (needed - known).abs() > 0.5 {
         ui.data_mut(|d| d.insert_temp(id, needed));
         crate::components::draw_again(ui.ctx(), "the lines of a row found their height");
@@ -160,23 +160,27 @@ pub fn wrapped(ui: &mut egui::Ui, gap: Option<f32>, draw: &mut dyn FnMut(&mut dy
 
 /// How tall the first line has to begin for the small parts of every line to be
 /// on its middle: as tall as the tallest line that begins with a lower part.
-fn begins(parts: &[egui::Rect], least: f32) -> f32 {
+///
+/// Words that begin a line fill it, so a first part of just the `known` height
+/// may be a lower one: it is judged by the rest of its line.
+fn begins(parts: &[egui::Rect], known: f32, least: f32) -> f32 {
     let mut height = least;
-    let (mut first, mut tallest, mut bottom) = (0.0, 0.0_f32, f32::NEG_INFINITY);
-    let mut close = |first: f32, tallest: f32| {
-        if first < tallest - 0.5 {
-            height = height.max(tallest);
+    let (mut first, mut rest, mut bottom) = (f32::INFINITY, 0.0_f32, f32::NEG_INFINITY);
+    let mut close = |first: f32, rest: f32| {
+        if first < rest - 0.5 || (first - known).abs() < 0.5 {
+            height = height.max(rest);
         }
     };
     for part in parts {
         if part.top() >= bottom - 0.5 {
-            close(first, tallest);
-            (first, tallest) = (part.height(), 0.0);
+            close(first, rest);
+            (first, rest) = (part.height(), 0.0);
+        } else {
+            rest = rest.max(part.height());
         }
-        tallest = tallest.max(part.height());
         bottom = bottom.max(part.bottom());
     }
-    close(first, tallest);
+    close(first, rest);
     height
 }
 
@@ -329,5 +333,25 @@ mod tests {
                 });
             });
         }
+    }
+
+    /// Words fill the line they begin, so their height says nothing of their own.
+    #[test]
+    fn words_that_begin_a_line_let_it_find_its_height_once() {
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        let mut passes = 0;
+        for _ in 0..4 {
+            let out = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    Ui::from(ui).wrapped(6.0, |ui| {
+                        ui.text_in(Token::Metadata, "Along", crate::surface::Ink::DIM);
+                        ui.region(20.0, 60.0, |ui| ui.space(1.0));
+                    });
+                });
+            });
+            passes = out.platform_output.num_completed_passes;
+        }
+        assert_eq!(passes, 1, "it is still looking for its height");
     }
 }
