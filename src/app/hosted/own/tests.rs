@@ -759,3 +759,27 @@ fn what_is_read_out_lets_the_pointer_through_and_a_meter_explains_itself() {
     assert_eq!(bench.named("Name").kind, Kind::Label);
     assert_eq!(hits, 1);
 }
+
+#[test]
+fn a_long_tip_at_the_end_of_the_window_stays_in_it() {
+    let mut bench = Bench::new();
+    bench.draw(&[], |_| {});
+    let window = bench.core.with(|s| s.window());
+    let words = "what it does and why, at length, ".repeat(9);
+    let of = Rect {
+        x: 20.0,
+        y: window.height - 30.0,
+        width: 40.0,
+        height: 20.0,
+    };
+    bench.draw(&[], |core| {
+        core.with(|s| s.explain(of, &words));
+        super::shell::tip(core);
+    });
+    let edges = bench.core.with(|s| s.items[0].bounds());
+    assert!(
+        edges.left >= 0 && edges.right <= window.width as i32,
+        "{edges:?} {window:?}"
+    );
+    assert!(edges.top >= 0 && edges.bottom <= of.y as i32);
+}
