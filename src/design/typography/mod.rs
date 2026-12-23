@@ -309,6 +309,17 @@ pub fn font_definitions() -> FontDefinitions {
     definitions
 }
 
+/// The fonts of symbols and emoji that every family above falls back to.
+#[cfg(feature = "own-backend")]
+pub(crate) fn symbol_fonts() -> Vec<Vec<u8>> {
+    let mut definitions = font_definitions();
+    ["NotoEmoji-Regular", "emoji-icon-font", MUSIC_SYMBOLS_DATA]
+        .into_iter()
+        .filter_map(|name| definitions.font_data.remove(name))
+        .map(|data| data.font.to_vec())
+        .collect()
+}
+
 /// Install the bundled font map before the first Atlas frame is laid out.
 ///
 /// With the `cjk` feature, a Simplified Chinese face is taken from the system

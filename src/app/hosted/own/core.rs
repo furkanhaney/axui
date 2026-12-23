@@ -24,6 +24,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Names a part of the page from one frame to the next.
@@ -201,8 +202,9 @@ pub struct Output {
     /// Draw again after this long, if nothing happens before.
     pub again: Option<Duration>,
     pub close: bool,
-    /// The app was asked about closing before it drew this frame, and agreed.
-    pub agreed: bool,
+    /// What the app said if it was asked about closing before it drew this
+    /// frame. `close` is only for one that agreed.
+    pub agreed: Option<bool>,
     pub cursor: Cursor,
     pub command: Option<Command>,
     pub title: Option<String>,
@@ -213,6 +215,26 @@ pub struct Output {
     pub links: Vec<String>,
     /// The field that takes what is typed.
     pub typing: Option<Typing>,
+}
+impl Output {
+    /// This frame's, with what an earlier try at the same one asked for.
+    fn after(self, before: Self) -> Self {
+        let again = match (self.again, before.again.filter(|_| before.unsettled)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (one, other) => one.or(other),
+        };
+        Self {
+            close: before.close || self.close,
+            agreed: self.agreed.or(before.agreed),
+            command: self.command.or(before.command),
+            title: self.title.or(before.title),
+            fullscreen: self.fullscreen.or(before.fullscreen),
+            size: self.size.or(before.size),
+            links: [before.links, self.links].concat(),
+            again,
+            ..self
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -246,11 +268,15 @@ pub struct State {
     pub layer: u8,
     /// The sheets drawn so far this frame.
     pub sheets: u8,
+    /// What is laid out only shows how wide it is: nothing fills its room.
+    pub sizing: bool,
     pub items: Vec<Item>,
     pub regions: Vec<Region>,
     pub out: Output,
     pub shot: Shot,
     pub tip: Option<(Rect, String)>,
+    /// The picture under the words of the tip at a place, and its size.
+    pub tip_shows: Option<(Rect, Arc<super::raster::Picture>, (f32, f32))>,
 
     /// What is left of this frame's wheel, across and down. The innermost
     /// part that can scroll takes it.
@@ -308,13 +334,19 @@ pub struct State {
     pub ghost: bool,
     /// The part whose own menu or list is open, and where.
     pub context: Option<(Id, Point)>,
+    /// What is open of the menu that is.
+    pub path: super::menu::Path,
     /// What the open list is searched for.
     pub filter: String,
     /// Another place for the sidebar's file, for tests.
     pub sidebar_file: Option<PathBuf>,
+    /// What the page called its window last.
+    pub title: Option<String>,
 
     /// Someone hears the page, so what is said of it may cost something.
     pub heard_out: bool,
+    /// Words that cannot be seen stay in the list, for a test to read.
+    pub keeps_unseen: bool,
     /// What assistive technology asks for, in order, and what of it this frame
     /// is to answer.
     pub asked: VecDeque<ActionRequest>,
@@ -329,6 +361,8 @@ pub struct State {
     hovered_since: f64,
     /// When the pointer last moved.
     moved_at: f64,
+    /// A button went down since. What was pressed needs no explaining.
+    pressed_here: bool,
     /// Whether a tooltip showed the frame before; it then stays as the
     /// pointer moves about on its part.
     tipped: bool,
@@ -373,11 +407,13 @@ impl State {
             },
             layer: layer::PAGE,
             sheets: 0,
+            sizing: false,
             items: Vec::new(),
             regions: Vec::new(),
             out: Output::default(),
             shot: Shot::None,
             tip: None,
+            tip_shows: None,
             wheel: (0.0, 0.0),
             zoom: 1.0,
             moved: (0.0, 0.0),
@@ -411,9 +447,12 @@ impl State {
             sweep: None,
             ghost: false,
             context: None,
+            path: super::menu::Path::default(),
             filter: String::new(),
             sidebar_file: None,
+            title: None,
             heard_out: false,
+            keeps_unseen: false,
             asked: VecDeque::new(),
             asking: None,
             asked_choice: None,
@@ -424,6 +463,7 @@ impl State {
             hovered: None,
             hovered_since: 0.0,
             moved_at: 0.0,
+            pressed_here: false,
             tipped: false,
             held: None,
             far: false,
@@ -469,9 +509,10 @@ impl State {
         self.last = std::mem::take(&mut self.regions);
         self.out = Output::default();
         self.tipped = self.tip.take().is_some();
+        self.tip_shows = None;
         self.reveal = None;
         self.shown_at = ShownAt::Near;
-        self.text.next_frame();
+        self.text.next_frame(self.heard_out);
         self.keep_focus_in_front();
         self.take_events();
         self.take_ask();
@@ -540,6 +581,7 @@ impl State {
             Event::Moved(at) => {
                 self.pointer = Some(at);
                 self.moved_at = self.now;
+                self.pressed_here = false;
                 let gone = |from: Point| (at.x - from.x).hypot(at.y - from.y);
                 let far = |held: &Held| gone(held.from) > FAR;
                 let was = self.far;
@@ -560,6 +602,7 @@ impl State {
                 }
             }
             Event::Button(button, true) => {
+                self.pressed_here = true;
                 let Some(at) = self.pointer else { return };
                 let on = self.hit(at);
                 let kind = |id| self.last.iter().find(|region| region.id == id);
@@ -757,7 +800,7 @@ impl State {
     /// has it from the start, and what had it before gets it back later.
     pub fn focus_on(&mut self, id: Id) {
         let kept = self.under.last().map_or(layer::PAGE, |&(layer, _)| layer);
-        if (layer::SHEET..=layer::MENU).contains(&self.layer) && self.layer > kept {
+        if (layer::SHEET..layer::OVER).contains(&self.layer) && self.layer > kept {
             self.under.push((self.layer, self.focus));
         }
         self.focus = Some(id);
@@ -982,6 +1025,13 @@ impl State {
     pub fn stroke(&self) -> Option<Point> {
         self.pointer.filter(|_| self.held.is_some())
     }
+    /// The pointer clicked something this frame.
+    pub fn clicked_now(&self) -> bool {
+        self.clicked.is_some()
+    }
+    pub fn pointer_moved(&self) -> bool {
+        self.moved_at == self.now
+    }
     pub fn pressed_now(&self) -> bool {
         self.pressed.is_some()
     }
@@ -1032,6 +1082,12 @@ impl State {
         }
     }
 
+    /// Has a part measured anew.
+    pub fn forget(&mut self, id: Id) {
+        self.out.unsettled = true;
+        self.measured.remove(&id);
+    }
+
     /// How far a control has warmed to the pointer, from 0 to 1.
     pub fn warmth(&mut self, id: Id, over: bool) -> f32 {
         if over {
@@ -1057,9 +1113,16 @@ impl State {
         warmth
     }
 
+    /// Shows `words` at once, for what the person needs to know now.
+    pub fn explain(&mut self, rect: Rect, words: &str) {
+        self.tip = Some((rect, words.to_owned()));
+    }
     /// Shows `words` once the pointer has rested on `rect` for a while.
     pub fn tip(&mut self, rect: Rect, words: &str) {
         const REST: f64 = 0.5;
+        if self.pressed_here {
+            return;
+        }
         let since = if self.tipped {
             self.hovered_since
         } else {
@@ -1161,6 +1224,28 @@ impl Core {
         self.with(|s| s.start(size, scale, now));
         draw(self);
         self.with(State::finish)
+    }
+    /// Draws a frame of a window with this many pixels until its parts have the
+    /// sizes they were laid out for, so a half-settled page is never shown.
+    /// `screen` is the system's pixels in a point.
+    pub fn settled(
+        &self,
+        pixels: (f32, f32),
+        screen: f32,
+        now: f64,
+        mut draw: impl FnMut(&Self),
+    ) -> Output {
+        const TRIES: usize = 4;
+        let mut asked = Output::default();
+        for _ in 0..TRIES {
+            let scale = screen * self.with(|s| s.times);
+            let points = (pixels.0 / scale, pixels.1 / scale);
+            asked = self.frame(points, scale, now, &mut draw).after(asked);
+            if !asked.unsettled {
+                break;
+            }
+        }
+        asked
     }
     /// Runs `draw` with everything it draws on `layer`. What comes over the page
     /// is in no part of it.

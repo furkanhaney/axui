@@ -142,7 +142,12 @@ impl Page for Core {
         self.with(|s| s.wheel.1)
     }
     fn set_title(&self, title: &str) {
-        self.with(|s| s.out.title = Some(title.to_owned()));
+        self.with(|s| {
+            if s.title.as_deref() != Some(title) {
+                s.title = Some(title.to_owned());
+                s.out.title = s.title.clone();
+            }
+        });
     }
     fn dropped_files(&self) -> Vec<PathBuf> {
         self.with(|s| std::mem::take(&mut s.dropped))

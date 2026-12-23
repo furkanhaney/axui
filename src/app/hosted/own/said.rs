@@ -3,6 +3,7 @@
 //! all of it to the system.
 use crate::text::unicode::Row;
 pub use accesskit::Role;
+use std::rc::Rc;
 
 /// A number that has two ends.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,7 +25,11 @@ pub struct Scroll {
 /// The words of a part row by row, for who moves about in them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Script {
-    pub rows: Vec<Row>,
+    /// Where they stand counts from the corner of the whole text, so that
+    /// they stay the same while it moves.
+    pub rows: Rc<Vec<Row>>,
+    /// That corner, in the window.
+    pub corner: (f32, f32),
     /// Where the chosen words begin and where the caret is, as bytes of what
     /// is shown.
     pub chosen: Option<(usize, usize)>,

@@ -148,6 +148,10 @@ impl Flow {
         }
         level
     }
+    /// Whether parts are centred across the page.
+    pub fn centres(&self) -> bool {
+        self.way == Way::Down && self.level == 0.5
+    }
     pub fn is_hung(&self) -> bool {
         self.level == 0.0
     }
@@ -188,6 +192,16 @@ impl Flow {
             y: self.at.y,
             width: width.max(0.0),
             height: (self.room.bottom() - self.at.y).max(0.0),
+        }
+    }
+
+    /// How wide a part can be: a row that goes on below has a whole line for
+    /// one that finds no room on this.
+    pub fn breadth(&self) -> f32 {
+        if self.wraps {
+            self.room.width.max(0.0)
+        } else {
+            self.left().width
         }
     }
 
@@ -266,6 +280,31 @@ impl Flow {
         self.used.0 = self.used.0.max(across);
         self.used.1 = self.used.1.max(rect.bottom() - self.room.y);
         rect
+    }
+
+    /// Counts a part that the page put at `rect` itself. What comes next goes
+    /// after it, wherever that is.
+    pub fn stand(&mut self, rect: Rect) {
+        let across = if self.way == Way::Back {
+            self.room.right() - rect.x
+        } else {
+            rect.right() - self.room.x
+        };
+        match self.way {
+            Way::Down => self.at.y = rect.bottom() + self.gap.1,
+            Way::Across | Way::Back => {
+                let line = self.rows.len() - 1;
+                self.rows[line] = self.rows[line].max(rect.bottom() - self.at.y);
+                self.at.x = if self.way == Way::Back {
+                    rect.x - self.gap.0
+                } else {
+                    rect.right() + self.gap.0
+                };
+            }
+        }
+        self.fresh = false;
+        self.used.0 = self.used.0.max(across);
+        self.used.1 = self.used.1.max(rect.bottom() - self.room.y);
     }
 
     pub fn space(&mut self, points: f32) {

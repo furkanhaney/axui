@@ -111,7 +111,7 @@ fn it_puts_a_number_where_it_is_asked_to() {
             ui.number("Number", &mut count, 1..=9, "");
             let rect = ui.claim(100.0, 20.0);
             ui.divider(rect, divider, &mut size);
-            if let Some(next) = ui.stops("Stops", &[(0.0, "Slow"), (1.0, "Fast")], stop) {
+            if let Some(next) = ui.stops("Stops", &[(5.0, "Slow"), (900.0, "Fast")], stop) {
                 stop = next;
             }
         });
@@ -131,6 +131,9 @@ fn it_puts_a_number_where_it_is_asked_to() {
     assert_eq!(frame(&mut bench).2, 80.0);
     ask(&bench, "Stops", Action::Increment);
     assert_eq!(frame(&mut bench).3, 1);
+    // A stop is asked for by its value and rests on the nearest.
+    number(&bench, "Stops", 200.0);
+    assert_eq!(frame(&mut bench).3, 0);
 }
 
 #[test]

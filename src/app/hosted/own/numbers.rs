@@ -240,7 +240,11 @@ impl Pane<'_> {
         let edited = edit(self, own, &response, lane, &style, &mut words);
         focus_ring(&brush, rect, Radius::Inset.pt(), &response);
         if edited.changed {
+            // Words as they were shown stand for the value itself, which they
+            // may have rounded.
+            let same = words == worded(*value, shown);
             let number = match shown.wording {
+                _ if same => None,
                 Some(wording) => (wording.read)(&words).filter(|number| number.is_finite()),
                 None => read(&words),
             };

@@ -13,7 +13,7 @@ use crate::app::hosted::{Key, Shortcut, Span};
 use crate::design::palette::{self, Color};
 use crate::design::typography::{veil, Token};
 use crate::surface::{Point, Rect, Side};
-use crate::text::unicode::{word_segments, Layout, LayoutOptions, Look, Presentation};
+use crate::text::unicode::{word_segments, Layout, LayoutOptions, Look, Presentation, Row};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -57,6 +57,8 @@ pub struct Passage {
     /// Its size in pixels.
     size: [f32; 2],
     slabs: Vec<Option<Rc<Mask>>>,
+    /// Its rows, once somebody listened.
+    heard: Option<Rc<Vec<Row>>>,
 }
 #[derive(PartialEq)]
 struct Made {
@@ -98,6 +100,7 @@ impl Passage {
             layout,
             size,
             slabs: vec![None; count],
+            heard: None,
         }
     }
     fn slab(&mut self, text: &mut Text, at: usize) -> Rc<Mask> {
@@ -112,12 +115,16 @@ impl Passage {
         mask
     }
     /// Its rows, for who hears it, with its corner at that of `rect`.
-    fn script(&self, rect: Rect, scale: f32, chosen: Option<(Id, usize, usize)>) -> Script {
-        let corner = [rect.x, rect.y];
-        // All of it is laid out, so nothing is guessed.
-        let rows = self.layout.rows(0.0, usize::MAX).into_iter();
+    fn script(&mut self, rect: Rect, scale: f32, chosen: Option<(Id, usize, usize)>) -> Script {
+        let layout = &self.layout;
+        let rows = self.heard.get_or_insert_with(|| {
+            // All of it is laid out, so nothing is guessed.
+            let rows = layout.rows(0.0, usize::MAX).into_iter();
+            Rc::new(rows.map(|row| row.in_points(scale)).collect())
+        });
         Script {
-            rows: rows.map(|row| row.in_points(corner, scale)).collect(),
+            rows: rows.clone(),
+            corner: (rect.x, rect.y),
             chosen: chosen.map(|(_, from, to)| (from, to)),
             chooses: true,
         }

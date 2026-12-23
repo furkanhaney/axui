@@ -11,7 +11,7 @@ use crate::app::hosted::backend::Look;
 use crate::app::hosted::Row;
 use crate::components::{lerp_color, ChipKind, DialogFooter, ToolbarActionKind};
 use crate::components::{BAND_CHIP_COUNT_GAP, BAND_CONTROL_H};
-use crate::design::geometry::Height;
+use crate::design::geometry::{Height, Radius};
 use crate::design::icons::Icon;
 use crate::design::{palette, typography::Token};
 use crate::surface::{Point, Rect};
@@ -208,6 +208,13 @@ pub fn refusing(pane: &mut Pane<'_>, look: Look, label: &str, why: &str) -> Row 
         Look::Primary(width) => pressed(pane, width, label, true),
         Look::Act(kind) => acted(pane, label, kind),
     };
+    refuse(pane, id, rect, &response, why);
+    answer(&response)
+}
+
+/// Shows that a part put on the page refuses, and `why` once somebody tries it.
+/// It can still be reached, for who wants to know.
+pub fn refuse(pane: &Pane<'_>, id: Id, rect: Rect, response: &Response, why: &str) {
     pane.tell(id, |said| said.off = true);
     let (pal, brush) = (palette::current(), pane.brush());
     let radius = rect.height / 2.0;
@@ -215,14 +222,13 @@ pub fn refusing(pane: &mut Pane<'_>, look: Look, label: &str, why: &str) -> Row 
     if response.held.is_some() || response.activated() {
         brush.outline(rect, radius, 1.4, pal.danger.gamma_multiply(0.85));
     }
-    say(pane, rect, &response, why);
+    say(pane, rect, response, why);
     if response.activated() {
         pane.core.with(|s| s.focus_on(id));
     }
     if response.focused {
-        pane.core.with(|s| s.tip(rect, why));
+        pane.core.with(|s| s.explain(rect, why));
     }
-    answer(&response)
 }
 
 fn acted(pane: &mut Pane<'_>, label: &str, kind: ChipKind) -> (Id, Rect, Response) {
@@ -272,7 +278,9 @@ pub fn link(pane: &mut Pane<'_>, label: &str, url: &str) -> Row {
     say(pane, rect, &response, url);
     let accent = palette::current().accent;
     brush.put(&run, Point::new(rect.x, rect.y), accent);
-    if response.hover.is_some() || response.focused {
+    // Around the words and not over them.
+    focus_ring(&brush, rect.inset(-3.0), Radius::Inset.pt(), &response);
+    if response.hover.is_some() {
         let y = rect.bottom() - 1.5;
         let (from, to) = (Point::new(rect.x, y), Point::new(rect.right(), y));
         brush.line(from, to, 1.0, accent);
@@ -377,7 +385,7 @@ pub fn shortcuts(pane: &mut Pane<'_>, rows: &[(&str, &str)]) {
         .iter()
         .map(|(keys, _)| brush.lay_out(mono, keys, None).width)
         .fold(0.0, f32::max);
-    let room = pane.flow.left().width;
+    let room = pane.flow.breadth();
     let stacked = room < keys + COLUMN + LEAST;
     for (i, (chord, action)) in rows.iter().enumerate() {
         if i > 0 {

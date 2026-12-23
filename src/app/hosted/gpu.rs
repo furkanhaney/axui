@@ -1,9 +1,5 @@
 //! Pictures an app draws itself on the graphics device, such as a 3D scene.
-use eframe::egui_wgpu::{RenderState, Renderer};
-use std::sync::{Arc, Mutex, PoisonError};
-
-/// A picture no longer shown, and the frame it was last seen to be so.
-type Gone = (egui::TextureId, Option<u64>);
+use std::sync::Arc;
 
 /// The graphics device the window is drawn with, from [`Host::gpu`]. An app
 /// draws into textures of its own on it and shows them with
@@ -17,68 +13,37 @@ pub struct Gpu {
     pub queue: wgpu::Queue,
     /// The device in words: its interface, its name and the window's pixels.
     pub about: String,
-    renderer: Arc<egui::mutex::RwLock<Renderer>>,
-    gone: Arc<Mutex<Vec<Gone>>>,
+    pub(super) shows: Arc<dyn Shows>,
 }
 impl Gpu {
     /// A texture as a picture. It may be drawn into anew each frame; make
     /// another when its size changes.
     pub fn image(&self, texture: &wgpu::TextureView) -> GpuImage {
-        let blend = wgpu::FilterMode::Linear;
-        let mut renderer = self.renderer.write();
         GpuImage {
-            id: renderer.register_native_texture(&self.device, texture, blend),
-            gpu: self.clone(),
-        }
-    }
-}
-impl From<&RenderState> for Gpu {
-    fn from(state: &RenderState) -> Self {
-        let info = state.adapter.get_info();
-        Self {
-            device: state.device.clone(),
-            queue: state.queue.clone(),
-            about: format!(
-                "{:?} · {} · {:?}",
-                info.backend, info.name, state.target_format
-            ),
-            renderer: Arc::clone(&state.renderer),
-            gone: Arc::default(),
+            id: self.shows.adopt(&self.device, texture),
+            shows: Arc::clone(&self.shows),
         }
     }
 }
 
+/// What draws the window, as far as an app's own textures go.
+pub(super) trait Shows: Send + Sync {
+    /// Takes a texture in, and answers what it is called from now on.
+    fn adopt(&self, device: &wgpu::Device, texture: &wgpu::TextureView) -> u64;
+    /// The picture is not shown again. It may still be in the frame being
+    /// described, so what draws it lets it go only after that.
+    fn release(&self, id: u64);
+    /// A picture is being described, which is a time to let others go.
+    fn shown(&self);
+}
+
 /// A texture of the app's, ready to show.
 pub struct GpuImage {
-    id: egui::TextureId,
-    gpu: Gpu,
-}
-impl GpuImage {
-    pub(super) fn paint(&self, painter: &egui::Painter, rect: egui::Rect) {
-        self.sweep(painter.ctx().cumulative_pass_nr());
-        let whole = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.));
-        painter.image(self.id, rect, whole, egui::Color32::WHITE);
-    }
-    /// Frees what has gone. A picture may still be among the shapes of the
-    /// frame it went in, so it is kept until that frame has been drawn.
-    fn sweep(&self, now: u64) {
-        let mut gone = self.gpu.gone.lock().unwrap_or_else(PoisonError::into_inner);
-        if gone.is_empty() {
-            return;
-        }
-        let mut renderer = self.gpu.renderer.write();
-        gone.retain_mut(|(id, since)| {
-            let old = since.get_or_insert(now).saturating_add(1) < now;
-            if old {
-                renderer.free_texture(id);
-            }
-            !old
-        });
-    }
+    pub(super) id: u64,
+    pub(super) shows: Arc<dyn Shows>,
 }
 impl Drop for GpuImage {
     fn drop(&mut self) {
-        let mut gone = self.gpu.gone.lock().unwrap_or_else(PoisonError::into_inner);
-        gone.push((self.id, None));
+        self.shows.release(self.id);
     }
 }

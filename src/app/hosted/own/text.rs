@@ -7,7 +7,7 @@ use crate::design::palette::Color;
 use crate::design::typography::{FamilyRole, RealWeight, Token};
 use crate::surface::{Point, Rect, Side};
 use crate::text::backend::Align;
-use crate::text::unicode::{Layout, LayoutOptions, Look, Presentation, TextSystem};
+use crate::text::unicode::{Layout, LayoutOptions, Look, Presentation, Row, TextSystem};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::ops::Range;
@@ -18,6 +18,9 @@ pub const WIDEST: f32 = 4096.0;
 pub const TALLEST: f32 = 2048.0;
 /// Runs kept before those the last frame did not use are dropped.
 const KEPT: usize = 512;
+
+/// Stands for a letter that no font has.
+const UNKNOWN: char = '\u{25FB}';
 
 /// How a run is set, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,6 +89,9 @@ pub struct Run {
     pub cut: bool,
     /// Its face has no picture for some of it.
     pub missing: bool,
+    /// Its rows letter by letter, in points from its corner, made only while
+    /// somebody listens.
+    pub rows: Option<Rc<Vec<Row>>>,
 }
 impl Run {
     /// Its box with the point of it that `anchor` names on `at`.
@@ -128,6 +134,8 @@ struct Kept {
 
 pub struct Text {
     system: TextSystem,
+    /// Somebody listens, who may go through words letter by letter.
+    heard: bool,
     runs: HashMap<Key, Kept>,
     frame: u64,
     /// Ascent and descent for a size of 1: the interface face, then mono.
@@ -142,11 +150,12 @@ pub struct Text {
 
 impl Text {
     pub fn new() -> Self {
-        let fonts = crate::text::controls::bundled_fonts();
+        let fonts = fonts();
         // The order `bundled_fonts` has them in: Inter first, mono fifth.
         let metrics = [&fonts[0], &fonts[4]].map(|bytes| height(bytes));
         Self {
             system: TextSystem::new(fonts).unjoined(),
+            heard: false,
             runs: HashMap::new(),
             frame: 0,
             metrics,
@@ -156,8 +165,13 @@ impl Text {
         }
     }
 
-    /// Call once a frame.
-    pub fn next_frame(&mut self) {
+    /// Call once a frame. `heard` is whether somebody listens.
+    pub fn next_frame(&mut self, heard: bool) {
+        if heard && !self.heard {
+            // The ones made so far have no rows.
+            self.runs.clear();
+        }
+        self.heard = heard;
         if self.runs.len() > KEPT {
             let last = self.frame;
             self.runs.retain(|_, kept| kept.used == last);
@@ -170,7 +184,7 @@ impl Text {
 
     /// `words` in `face`, wrapped to `wrap` points when given, for a display
     /// with `scale` pixels to the point. `light` is for a light ground.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "accesskit"))]
     pub fn run(
         &mut self,
         words: &str,
@@ -204,6 +218,23 @@ impl Text {
     }
     pub fn has_face(&self, name: &str) -> bool {
         self.faces.contains_key(name)
+    }
+
+    /// The fonts at hand by what asks for them, each with the ones it falls
+    /// back to. An added face stands alone.
+    #[cfg(feature = "accesskit")]
+    pub fn families(&self) -> std::collections::BTreeMap<String, Vec<String>> {
+        let named: Vec<String> = fonts().iter().filter_map(|bytes| called(bytes)).collect();
+        let (mono, plain): (Vec<_>, Vec<_>) =
+            named.into_iter().partition(|name| name.contains("Mono"));
+        let first = [mono.clone(), plain.clone()].concat();
+        let added = self
+            .faces
+            .keys()
+            .map(|name| (name.clone(), vec![name.clone()]));
+        let own = [("Proportional", plain), ("Monospace", first)];
+        let own = own.map(|(name, fonts)| (name.to_owned(), fonts));
+        added.chain(own).collect()
     }
 
     /// [`Text::run`] in an added face, or with rows on another side.
@@ -253,6 +284,13 @@ impl Text {
             Some((system, _)) => Layout::new(system, &key.words, options),
             None => self.editable(&key.words, options),
         };
+        let unknown = layout.unknown();
+        if own.is_empty() && !unknown.is_empty() {
+            // A plain box, as on the desktop, and not the font's own sign.
+            let known = |c| if unknown.contains(&c) { UNKNOWN } else { c };
+            let words: String = key.words.chars().map(known).collect();
+            layout = self.editable(&words, options);
+        }
         let system = match self.faces.get_mut(own) {
             Some((system, _)) => system,
             None => &mut self.system,
@@ -263,8 +301,13 @@ impl Text {
             // Its rows stand in the whole width, so that is how wide it is.
             width = options.width;
         }
+        // Of one with a box for some letter, the rows would say the box.
+        let rows = (self.heard && unknown.is_empty()).then(|| {
+            let rows = layout.rows(0.0, usize::MAX).into_iter();
+            Rc::new(rows.map(|row| row.in_points(scale)).collect())
+        });
         let image = layout.text_image(system, asked(light));
-        let missing = layout.missing_glyphs() > 0;
+        let missing = !unknown.is_empty();
         // The engine centres letters in a line taller than they are and cuts
         // the baseline to whole pixels. The desktop hangs them from the top.
         let drawn = ((line - natural) / 2.0 + up * size).trunc() as i32;
@@ -281,6 +324,7 @@ impl Text {
             corner: (image.origin[0] as i32, image.origin[1] as i32 - drawn),
             cut: image.clipped || height >= TALLEST,
             missing,
+            rows,
         });
         let used = self.frame;
         let kept = Kept {
@@ -404,12 +448,27 @@ impl Text {
         }
         #[cfg(feature = "cjk")]
         if let Some((bytes, _)) = crate::design::typography::system_cjk_font() {
-            let fonts = crate::text::controls::bundled_fonts();
-            self.system = TextSystem::new(fonts.into_iter().chain([bytes.clone()])).unjoined();
+            self.system = TextSystem::new(fonts().into_iter().chain([bytes.clone()])).unjoined();
             return true;
         }
         false
     }
+}
+
+fn fonts() -> Vec<Vec<u8>> {
+    let mut fonts = crate::text::controls::bundled_fonts();
+    fonts.extend(crate::design::typography::symbol_fonts());
+    fonts
+}
+
+/// What a font is called, with its weight.
+#[cfg(feature = "accesskit")]
+fn called(bytes: &[u8]) -> Option<String> {
+    let face = ttf_parser::Face::parse(bytes, 0).ok()?;
+    let full = |name: &ttf_parser::name::Name<'_>| {
+        name.name_id == ttf_parser::name_id::FULL_NAME && name.is_unicode()
+    };
+    face.names().into_iter().find(full)?.to_string()
 }
 
 /// A font's ascent and descent for a size of 1.
@@ -531,10 +590,10 @@ mod tests {
         for i in 0..KEPT {
             text.run(&i.to_string(), face, None, 1.0, false);
         }
-        text.next_frame();
+        text.next_frame(false);
         let again = text.run("kept", face, None, 1.0, false);
         assert!(Rc::ptr_eq(&first, &again));
-        text.next_frame();
+        text.next_frame(false);
         assert_eq!(text.runs.len(), 1);
     }
 

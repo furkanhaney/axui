@@ -41,16 +41,30 @@ impl Row {
         }
     }
 
-    /// It in a window's points, with the corner of the whole text at `corner`.
-    pub fn in_points(mut self, corner: [f32; 2], scale: f32) -> Self {
-        let [x, y, width, height] = self.place.map(|side| side / scale);
-        self.place = [corner[0] + x, corner[1] + y, width, height];
+    /// It in points, of which each is `scale` pixels.
+    pub fn in_points(mut self, scale: f32) -> Self {
+        self.place = self.place.map(|side| side / scale);
         if let Some((starts, widths)) = &mut self.spots {
             for side in starts.iter_mut().chain(widths) {
                 *side /= scale;
             }
         }
         self
+    }
+
+    /// Whether it says the same at the same place, wherever in the whole text.
+    pub fn sounds_like(&self, other: &Self) -> bool {
+        let Self {
+            words,
+            from: _,
+            place,
+            letters,
+            runs,
+            spots,
+            back,
+        } = self;
+        let looks = *place == other.place && *back == other.back && *spots == other.spots;
+        looks && *words == other.words && *letters == other.letters && *runs == other.runs
     }
 
     /// The byte before its letter `at`, in the whole text.
@@ -211,6 +225,13 @@ impl Layout {
             }
         }
         found
+    }
+
+    /// How many paragraphs are laid out: of the others, [`Self::rows`] has
+    /// only a guess.
+    pub(crate) fn laid_out(&self) -> usize {
+        let laid = |line: &&cosmic_text::BufferLine| line.layout_opt().is_some();
+        self.buffer.lines.iter().filter(laid).count()
     }
 
     /// The byte of the text for one of what is shown.

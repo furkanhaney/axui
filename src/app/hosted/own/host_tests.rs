@@ -318,7 +318,7 @@ fn a_guest_is_not_asked_whether_the_window_may_close() {
         repeat: false,
     };
     played.once(&[Event::Key(quit)]);
-    assert!(played.bench.out.close && played.bench.out.agreed);
+    assert!(played.bench.out.close && played.bench.out.agreed == Some(true));
 }
 
 #[test]
@@ -340,7 +340,7 @@ fn a_window_asked_to_close_has_the_question_in_the_same_frame() {
     played.game.stays = false;
     played.once(&[Event::Key(quit)]);
     let out = &played.bench.out;
-    assert!(out.close && out.agreed && played.game.asked == 2);
+    assert!(out.close && out.agreed == Some(true) && played.game.asked == 2);
 }
 
 #[test]

@@ -83,7 +83,8 @@ impl<'a> Brush<'a> {
                 paint,
                 shape: shape(s.scale),
             };
-            if !item.bounds().is_empty() {
+            let words = matches!(item.shape, Shape::Text(..));
+            if !item.bounds().is_empty() || words && s.keeps_unseen {
                 s.items.push(item);
             }
         });

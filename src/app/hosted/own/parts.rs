@@ -48,13 +48,21 @@ use crate::design::{palette, theme::Theme, typography::Token};
 use crate::surface::{Canvas, Ink, Point, Rect};
 use std::time::Duration;
 
+/// The size of a page heading, in the plain face.
+const HEADING: f32 = 18.0;
+
 impl Parts for Pane<'_> {
     fn room(&self) -> Rect {
         Pane::left(self)
     }
     fn left(&self) -> (f32, f32) {
         let left = Pane::left(self);
-        (left.width, left.height)
+        let width = if self.flow.wraps {
+            self.flow.breadth()
+        } else {
+            left.width
+        };
+        (width, left.height)
     }
     fn visible(&self) -> Rect {
         self.clip
@@ -135,7 +143,9 @@ impl Parts for Pane<'_> {
         self.flow.space(points);
     }
     fn fill_width(&mut self) {
-        self.flow.fill_width();
+        if !self.core.with(|s| s.sizing) {
+            self.flow.fill_width();
+        }
     }
     fn set_height(&mut self, height: f32) {
         self.flow.set_height(height);
@@ -153,7 +163,10 @@ impl Parts for Pane<'_> {
                 return self.write(face, text, pal.fg_dim);
             }
             Words::Written(token) => (token, pal.fg),
-            Words::Heading | Words::GuideTitle => (Token::SectionTitle, pal.fg),
+            // The toolkit's own, which is no token.
+            Words::Heading | Words::GuideTitle => {
+                return self.write(Face::plain(HEADING), text, pal.fg);
+            }
             Words::Warning => (Token::Body, pal.warn),
             Words::Section => return figures::section(self, text, false),
             Words::LongSection => return figures::section(self, text, true),
@@ -172,7 +185,9 @@ impl Parts for Pane<'_> {
         let color = palette::current().edge;
         let brush = self.brush();
         let (from, to) = if self.flow.way == Way::Down {
-            let rect = self.flow.place(self.flow.left().width, ROOM);
+            let whole = !self.core.with(|s| s.sizing);
+            let width = if whole { self.flow.left().width } else { 0.0 };
+            let rect = self.flow.place(width, ROOM);
             let y = rect.center().y;
             (Point::new(rect.x, y), Point::new(rect.right(), y))
         } else {
@@ -235,9 +250,8 @@ impl Parts for Pane<'_> {
     fn read_out(&mut self, reading: &Reading<'_>) {
         marks::read_out(self, reading);
     }
-    /// Only the title so far.
-    fn tip_picture(&mut self, rect: Rect, title: &str, _: &Image, _: f32) {
-        self.tip_at(rect, title);
+    fn tip_picture(&mut self, rect: Rect, title: &str, image: &Image, side: f32) {
+        pictures::tip(self, rect, title, image, side);
     }
     fn tip_at(&mut self, rect: Rect, tip: &str) {
         marks::tip_at(self, rect, tip);
@@ -421,15 +435,15 @@ impl Parts for Pane<'_> {
         draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
     ) -> Option<String> {
         let own = super::core::id(self.id, ("menu", id));
-        let before = self.flow.left();
+        let known = self.core.with(|s| s.regions.len());
         let pressed = draw(self);
-        let after = self.flow.left();
-        let under = if after.y > before.y {
-            after.y
-        } else {
-            before.y + self.flow.row()
-        };
-        super::menu::dropped(self.core, own, pressed, Point::new(before.x, under), items)
+        // What it drops from is the first thing there that can be pressed.
+        let opener = self.core.with(|s| {
+            let mut new = s.regions.iter().skip(known);
+            let found = new.find(|region| region.kind == Kind::Button);
+            found.map(|region| (region.id, region.whole))
+        });
+        super::menu::dropped(self.core, own, pressed, opener, items)
     }
     fn piece(
         &mut self,

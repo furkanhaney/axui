@@ -43,9 +43,6 @@ const KNOWN: &[&str] = &[
     // The desktop lays out two rows more than are in sight.
     r#"nested: - Label "line 3""#,
     r#"nested: - Label "line 4""#,
-    // What is beside it is no part of it; Escape puts it away.
-    r#"sheet: - Button "Dismiss""#,
-    r#"dialog: - Button "Dismiss""#,
 ];
 
 /// The same page on both, once it has settled: the desktop's, then ours.
@@ -220,6 +217,7 @@ fn a_sheet_and_a_table_hold_what_is_in_them() {
     let sheet = "\
 Window Page
   Button Under
+  Button Dismiss
   Dialog Sheet
     Button Close
     ScrollView
@@ -293,4 +291,22 @@ Window Page
         (selected("Red"), selected("Blue")),
         (Some(false), Some(true))
     );
+}
+
+#[test]
+fn a_dialog_says_what_it_is_called() {
+    let called = |show: &dyn Fn(&Context<'_>)| {
+        let mut bench = Bench::new();
+        for _ in 0..2 {
+            bench.frame(&[], show);
+        }
+        let tree = bench.core.with(|s| super::tree::tree(s, ""));
+        let mut nodes = tree.nodes.iter();
+        let (_, node) = nodes.find(|(_, n)| n.is_modal()).expect("a dialog");
+        node.label().map(str::to_owned)
+    };
+    let name = called(&|page| {
+        page.dialog("ask", "Leave", 200., |ui| ui.heading("Sure?"));
+    });
+    assert_eq!(name.as_deref(), Some("Leave"));
 }

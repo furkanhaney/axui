@@ -94,7 +94,9 @@ impl Pane<'_> {
         let flow = self.inner(id, flow, draw);
         let (width, height) = flow.used();
         self.core.with(|s| s.measure(id, vec![width, height]));
-        self.flow.place(room.width, height);
+        let whole = !self.core.with(|s| s.sizing);
+        self.flow
+            .place(if whole { room.width } else { width }, height);
     }
 
     /// A part of a set size; content that needs more makes it larger.
@@ -395,7 +397,7 @@ impl Pane<'_> {
         draw: &mut dyn FnMut(&mut dyn Parts, usize),
     ) {
         let own = self.next_id();
-        let width = self.flow.left().width;
+        let width = self.flow.breadth();
         let total = (count as f32 * (height + gap) - gap).max(0.0);
         let rect = self.flow.place(width, total);
         for i in in_sight(rect.y, height + gap, count, self.clip) {

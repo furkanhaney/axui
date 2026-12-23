@@ -59,6 +59,9 @@ pub(super) struct Desktop {
     fullscreen: bool,
 }
 
+/// How large a picture any graphics card of today takes, on a side.
+const MOST_PIXELS: usize = 16_384;
+
 fn context() -> egui::Context {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
@@ -243,6 +246,7 @@ impl Desktop {
             time: Some(now),
             predicted_dt: 1.0 / 60.0,
             focused: self.focused,
+            max_texture_side: Some(MOST_PIXELS),
             ..Default::default()
         };
         let root = input.viewports.entry(egui::ViewportId::ROOT).or_default();
@@ -512,6 +516,7 @@ fn part(id: NodeId, node: &Node, nodes: &BTreeMap<NodeId, &Node>, focus: NodeId)
         let words = labels.filter_map(|label| label.value().or(label.label()));
         words.collect::<Vec<_>>().join(" ")
     };
+    let named_by_it = written && node.label().is_none();
     let name = match node.label() {
         Some(name) => name.to_owned(),
         None if written => node.value().unwrap_or_default().to_owned(),
@@ -529,7 +534,7 @@ fn part(id: NodeId, node: &Node, nodes: &BTreeMap<NodeId, &Node>, focus: NodeId)
         own: id.0,
         kind,
         name,
-        value: owned(node.value()).filter(|_| !written),
+        value: owned(node.value()).filter(|_| !named_by_it),
         number: node.numeric_value(),
         about: owned(node.description()),
         keys: owned(node.keyboard_shortcut()),

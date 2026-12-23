@@ -1801,6 +1801,31 @@ mod desktop {
         &found.unwrap_or_else(|| panic!("no {label}")).1
     }
 
+    /// A dialog is heard by the name it was given, else by the heading it
+    /// begins with. A heading further on belongs to a part of it.
+    #[test]
+    fn a_dialog_says_what_it_is_called() {
+        let called = |show: &dyn Fn(&Context<'_>)| {
+            let ctx = egui::Context::default();
+            axui::design::typography::install_fonts(&ctx);
+            ctx.enable_accesskit();
+            let mut out = egui::FullOutput::default();
+            for _ in 0..2 {
+                out = ctx.run(egui::RawInput::default(), |ctx| show(&Context::from(ctx)));
+            }
+            let tree = out.platform_output.accesskit_update.expect("a tree");
+            let dialog = |n: &&(_, egui::accesskit::Node)| {
+                n.1.role() == egui::accesskit::Role::Dialog && n.1.is_modal()
+            };
+            let (_, node) = tree.nodes.iter().find(dialog).expect("a dialog");
+            node.label().map(str::to_owned)
+        };
+        let name = called(&|page| {
+            page.dialog("ask", "Leave", 200., |ui| ui.heading("Sure?"));
+        });
+        assert_eq!(name.as_deref(), Some("Leave"));
+    }
+
     #[test]
     fn a_box_is_ticked_and_a_fold_opens_from_the_keyboard() {
         let ctx = egui::Context::default();
@@ -2877,6 +2902,38 @@ mod desktop {
         assert_eq!(offset, 400.0);
         assert_eq!(first[1], 0);
         assert!((18..=20).contains(&first[3]), "{first:?}");
+    }
+
+    #[test]
+    fn a_dividing_line_takes_a_gap_and_no_more() {
+        let ctx = egui::Context::default();
+        let mut moved = Vec::new();
+        let draw = |ui: &mut Ui<'_>| {
+            let part = Rect {
+                height: 40.,
+                ..ui.room()
+            };
+            let (at, mut size) = (
+                Divider {
+                    id: "",
+                    label: "Name",
+                    down: false,
+                    least: 9.,
+                    most: 99.,
+                },
+                50.,
+            );
+            let mut line = |ui: &mut Ui<'_>, id| {
+                let before = ui.room();
+                ui.divider(part, Divider { id, ..at }, &mut size);
+                moved.push((ui.room().x - before.x, ui.room().y - before.y));
+            };
+            line(ui, "first");
+            line(ui, "second");
+            ui.row(|ui| line(ui, "in a row"));
+        };
+        let _ = frame(&ctx, Vec::new(), draw, true);
+        assert_eq!(moved, [(0., 3.), (0., 3.), (8., 0.)]);
     }
 
     /// One app that shows another: the guest is drawn, saved under its own

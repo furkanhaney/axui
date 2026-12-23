@@ -19,11 +19,15 @@ pub fn actions(region: &Region) -> Vec<Action> {
             .collect();
     }
     let mut can = vec![Action::ScrollIntoView];
-    if said.off || !region.enabled {
+    if !region.enabled {
         return can;
     }
+    // Tab reaches it, also one that says why it cannot be used.
     if region.focusable {
         can.push(Action::Focus);
+    }
+    if said.off {
+        return can;
     }
     if region.kind == Kind::Button || region.kind.types() || said.presses {
         can.push(Action::Click);
@@ -134,6 +138,19 @@ impl State {
         }
         if self.take_asked(id, &[Action::ScrollIntoView]).is_some() {
             self.reveal = Some(whole);
+        }
+    }
+
+    /// The number a part was asked to have outright.
+    pub fn asked_value(&mut self, id: Id) -> Option<f64> {
+        let ask = self.asking.as_ref().filter(|ask| ask.target.0 == id)?;
+        match (ask.action, &ask.data) {
+            (Action::SetValue, Some(ActionData::NumericValue(to))) if to.is_finite() => {
+                let to = *to;
+                self.asking = None;
+                Some(to)
+            }
+            _ => None,
         }
     }
 

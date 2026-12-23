@@ -382,17 +382,15 @@ pub fn rails(
     }
     let pal = palette::current();
     let brush = pane.brush();
-    if full {
+    if !floats {
         brush.fill(slot(ends, track), 0.0, pal.panel);
     }
     let ink = if response.drag.is_some() {
         pal.accent
     } else if response.hover.is_some() {
         pal.fg_dim
-    } else if full {
-        pal.fg_faint
     } else {
-        palette::gray_tier(pal, 0x3c)
+        pal.fg_faint
     };
     let from = ends + play * at / most.max(0.001);
     if floats {

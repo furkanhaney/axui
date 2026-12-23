@@ -30,7 +30,7 @@ pub struct Line<'a> {
 }
 
 pub fn row(pane: &mut Pane<'_>, line: &Line<'_>) -> (Id, Response) {
-    let inner = pane.flow.place(pane.flow.left().width, Height::Row.pt());
+    let inner = pane.flow.place(pane.flow.breadth(), Height::Row.pt());
     let mut rect = inner;
     if line.fills {
         (rect.x, rect.width) = (pane.clip.x, pane.clip.width);

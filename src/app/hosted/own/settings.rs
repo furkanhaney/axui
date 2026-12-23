@@ -69,7 +69,7 @@ pub fn setting(
     const PAD: f32 = 12.0;
     let pal = palette::current();
     let brush = pane.brush();
-    let width = pane.flow.left().width;
+    let width = pane.flow.breadth();
     let room = (width - LEFT - RIGHT).max(1.0);
     let lay = |token: Token, words: &str| brush.lay_out(Face::from(token), words, Some(room));
     let ink = if on { pal.fg } else { pal.fg_dim };
@@ -168,7 +168,7 @@ fn named<R>(
 /// it leaves.
 pub fn line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, draw: Draw<'_>) {
     let height = tall(hint);
-    let rect = pane.flow.place(pane.flow.left().width, height);
+    let rect = pane.flow.place(pane.flow.breadth(), height);
     let own = pane.next_id();
     let flow = Flow::new(rect, Way::Back, false, &[height]).spaced(pane.flow.gap);
     let used = named(pane, own, rect, (label, hint), || {
@@ -184,7 +184,7 @@ pub fn line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, draw: Draw<'_>
 /// One of a list where one is chosen. Answers whether it was newly chosen.
 pub fn radio_line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, chosen: bool) -> bool {
     const TICK: f32 = 16.0;
-    let rect = pane.flow.place(pane.flow.left().width, tall(hint));
+    let rect = pane.flow.place(pane.flow.breadth(), tall(hint));
     let (own, response) = pane.sense(rect, Kind::Button, label, false);
     pane.core.with(|s| s.mark(Some(chosen)));
     pane.tell(own, |said| said.about = hint.map(str::to_owned));
@@ -265,7 +265,7 @@ pub fn toggle_chip(pane: &mut Pane<'_>, label: &str, on: bool) -> bool {
 
 /// A line with a switch at its end, pressed anywhere.
 pub fn switch_line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, on: bool) -> Row {
-    let rect = pane.flow.place(pane.flow.left().width, tall(hint));
+    let rect = pane.flow.place(pane.flow.breadth(), tall(hint));
     let (own, response) = pane.sense(rect, Kind::Button, label, false);
     pane.core.with(|s| s.mark(Some(on)));
     checks(pane, own, hint);
@@ -302,7 +302,7 @@ pub fn choice_line(
     let brush = pane.brush();
     let wide = |words: &str| brush.lay_out(Token::Control.into(), words, None).width + 32.0;
     let strip: f32 = options.iter().map(|(words, _)| wide(words)).sum();
-    let rect = pane.flow.place(pane.flow.left().width, tall(hint));
+    let rect = pane.flow.place(pane.flow.breadth(), tall(hint));
     let beside = options.len() <= 3 && strip <= rect.width * SHARE;
     let width = if beside {
         strip

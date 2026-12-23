@@ -77,7 +77,7 @@ pub fn spinner(pane: &mut Pane<'_>, label: &str) {
 
 /// Answers whether it is open now.
 pub fn fold(pane: &mut Pane<'_>, title: &str, status: Option<&str>, open: &mut bool) -> bool {
-    let rect = pane.flow.place(pane.flow.left().width, ROW);
+    let rect = pane.flow.place(pane.flow.breadth(), ROW);
     let (own, response) = pane.sense(rect, Kind::Button, title, false);
     pane.tell(own, |said| {
         said.open = Some(*open);

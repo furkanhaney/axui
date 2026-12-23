@@ -59,6 +59,19 @@ pub enum Event {
     Front(bool),
 }
 
+impl Event {
+    /// What the wheel's turn does with these keys held.
+    pub fn rolled(across: f32, down: f32, mods: Mods) -> Self {
+        if mods.command {
+            Self::Zoom((down / 200.0).exp())
+        } else if mods.shift {
+            Self::Wheel(across + down, 0.0)
+        } else {
+            Self::Wheel(across, down)
+        }
+    }
+}
+
 /// What the pointer shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Cursor {

@@ -64,22 +64,32 @@ impl Core {
     fn band(&self, own: Id, wall: Wall, ground: Color, pad: (f32, f32), draw: Draw<'_>) {
         let known = self.with(|s| s.measured(own).map(|sizes| sizes[0]));
         let rect = self.take(wall, known.unwrap_or(0.0));
-        self.ground(rect, wall, ground);
+        self.fill(rect, ground);
         let flow = Flow::down(within(rect, pad));
         let mut pane = Pane::new(self, own, flow, true).clipped(rect);
         draw(&mut pane);
+        self.rule(rect, wall);
         let height = pane.flow.used().1 + 2.0 * pad.1;
         self.with(|s| s.measure(own, vec![height]));
+        self.leave(wall, height - rect.height);
+    }
+
+    /// Takes as much more of the page as a strip turned out to need. An app
+    /// may keep the size its page had the first time it was described.
+    fn leave(&self, wall: Wall, more: f32) {
+        self.take(wall, more.max(0.0));
     }
 
     /// The page's actions: one row, whose parts say how far apart they are.
     pub fn actions(&self, own: Id, draw: Draw<'_>) {
         let known = self.with(|s| s.measured(own).map(|sizes| sizes[0]));
-        let rect = self.take(Wall::Top, known.unwrap_or(0.0));
-        self.ground(rect, Wall::Top, palette::current().bg);
+        let one = BAND_CONTROL_H + 2.0 * ACTIONS.1;
+        let rect = self.take(Wall::Top, known.unwrap_or(one));
+        self.fill(rect, palette::current().bg);
         let flow = Flow::new(within(rect, ACTIONS), Way::Across, false, &[BAND_CONTROL_H]);
         let mut pane = Pane::new(self, own, flow, true).clipped(rect);
         draw(&mut pane);
+        self.rule(rect, Wall::Top);
         let (across, down) = pane.flow.used();
         let height = down.max(BAND_CONTROL_H) + 2.0 * ACTIONS.1;
         self.with(|s| {
@@ -90,12 +100,20 @@ impl Core {
                 s.measure(id(own, SEARCHED), vec![after]);
             }
         });
+        self.leave(Wall::Top, height - rect.height);
     }
 
     /// Fills a strip and draws the line between it and the page.
     pub fn ground(&self, rect: Rect, wall: Wall, ground: Color) {
-        let brush = Brush::new(self, rect);
-        brush.fill(rect, 0.0, ground);
+        self.fill(rect, ground);
+        self.rule(rect, wall);
+    }
+    fn fill(&self, rect: Rect, ground: Color) {
+        Brush::new(self, rect).fill(rect, 0.0, ground);
+    }
+    /// The line between a strip and the page. It goes over the content, which
+    /// may have painted the strip a ground of its own.
+    fn rule(&self, rect: Rect, wall: Wall) {
         let (left, right) = (rect.x, rect.right());
         let (top, bottom) = (rect.y, rect.bottom());
         let (from, to) = match wall {
@@ -105,23 +123,25 @@ impl Core {
             Wall::Right => ((left + 0.5, top), (left + 0.5, bottom)),
         };
         let at = |(x, y)| Point::new(x, y);
+        let brush = Brush::new(self, rect);
         brush.line(at(from), at(to), 1.0, palette::current().edge);
     }
 
     /// A panel down a side whose content does not scroll.
     fn side(&self, own: Id, wall: Wall, width: f32, pad: (f32, f32), draw: Draw<'_>) {
         let rect = self.take(wall, width);
-        self.ground(rect, wall, palette::current().panel);
+        self.fill(rect, palette::current().panel);
         let flow = Flow::down(within(rect, pad));
         self.group(own, Role::Pane, "", rect, || {
             draw(&mut Pane::new(self, own, flow, true).clipped(rect));
         });
+        self.rule(rect, wall);
     }
 
     /// Places to go, on a well at the left.
     fn nav(&self, own: Id, width: f32, draw: Draw<'_>) {
         let rect = self.take(Wall::Left, width);
-        self.ground(rect, Wall::Left, palette::current().well);
+        self.fill(rect, palette::current().well);
         let pad = |pad: Pad| f32::from(pad.pt());
         let (left, top) = (pad(Pad::Dialog), pad(Pad::Snug));
         let room = Rect {
@@ -133,6 +153,7 @@ impl Core {
         self.group(own, Role::Pane, "", rect, || {
             draw(&mut Pane::new(self, own, Flow::down(room), true).clipped(rect));
         });
+        self.rule(rect, Wall::Left);
     }
 
     /// A panel down a side that scrolls and whose edge can be dragged.
@@ -146,10 +167,11 @@ impl Core {
         } else {
             pal.panel
         };
-        self.ground(rect, wall, ground);
+        self.fill(rect, ground);
         self.group(own, Role::Pane, "", rect, || {
             self.column(own, rect, None, true, draw);
         });
+        self.rule(rect, wall);
         self.edge(own, rect, wall, (least, most));
     }
 
@@ -158,9 +180,10 @@ impl Core {
         let kept = self.with(|s| s.panels.get(&own).copied());
         let height = kept.unwrap_or(height).clamp(least, most.max(least));
         let rect = self.take(Wall::Bottom, height);
-        self.ground(rect, Wall::Bottom, palette::current().panel);
+        self.fill(rect, palette::current().panel);
         let flow = Flow::down(within(rect, PANEL));
         draw(&mut Pane::new(self, own, flow, true).clipped(rect));
+        self.rule(rect, Wall::Bottom);
         self.edge(own, rect, Wall::Bottom, (least, most));
     }
 
@@ -273,6 +296,31 @@ impl Core {
         });
     }
 
+    /// A floating part whose rules, and what stands at the far end of its
+    /// rows, go no further than the widest of the rest. For that it is laid
+    /// out once without them, and again when its height changes.
+    fn fitted(&self, own: Id, page: Rect, place: Place, draw: Draw<'_>) {
+        let (sized, height) = (id(own, "width"), id(own, "height"));
+        let width = self.with(|s| s.measured(sized).map(|m| m[0]));
+        self.with(|s| s.sizing = width.is_none());
+        self.floating(own, layer::FLOATING, page, place, &mut |pane| {
+            if let Some(width) = width {
+                pane.flow.room.width = width;
+            }
+            draw(pane);
+        });
+        self.with(|s| {
+            s.sizing = false;
+            let now = s.measured(own).map_or((0.0, 0.0), |m| (m[0], m[1]));
+            s.measure(sized, vec![now.0]);
+            if width.is_none() {
+                s.kept.remove(&height);
+            } else if s.kept.insert(height, now.1).is_some_and(|was| was != now.1) {
+                s.forget(sized);
+            }
+        });
+    }
+
     pub fn divide(&self, panel: Panel<'_>, draw: Draw<'_>) {
         let pal = palette::current();
         match panel {
@@ -333,7 +381,7 @@ impl Core {
             Panel::Floating { id: name, place } => {
                 let own = id(0, ("floating", name));
                 let page = self.with(|s| s.free);
-                self.floating(own, layer::FLOATING, page, place, &mut |pane| draw(pane));
+                self.fitted(own, page, place, draw);
             }
         }
     }

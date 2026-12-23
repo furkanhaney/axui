@@ -504,7 +504,7 @@ fn a_sheet_keeps_the_focus_and_gives_it_back() {
         played.go(&[key(TAB)]);
         walked.extend(played.focus());
     }
-    assert_eq!(walked, ["Close", "Again", "Cancel", "Close"]);
+    assert_eq!(walked, ["Dismiss", "Close", "Again", "Cancel"]);
     played.go(&[key(ESC)]);
     assert!(!played.game.open);
     assert_eq!(played.focus().as_deref(), Some("Keys"));
@@ -554,6 +554,41 @@ fn a_menu_opens_is_walked_and_chooses() {
     played.click("Game");
     played.go(&[at(200.0, 200.0), DOWN, UP]);
     assert!(shut(&played) && played.game.presses == 10);
+}
+
+#[test]
+fn keys_open_the_menus_and_change_the_zoom() {
+    let mut played = Played::new();
+    let f10 = [key(Key::F10)];
+    played.go(&f10);
+    played.go(&[]);
+    assert_eq!(played.focus().as_deref(), Some("Quit"));
+    played.go(&[key(Key::ArrowRight)]);
+    played.go(&[]);
+    assert_ne!(played.focus().as_deref(), Some("Quit"));
+    assert!(played.focus().is_some());
+    played.go(&f10);
+    let open = |played: &Played| {
+        let regions = played.bench.regions();
+        regions.iter().any(|r| r.layer == layer::MENU)
+    };
+    assert!(!open(&played));
+    let zoomed = |played: &mut Played, code| {
+        let command = true;
+        played.go(&[Event::Key(KeyPress {
+            key: code,
+            mods: Mods {
+                command,
+                ..Mods::default()
+            },
+            repeat: false,
+        })]);
+        played.bench.core.with(|s| s.times)
+    };
+    assert_eq!(zoomed(&mut played, Key::Equals), 1.1);
+    assert_eq!(zoomed(&mut played, Key::Minus), 1.0);
+    assert_eq!(zoomed(&mut played, Key::Minus), 0.9);
+    assert_eq!(zoomed(&mut played, Key::Digit(0)), 1.0);
 }
 
 #[test]
@@ -707,11 +742,44 @@ fn what_is_read_out_lets_the_pointer_through_and_a_meter_explains_itself() {
     let there = over(&bench.named("Load"));
     page(&mut bench, &[there, DOWN]);
     page(&mut bench, &[UP]);
+    let told = |bench: &Bench| {
+        let tip = |s: &mut super::core::State| s.tip.as_ref().map(|tip| tip.1.clone());
+        bench.core.with(tip)
+    };
     for _ in 0..3 {
         page(&mut bench, &[]);
     }
-    let told = bench.core.with(|s| s.tip.as_ref().map(|tip| tip.1.clone()));
-    assert_eq!(told.as_deref(), Some("how busy it is"));
+    // Who just pressed it knows what it is, until the pointer moves on.
+    assert_eq!(told(&bench), None);
+    page(&mut bench, &[there]);
+    for _ in 0..3 {
+        page(&mut bench, &[]);
+    }
+    assert_eq!(told(&bench).as_deref(), Some("how busy it is"));
     assert_eq!(bench.named("Name").kind, Kind::Label);
     assert_eq!(hits, 1);
+}
+
+#[test]
+fn a_long_tip_at_the_end_of_the_window_stays_in_it() {
+    let mut bench = Bench::new();
+    bench.draw(&[], |_| {});
+    let window = bench.core.with(|s| s.window());
+    let words = "what it does and why, at length, ".repeat(9);
+    let of = Rect {
+        x: 20.0,
+        y: window.height - 30.0,
+        width: 40.0,
+        height: 20.0,
+    };
+    bench.draw(&[], |core| {
+        core.with(|s| s.explain(of, &words));
+        super::shell::tip(core);
+    });
+    let edges = bench.core.with(|s| s.items[0].bounds());
+    assert!(
+        edges.left >= 0 && edges.right <= window.width as i32,
+        "{edges:?} {window:?}"
+    );
+    assert!(edges.top >= 0 && edges.bottom <= of.y as i32);
 }

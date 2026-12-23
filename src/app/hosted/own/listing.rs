@@ -262,9 +262,11 @@ impl Edge {
     }
 }
 
-pub fn divider(pane: &Pane<'_>, part: Rect, divider: Divider<'_>, size: &mut f32) -> bool {
+pub fn divider(pane: &mut Pane<'_>, part: Rect, divider: Divider<'_>, size: &mut f32) -> bool {
     let edge = edge(pane, part, divider, size);
     edge.draw(pane);
+    // On the desktop it is a part without a size, so it takes a gap.
+    pane.flow.place(0.0, 0.0);
     edge.changed
 }
 

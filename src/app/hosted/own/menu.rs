@@ -1,23 +1,15 @@
-//! A menu's rows, under the bar or where a part was right-clicked.
-use super::brush::{END, START};
-use super::controls::focus_ring;
+//! A menu's rows, under the bar or a button, or where a part was right-clicked.
 use super::core::{id, layer, Core, Id, Kind, Response};
 use super::flow::Flow;
+use super::menu_rows::Open;
 use super::pane::Pane;
-use super::said::Role;
 use crate::app::hosted::{Key, Shortcut};
 use crate::components::menu::Item;
-use crate::design::geometry::Radius;
-use crate::design::{palette, typography::Token};
 use crate::surface::{Point, Rect};
 use std::time::Duration;
 
-const WIDTH: f32 = 212.0;
-const PAD: f32 = 6.0;
-const ROW: f32 = 24.0;
-const RULE: f32 = 7.0;
-/// A switch's box, and the space after it.
-const BOX: f32 = 14.0;
+/// Between a menu's edge and its rows, and around what is in a row.
+pub const PAD: f32 = 6.0;
 
 pub enum Picked {
     Nothing,
@@ -26,152 +18,71 @@ pub enum Picked {
     Row(String),
 }
 
-/// Draws the rows with their corner at `corner`. A press on `around` that is
-/// not on them puts the menu away.
+/// The rows, among them those that open a menu of their own, that lead to
+/// what is open of a menu.
+#[derive(Default)]
+pub struct Path {
+    menu: Id,
+    pub rows: Vec<usize>,
+    /// The menu that opened by the keyboard, which goes to its first row.
+    pub enter: Option<Id>,
+}
+
+/// Draws the rows under `from`, or over it where there is more room. A press on
+/// `around` that is not on them puts the menu away.
 pub fn rows(
     core: &Core,
     own: Id,
     name: &str,
     items: &[Item<'_>],
-    corner: Point,
+    from: Rect,
     around: Rect,
 ) -> Picked {
-    core.on_layer(layer::MENU, || draw(core, own, name, items, corner, around))
-}
-
-/// The rows of a menu's own menus follow their heading.
-fn flatten<'a, 'b>(items: &'a [Item<'b>], flat: &mut Vec<&'a Item<'b>>) {
-    for item in items {
-        flat.push(item);
-        if let Item::More(_, inner) = item {
-            flatten(inner, flat);
+    let path = core.with(|s| {
+        if s.path.menu != own {
+            s.path.menu = own;
+            s.path.rows.clear();
         }
-    }
-}
-
-fn draw(
-    core: &Core,
-    own: Id,
-    name: &str,
-    items: &[Item<'_>],
-    corner: Point,
-    around: Rect,
-) -> Picked {
-    let mut flat = Vec::new();
-    flatten(items, &mut flat);
-    let items = flat;
-    let height = |item: &&Item<'_>| match item {
-        Item::Separator => RULE,
-        _ => ROW,
+        s.path.rows.clone()
+    });
+    let mut menu = Open {
+        core,
+        picked: Picked::Nothing,
+        path,
     };
+    core.on_layer(layer::MENU, || {
+        let pane = Pane::new(core, id(own, "around"), Flow::down(around), true);
+        let outside = pane.sense_as(id(own, "beside"), around, Kind::Ground, "", false);
+        if outside.held.is_some() || outside.activated() {
+            menu.picked = Picked::Away;
+        }
+    });
     let window = core.with(|s| s.window());
-    let tall = items.iter().map(height).sum::<f32>() + 2.0 * PAD;
-    let rect = Rect {
-        x: corner.x.min(window.width - WIDTH - PAD).max(0.0),
-        y: corner.y.min(window.height - tall - PAD).max(0.0),
-        width: WIDTH,
-        height: tall,
+    let place = |(width, height): (f32, f32)| {
+        let below = from.bottom() + height + PAD <= window.height;
+        let y = if below || from.y < height {
+            from.bottom().min(window.height - height - PAD)
+        } else {
+            from.y - height
+        };
+        Point::new(from.x.min(window.width - width - PAD).max(0.0), y.max(0.0))
     };
-    let mut pane = Pane::new(core, own, Flow::down(rect), true).clipped(window);
-    let (_, outside) = pane.sense(around, Kind::Ground, "", false);
-    let mut picked = if outside.held.is_some() || outside.activated() {
-        Picked::Away
-    } else {
-        Picked::Nothing
-    };
-    let (ground, _) = pane.sense(rect, Kind::Ground, name, false);
-    pane.tell(ground, |said| said.role = Some(Role::Menu));
-    let pal = palette::current();
-    let brush = pane.brush();
-    let radius = Radius::Inset.pt();
-    brush.fill(rect, radius, pal.well);
-    brush.outline(rect, radius, 1.0, pal.edge);
-    let mut y = rect.y + PAD;
-    for item in items {
-        let row = Rect {
-            x: rect.x + PAD,
-            y,
-            width: WIDTH - 2.0 * PAD,
-            height: height(&item),
-        };
-        y = row.bottom();
-        let (id, label, enabled) = match item {
-            Item::Separator => {
-                let middle = row.center().y;
-                let (from, to) = (Point::new(row.x, middle), Point::new(row.right(), middle));
-                brush.line(from, to, 1.0, pal.edge);
-                continue;
-            }
-            Item::Action {
-                id, label, enabled, ..
-            } => (id, label, *enabled),
-            Item::Toggle { id, label, .. } => (id, label, true),
-            Item::Row(line) => (&line.id, &line.label, line.why.is_none()),
-            Item::Heading(words) | Item::More(words, _) => {
-                let at = Point::new(row.x + PAD, row.center().y);
-                brush.text(at, START, Token::Overline, words, pal.fg_dim);
-                continue;
-            }
-        };
-        pane.enabled = enabled;
-        let (own, response) = core.inside(ground, || pane.sense(row, Kind::Button, label, false));
-        let (role, on, keys) = match item {
-            Item::Toggle { on, .. } => (Role::MenuItemCheckBox, Some(*on), None),
-            Item::Action { shortcut, .. } => (Role::MenuItem, None, shortcut.as_deref()),
-            Item::Row(line) => match line.chosen {
-                Some(chosen) => (Role::MenuItemRadio, Some(chosen), line.keys),
-                None => (Role::MenuItem, None, line.keys),
-            },
-            _ => (Role::MenuItem, None, None),
-        };
-        core.with(|s| s.mark(on));
-        pane.tell(own, |said| {
-            said.role = Some(role);
-            said.keys = keys.map(str::to_owned);
-            if let Item::Row(line) = item {
-                said.about = line.why.map(str::to_owned);
-            }
-        });
-        let brush = pane.brush();
-        if response.hover.is_some() || response.focused {
-            brush.fill(row, radius, pal.accent_soft);
+    menu.level(own, 0, name, items, &place);
+    let done = !matches!(menu.picked, Picked::Nothing);
+    core.with(|s| {
+        if done {
+            menu.path.clear();
         }
-        focus_ring(&brush, row, radius, &response);
-        let mut at = Point::new(row.x + PAD, row.center().y);
-        match item {
-            Item::Toggle { on, .. } => {
-                let tick = Rect::centered(at.offset(BOX / 2.0, 0.0), BOX, BOX);
-                brush.fill(tick, 2.0, pal.panel);
-                brush.outline(tick, 2.0, 1.0, pal.edge);
-                if *on {
-                    let c = tick.center();
-                    let path = [
-                        c.offset(-3.5, 0.0),
-                        c.offset(-0.5, 3.5),
-                        c.offset(3.5, -3.5),
-                    ];
-                    brush.path(&path, false, 1.5, pal.fg);
-                }
-                at.x += BOX + 4.0;
-            }
-            Item::Action {
-                shortcut: Some(keys),
-                ..
-            } => {
-                let end = Point::new(row.right() - PAD, row.center().y);
-                brush.text(end, END, Token::Control, keys, pal.fg_dim);
-            }
-            _ => {}
+        if s.path.rows != menu.path {
+            s.path.rows = std::mem::take(&mut menu.path);
+            s.again(Duration::ZERO);
         }
-        brush.text(at, START, Token::Control, label, pal.fg);
-        if response.activated() {
-            picked = Picked::Row((*id).to_owned());
-        }
-    }
-    picked
+    });
+    menu.picked
 }
 
-/// The keys that walk a menu. Answers whether it was put away.
+/// The keys that walk a menu. Answers whether it was put away: from a menu's own
+/// menu they lead back to it first.
 pub fn walk(core: &Core) -> bool {
     core.with(|s| {
         for _ in 0..s.take_keys(&Shortcut::Plain, Key::ArrowDown) {
@@ -180,7 +91,16 @@ pub fn walk(core: &Core) -> bool {
         for _ in 0..s.take_keys(&Shortcut::Plain, Key::ArrowUp) {
             s.arrow(true);
         }
-        s.take_key(&Shortcut::Plain, Key::Escape)
+        let deeper = |layer| layer > layer::MENU && layer < layer::OVER;
+        let inner = s.last().iter().any(|region| deeper(region.layer));
+        if inner && s.take_key(&Shortcut::Plain, Key::ArrowLeft) {
+            s.path.rows.pop();
+        }
+        let escape = s.take_key(&Shortcut::Plain, Key::Escape);
+        if escape && inner {
+            s.path.rows.pop();
+        }
+        escape && !inner
     })
 }
 
@@ -191,33 +111,71 @@ pub fn context(core: &Core, part: Id, response: &Response, items: &[Item<'_>]) -
         return None;
     }
     core.with(|s| s.say(part, |said| said.menu = true));
-    open(core, part, response.other_click, items)
-}
-
-/// The menu under the part that was `pressed`, with its corner at `corner`.
-pub fn dropped(
-    core: &Core,
-    part: Id,
-    pressed: bool,
-    corner: Point,
-    items: &[Item<'_>],
-) -> Option<String> {
-    open(core, part, pressed.then_some(corner), items)
-}
-
-fn open(core: &Core, part: Id, asked: Option<Point>, items: &[Item<'_>]) -> Option<String> {
-    if let Some(at) = asked {
+    if let Some(at) = response.other_click {
         core.with(|s| s.context = Some((part, at)));
+        opened(core, part);
     }
     let at = core.with(|s| s.context.filter(|(on, _)| *on == part))?.1;
+    let from = Rect {
+        x: at.x,
+        y: at.y,
+        width: 0.0,
+        height: 0.0,
+    };
+    shown(core, part, from, items)
+}
+
+/// The menu under the part at `opener`, which opens it when it is `pressed`, or
+/// puts it away.
+pub fn dropped(
+    core: &Core,
+    own: Id,
+    pressed: bool,
+    opener: Option<(Id, Rect)>,
+    items: &[Item<'_>],
+) -> Option<String> {
+    let (part, rect) = opener?;
+    let was = core.with(|s| s.context.is_some_and(|(on, _)| on == own));
+    let open = was != pressed;
+    core.with(|s| {
+        s.say(part, |said| said.open = Some(open));
+        if pressed {
+            s.context = open.then_some((own, Point::new(rect.x, rect.bottom())));
+            s.again(Duration::ZERO);
+        }
+    });
+    if pressed && open {
+        opened(core, own);
+    }
+    if !open {
+        return None;
+    }
+    let below = Rect {
+        height: rect.height + 2.0,
+        ..rect
+    };
+    shown(core, own, below, items)
+}
+
+/// Unless it was the pointer that opened the menu of `part`, the keyboard goes
+/// to its first row.
+fn opened(core: &Core, part: Id) {
+    core.with(|s| {
+        s.path.rows.clear();
+        s.path.enter = (!s.clicked_now()).then(|| id(part, "menu"));
+    });
+}
+
+fn shown(core: &Core, part: Id, from: Rect, items: &[Item<'_>]) -> Option<String> {
     let window = core.with(|s| s.window());
     let away = walk(core);
-    let picked = rows(core, id(part, "menu"), "", items, at, window);
+    let picked = rows(core, id(part, "menu"), "", items, from, window);
     if !away && matches!(picked, Picked::Nothing) {
         return None;
     }
     core.with(|s| {
         s.context = None;
+        s.path.rows.clear();
         s.again(Duration::ZERO);
     });
     match picked {

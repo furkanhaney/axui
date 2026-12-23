@@ -97,6 +97,7 @@ impl<'a, T: egui::emath::Numeric> NumberField<'a, T> {
     }
 
     /// Show it, and read it back, in the caller's own words.
+    #[cfg(feature = "app")]
     pub(crate) fn worded(
         mut self,
         show: &'a dyn Fn(f64) -> String,

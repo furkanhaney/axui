@@ -50,6 +50,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod layout;
+#[cfg(feature = "wgpu")]
+mod scene;
 use layout::{keyed, with_tabs};
 
 /// How far a drawing may reach past its room, for a border around it.
@@ -77,7 +79,8 @@ impl Start for HostContext<'_, '_> {
     }
     #[cfg(feature = "wgpu")]
     fn gpu(&self) -> Option<super::Gpu> {
-        self.creation.wgpu_render_state.as_ref().map(Into::into)
+        let state = self.creation.wgpu_render_state.as_ref()?;
+        Some(scene::gpu(&self.creation.egui_ctx, state))
     }
     fn set_theme(&self, theme: Theme) {
         theme.apply(&self.creation.egui_ctx);
@@ -2161,7 +2164,7 @@ impl Parts for egui::Ui {
     }
     #[cfg(feature = "wgpu")]
     fn gpu_image_at(&mut self, rect: Rect, image: &super::GpuImage) {
-        image.paint(self.painter(), native(rect));
+        scene::paint(self.painter(), native(rect), image);
     }
     fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
         components::stepped_slider(self, label, stops, chosen)

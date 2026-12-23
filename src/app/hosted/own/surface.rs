@@ -1,7 +1,7 @@
 //! The portable drawing contract, `crate::surface`, over the brush.
 use super::brush::{overlap, Anchor, Brush, END, MIDDLE, START};
 use super::colors;
-use super::core::{Kind, Response};
+use super::core::Kind;
 use super::facets::{Corner, Facets};
 use super::input::Button;
 use super::pane::Pane;
@@ -23,7 +23,7 @@ impl Surface for Pane<'_> {
     fn readout(&mut self, rect: Rect, display: Readout<'_>) {
         /// How far the value stands from the well's bottom.
         const RISE: f32 = 18.0;
-        let (own, _) = self.sense(rect, Kind::Value, display.name, true);
+        let (own, _) = self.stand(rect, Kind::Value, display.name, true);
         self.tell(own, |said| {
             said.role = Some(Role::Status);
             said.value = Some(display.value.to_owned());
@@ -51,7 +51,7 @@ impl Surface for Pane<'_> {
         brush.within(well).put(&run, corner, pal.fg);
     }
     fn tile(&mut self, rect: Rect, tile: Tile<'_>) -> bool {
-        let (_, response) = self.sense(rect, Kind::Button, tile.label, false);
+        let (_, response) = self.stand(rect, Kind::Button, tile.label, false);
         let pal = palette::current();
         let (fill, ink) = match tile.tone {
             Tone::Neutral => (pal.edge, pal.fg),
@@ -82,11 +82,11 @@ impl Surface for Pane<'_> {
 
 impl Pictures for Pane<'_> {
     fn picture(&mut self, rect: Rect, name: &str, paint: &mut dyn FnMut(&mut dyn Canvas)) {
-        self.sense(rect, Kind::Picture, name, true);
+        self.stand(rect, Kind::Picture, name, true);
         self.paint(rect, paint);
     }
     fn target(&mut self, rect: Rect, name: &str) -> Pointer {
-        let (own, response) = self.sense(rect, Kind::Picture, name, false);
+        let (own, response) = self.stand(rect, Kind::Picture, name, false);
         self.tell(own, |said| said.presses = true);
         Pointer {
             hover: response.hover,
@@ -96,7 +96,7 @@ impl Pictures for Pane<'_> {
         }
     }
     fn stroke_target(&mut self, rect: Rect, name: &str) -> Stroke {
-        let (_, response) = self.sense(rect, Kind::Picture, name, false);
+        let (_, response) = self.stand(rect, Kind::Picture, name, false);
         if !self.enabled {
             return Stroke::default();
         }
@@ -108,7 +108,7 @@ impl Pictures for Pane<'_> {
                 other: button != Button::Primary,
             }),
             held,
-            wheel: self.wheel(&response),
+            wheel: self.wheel(response.hover),
         }
     }
     fn hovering(&self, rect: Rect) -> Option<Point> {
@@ -118,9 +118,14 @@ impl Pictures for Pane<'_> {
     fn grab_target(&mut self, rect: Rect, name: &str) -> Grab {
         /// How far a press may go and still be a click.
         const STRAY: f32 = 6.0;
-        let (id, response) = self.sense(rect, Kind::Picture, name, false);
+        let (id, response) = self.stand(rect, Kind::Picture, name, false);
         self.tell(id, |said| said.presses = true);
-        let wheel = self.wheel(&response);
+        // A button on the picture, such as a pin on a map, has the press but
+        // leaves the wheel to what it stands on.
+        let above = self.hovering(rect).filter(|_| self.enabled);
+        let free = self.core.with(|s| s.stroke().is_none());
+        let hover = response.hover.or(above.filter(|_| free));
+        let wheel = self.wheel(hover);
         self.core.with(|s| {
             let began = s.pressed_now();
             let dragged = s.dragged(id).is_some();
@@ -131,18 +136,18 @@ impl Pictures for Pane<'_> {
             }
             *strayed += moved.0.hypot(moved.1);
             Grab {
-                hover: response.hover,
+                hover,
                 click: response.click.filter(|_| *strayed <= STRAY),
                 double_clicked: response.double && *strayed <= STRAY,
                 dragged,
                 moved,
                 wheel,
-                zoom: response.hover.map_or(1.0, |_| s.zoom),
+                zoom: hover.map_or(1.0, |_| s.zoom),
             }
         })
     }
     fn part(&mut self, rect: Rect, name: &str) {
-        self.sense(rect, Kind::Label, name, true);
+        self.stand(rect, Kind::Label, name, true);
         if self.enabled && self.hovering(rect).is_some() {
             self.core.with(|s| s.tip(rect, name));
         }
@@ -154,8 +159,8 @@ impl Pictures for Pane<'_> {
 
 impl Pane<'_> {
     /// How far the wheel turned over a part, which then has it to itself.
-    fn wheel(&self, response: &Response) -> f32 {
-        if response.hover.is_none() {
+    fn wheel(&self, hover: Option<Point>) -> f32 {
+        if hover.is_none() {
             return 0.0;
         }
         self.core.with(|s| std::mem::take(&mut s.wheel.1))

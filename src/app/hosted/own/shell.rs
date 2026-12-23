@@ -12,7 +12,7 @@ use super::pane::Pane;
 use super::{guests, tabs};
 use crate::app::hosted::backend::Page as _;
 use crate::app::hosted::{App, Context, Key, Shortcut, Ui, WindowTabs};
-use crate::app::prefs::Store;
+use crate::app::prefs::{Store, POLL_INTERVAL};
 use crate::app::runtime::{kit_menus, merge_menus, AppSpec};
 use crate::components::menu::{Item, Menu};
 use crate::components::tabs::{TabRailResponse, HORIZONTAL_TAB_RAIL_HEIGHT};
@@ -37,6 +37,9 @@ pub struct Shell {
     /// Whether the window wears a title bar at all.
     bar: bool,
     menu: Option<usize>,
+    /// The menu was opened by a key, so its first row is to have the keyboard
+    /// once it is there.
+    enter: bool,
     about: bool,
     mark: Mark,
     /// When and where the title bar was last pressed.
@@ -50,6 +53,7 @@ impl Shell {
             fleet,
             bar,
             menu: None,
+            enter: false,
             about: false,
             mark: Mark::default(),
             pressed: None,
@@ -67,6 +71,9 @@ impl Shell {
             core.close();
         }
         if self.bar {
+            // Settings may change while this window is open.
+            let _ = self.fleet.poll_throttled(POLL_INTERVAL);
+            core.with(|s| s.again(POLL_INTERVAL));
             app.before_frame(&Context(core, None));
         }
         let shared = || crate::app::preferences::language(&self.fleet);
@@ -78,9 +85,11 @@ impl Shell {
         // Asked before the page is drawn, so that its question is on it.
         if core.with(|s| s.out.close) {
             let may = app.may_close();
-            core.with(|s| (s.out.close, s.out.agreed) = (may, may));
+            core.with(|s| (s.out.close, s.out.agreed) = (may, Some(may)));
         }
         app.frame(&Context(core, Some(&guests::Here)));
+        // An app that has a use for these keys gets them first.
+        zoom_keys(core);
         self.about(core);
         tip(core);
         edges(core);
@@ -108,8 +117,8 @@ impl Shell {
                 .right();
         }
         if app.dirty() {
-            brush.disc(Point::new(x + 8.0, middle), 2.5, pal.accent);
-            x += 11.0;
+            brush.disc(Point::new(x + 10.0, middle), 4.1, pal.accent);
+            x += 15.0;
         }
         let controls = bar.right() - 3.0 * WINDOW_CONTROL_W - 1.0;
         if tabbed {
@@ -167,6 +176,9 @@ impl Shell {
         const PAD: f32 = 8.0;
         const GAP: f32 = 4.0;
         let core = pane.core;
+        if std::mem::take(&mut self.enter) && self.menu.is_some() {
+            core.with(|s| s.arrow(false));
+        }
         let brush = pane.brush();
         let wide = |menu: &Menu<'_>| {
             brush.lay_out(Token::Control.into(), menu.label, None).width + 2.0 * PAD
@@ -175,6 +187,7 @@ impl Shell {
         if x + menus.iter().map(wide).sum::<f32>() + gaps > end {
             return self.folded(pane, menus, x, end);
         }
+        self.menu_key(core, 0);
         if self.menu.is_some() {
             self.menu_keys(core, menus.len());
         }
@@ -247,6 +260,7 @@ impl Shell {
         }
         // The number after the last menu's is the list's.
         let list = menus.len();
+        self.menu_key(core, list);
         if self.menu.is_some() && menu::walk(core) {
             self.menu = self.menu.filter(|&open| open != list).map(|_| list);
         }
@@ -286,16 +300,28 @@ impl Shell {
         None
     }
 
+    /// F10 opens the menus at `first`, or puts away the one that is open.
+    fn menu_key(&mut self, core: &Core, first: usize) {
+        if core.consume(Shortcut::Plain, Key::F10) {
+            self.menu = self.menu.is_none().then_some(first);
+            self.enter_menu(core);
+        }
+    }
+    fn enter_menu(&mut self, core: &Core) {
+        self.enter = self.menu.is_some();
+        core.with(|s| s.again(Duration::ZERO));
+    }
+
     fn menu_keys(&mut self, core: &Core, count: usize) {
         if menu::walk(core) {
             self.menu = None;
         }
         let took = |key| core.consume(Shortcut::Plain, key);
-        if took(Key::ArrowRight) {
-            self.menu = self.menu.map(|i| (i + 1) % count);
-        }
-        if took(Key::ArrowLeft) {
-            self.menu = self.menu.map(|i| (i + count - 1) % count);
+        let way = |key, by| if took(key) { by } else { 0 };
+        let by = way(Key::ArrowRight, 1) + way(Key::ArrowLeft, count - 1);
+        if by > 0 {
+            self.menu = self.menu.map(|i| (i + by) % count);
+            self.enter_menu(core);
         }
     }
 
@@ -308,7 +334,13 @@ impl Shell {
             ..window
         };
         let own = id(0, ("menu", menu.label));
-        match menu::rows(core, own, menu.label, &menu.items, corner, page) {
+        let from = Rect {
+            x: corner.x,
+            y: corner.y,
+            width: 0.0,
+            height: 0.0,
+        };
+        match menu::rows(core, own, menu.label, &menu.items, from, page) {
             Picked::Nothing => None,
             Picked::Away => {
                 self.menu = None;
@@ -321,8 +353,8 @@ impl Shell {
     fn choose(&mut self, core: &Core, app: &mut impl App, chosen: &str) {
         match chosen {
             "kit.quit" => core.close(),
-            "kit.zoom.in" => core.set_zoom((core.zoom() + 0.1).min(4.0)),
-            "kit.zoom.out" => core.set_zoom((core.zoom() - 0.1).max(0.4)),
+            "kit.zoom.in" => zoom_by(core, 0.1),
+            "kit.zoom.out" => zoom_by(core, -0.1),
             "kit.zoom.reset" => core.set_zoom(1.0),
             "kit.about" => self.about = true,
             other => app.on_menu(other),
@@ -435,27 +467,71 @@ fn window_buttons(pane: &mut Pane<'_>, x: f32) {
     }
 }
 
-/// The words for what the pointer rests on, under it and inside the window.
-fn tip(core: &Core) {
+/// Ctrl with plus, minus or 0 makes everything larger, smaller, or as it was.
+pub fn zoom_keys(core: &Core) {
+    let took = |key| core.consume(Shortcut::Command, key);
+    if took(Key::Plus) || took(Key::Equals) {
+        zoom_by(core, 0.1);
+    }
+    if took(Key::Minus) {
+        zoom_by(core, -0.1);
+    }
+    if took(Key::Digit(0)) {
+        core.set_zoom(1.0);
+    }
+}
+fn zoom_by(core: &Core, by: f32) {
+    let tenths = ((core.zoom() + by) * 10.0).round();
+    core.set_zoom((tenths / 10.0).clamp(0.2, 5.0));
+}
+
+/// The words for what the pointer rests on, under it and inside the window,
+/// and the picture some have.
+pub fn tip(core: &Core) {
     const PAD: f32 = 7.0;
+    const WIDEST: f32 = 420.0;
+    const APART: f32 = 4.0;
     let Some((rect, words)) = core.with(|s| s.tip.clone()) else {
         return;
     };
+    let shows = core.with(|s| s.tip_shows.clone());
+    let shows = shows.filter(|(of, ..)| *of == rect);
     let window = core.with(|s| s.window());
     core.on_layer(layer::TIP, || {
         let pal = palette::current();
         let brush = Brush::new(core, window);
-        let run = brush.lay_out(Token::Metadata.into(), &words, None);
-        let (width, height) = (run.width + 2.0 * PAD, run.height + PAD);
+        let widest = WIDEST.min(window.width - 2.0 * (PAD + APART));
+        let run = brush.lay_out(Token::Metadata.into(), &words, Some(widest));
+        let text = if words.is_empty() { 0.0 } else { run.height };
+        let (across, down) = shows.as_ref().map_or((0.0, 0.0), |(_, _, size)| *size);
+        let width = run.width.max(across) + 2.0 * PAD;
+        let gaps = if down > 0.0 { PAD } else { 0.0 };
+        let height = text + down + gaps + PAD;
+        let below = rect.bottom() + APART;
+        let over = rect.y - APART - height;
         let place = Rect {
-            x: rect.x.min(window.width - width - 4.0).max(4.0),
-            y: rect.bottom() + 4.0,
+            x: rect.x.min(window.width - width - APART).max(APART),
+            y: if below + height > window.height && over >= 0.0 {
+                over
+            } else {
+                below
+            },
             width,
             height,
         };
         brush.fill(place, Radius::Inset.pt(), pal.panel);
         brush.outline(place, Radius::Inset.pt(), 1.0, pal.edge);
-        brush.text(place.center(), MIDDLE, Token::Metadata, &words, pal.fg);
+        let corner = Point::new(place.x + PAD, place.y + PAD / 2.0);
+        brush.put(&run, corner, pal.fg);
+        if let Some((_, picture, _)) = shows {
+            let place = Rect {
+                x: corner.x,
+                y: corner.y + text + PAD,
+                width: across,
+                height: down,
+            };
+            brush.picture(place, picture, super::pictures::WHOLE, Radius::Inset.pt());
+        }
     });
 }
 

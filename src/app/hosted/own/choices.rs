@@ -36,7 +36,7 @@ pub fn choice(
     missing: &str,
     widest: f32,
 ) -> Option<usize> {
-    let width = pane.flow.left().width.min(widest);
+    let width = pane.flow.breadth().min(widest);
     let rect = pane.flow.place(width, BAND_CONTROL_H);
     let (own, response) = pane.sense(rect, Kind::Button, name, false);
     warmth(pane, own, &response);
@@ -149,7 +149,7 @@ fn list(
             pane.brush().text(at, START, Token::Body, words, pal.fg_dim);
         }
         for &i in &found {
-            let rect = pane.flow.place(pane.flow.left().width, ROW);
+            let rect = pane.flow.place(pane.flow.breadth(), ROW);
             // Named for the choice, which keeps it as others are filtered out.
             let part = id(own, ("row", i));
             let response = pane.sense_as(part, rect, Kind::Button, options[i], false);

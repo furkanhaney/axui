@@ -474,3 +474,33 @@ fn a_part_with_a_key_and_the_rows_of_a_list_stay_where_they_would_be() {
     }
     assert_eq!(tops[0], tops[1]);
 }
+
+#[test]
+fn a_dividing_line_takes_a_gap_and_no_more() {
+    let mut bench = Bench::new();
+    let mut moved = Vec::new();
+    bench.page(&[], false, |ui| {
+        let part = Rect {
+            height: 40.,
+            ..ui.room()
+        };
+        let mut size = 50.;
+        let mut line = |ui: &mut Ui<'_>, id| {
+            let before = ui.room();
+            let at = Divider {
+                id,
+                label: "Name",
+                down: false,
+                least: 9.,
+                most: 99.,
+            };
+            ui.divider(part, at, &mut size);
+            moved.push((ui.room().x - before.x, ui.room().y - before.y));
+        };
+        line(ui, "first");
+        line(ui, "second");
+        ui.row(|ui| line(ui, "in a row"));
+    });
+    moved.truncate(3);
+    assert_eq!(moved, [(0., 3.), (0., 3.), (8., 0.)]);
+}

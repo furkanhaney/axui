@@ -44,6 +44,16 @@ impl App for Notes {
         saved.set("kept", self.kept.join("\n"));
     }
 }
+/// Runs a test on every backend there is.
+fn on_each(test: impl Fn(&dyn Fn() -> Setup)) {
+    test(&Setup::default);
+    #[cfg(feature = "own-backend")]
+    test(&|| Setup {
+        own: true,
+        ..Setup::default()
+    });
+}
+
 fn notes(host: &Host<'_>) -> Notes {
     let kept = host.saved("kept").unwrap_or_default();
     Notes {
@@ -61,190 +71,204 @@ fn spec() -> AppSpec {
 
 #[test]
 fn it_presses_types_and_reads_back() {
-    let mut bench = Setup::new().size(500.0, 400.0).start(notes);
-    bench.press("Title");
-    assert_eq!(bench.focused().map(|p| p.name.as_str()), Some("Title"));
-    bench.type_text("Milk");
-    let title = bench.part("Title");
-    assert_eq!(
-        (title.kind, title.value.as_deref()),
-        (Kind::Field, Some("Milk"))
-    );
-    bench.fill("Title", "Tea");
-    bench.press("Keep");
-    assert_eq!(bench.app().kept, ["Tea"]);
-    assert!(bench.shows("Tea") && !bench.shows("Milk"));
+    on_each(|setup| {
+        let mut bench = setup().size(500.0, 400.0).start(notes);
+        bench.press("Title");
+        assert_eq!(bench.focused().map(|p| p.name.as_str()), Some("Title"));
+        bench.type_text("Milk");
+        let title = bench.part("Title");
+        assert_eq!(
+            (title.kind, title.value.as_deref()),
+            (Kind::Field, Some("Milk"))
+        );
+        bench.fill("Title", "Tea");
+        bench.press("Keep");
+        assert_eq!(bench.app().kept, ["Tea"]);
+        assert!(bench.shows("Tea") && !bench.shows("Milk"));
 
-    assert_eq!(bench.part("Bold").on, Some(false));
-    bench.key(Shortcut::Plain, Key::Tab);
-    bench.press("Bold");
-    assert_eq!(bench.part("Bold").on, Some(true));
-    assert!(bench.app().bold);
+        assert_eq!(bench.part("Bold").on, Some(false));
+        bench.key(Shortcut::Plain, Key::Tab);
+        bench.press("Bold");
+        assert_eq!(bench.part("Bold").on, Some(true));
+        assert!(bench.app().bold);
 
-    bench.focus("Bold");
-    let ring = bench.focused().unwrap().rect;
-    let near = |a: f32, b: f32| (a - b).abs() < 6.0;
-    let lines = bench.painted().iter().filter(|b| b.line.is_some());
-    assert!(lines
-        .clone()
-        .any(|b| near(b.rect.x, ring.x) && near(b.rect.y, ring.y)));
-    crate::testing::accessibility::assert_every_control_named(bench.tree(), "notes");
+        bench.focus("Bold");
+        let ring = bench.focused().unwrap().rect;
+        let near = |a: f32, b: f32| (a - b).abs() < 6.0;
+        let lines = bench.painted().iter().filter(|b| b.line.is_some());
+        assert!(lines
+            .clone()
+            .any(|b| near(b.rect.x, ring.x) && near(b.rect.y, ring.y)));
+        crate::testing::accessibility::assert_every_control_named(bench.tree(), "notes");
 
-    bench.press("Title");
-    let field = bench.part("Title");
-    bench.at_once(|bench| {
-        bench.type_text("ab");
-        bench.key(Shortcut::Plain, Key::ArrowLeft);
-        bench.type_text("c");
+        bench.press("Title");
+        let field = bench.part("Title");
+        bench.at_once(|bench| {
+            bench.type_text("ab");
+            bench.key(Shortcut::Plain, Key::ArrowLeft);
+            bench.type_text("c");
+        });
+        assert_eq!(bench.app().title, "acb");
+        assert!(bench.part("Title").is(&field) && !bench.part("Bold").is(&field));
+
+        bench.press("Copy 0");
+        assert_eq!(bench.copied(), Some("Tea"));
+        assert_eq!(bench.did(), [Did::Copied("Tea".into())]);
+        assert_eq!(bench.did(), []);
     });
-    assert_eq!(bench.app().title, "acb");
-    assert!(bench.part("Title").is(&field) && !bench.part("Bold").is(&field));
-
-    bench.press("Copy 0");
-    assert_eq!(bench.copied(), Some("Tea"));
-    assert_eq!(bench.did(), [Did::Copied("Tea".into())]);
-    assert_eq!(bench.did(), []);
 }
 
 #[test]
 fn a_run_goes_on_where_the_last_one_ended() {
-    let mut first = Setup::new().start(notes);
-    first.app_mut().kept = vec!["One".into(), "Two".into()];
-    let saved = first.save();
-    let again = Setup::new().saved(saved).start(notes);
-    assert_eq!(again.app().kept, ["One", "Two"]);
-    assert!(again.shows("Two"));
+    on_each(|setup| {
+        let mut first = setup().start(notes);
+        first.app_mut().kept = vec!["One".into(), "Two".into()];
+        let saved = first.save();
+        let again = setup().saved(saved).start(notes);
+        assert_eq!(again.app().kept, ["One", "Two"]);
+        assert!(again.shows("Two"));
+    });
 }
 
 #[test]
 fn a_window_has_its_bar_and_closes_unless_the_app_objects() {
-    let mut bench = Setup::new().window(spec()).start(notes);
-    bench.app_mut().kept.push("One".into());
-    bench.step();
-    assert!(bench.shows("One"));
-    bench.press("File");
-    assert_eq!(bench.part("Quit").keys.as_deref(), Some("Ctrl+Q"));
-    bench.key(Shortcut::Plain, Key::Escape);
-    assert!(!bench.has("Quit"));
-    bench.press("Notes");
-    bench.press("Clear all");
-    assert_eq!(bench.app().kept, [""; 0]);
-    bench.activate();
-    assert_eq!(bench.app().woken, 1);
-    bench.deactivate();
-    assert_eq!(bench.app().woken, 1);
-    assert!(
-        bench.next_frame() > Some(Duration::ZERO),
-        "the bar looks at settings"
-    );
-    // The bar's empty middle moves the window.
-    bench.point_at(Point::new(500.0, 12.0));
-    bench.did();
-    bench.hold(Mouse::Main);
-    bench.let_go(Mouse::Main);
-    assert_eq!(bench.did(), [Did::DraggedWindow]);
-    bench.ask_to_close();
-    assert_eq!(bench.did(), [Did::Closed]);
-    bench.app_mut().unsaved = true;
-    bench.ask_to_close();
-    assert_eq!(bench.did(), [Did::StayedOpen]);
+    on_each(|setup| {
+        let mut bench = setup().window(spec()).start(notes);
+        bench.app_mut().kept.push("One".into());
+        bench.step();
+        assert!(bench.shows("One"));
+        bench.press("File");
+        assert_eq!(bench.part("Quit").keys.as_deref(), Some("Ctrl+Q"));
+        bench.key(Shortcut::Plain, Key::Escape);
+        assert!(!bench.has("Quit"));
+        bench.press("Notes");
+        bench.press("Clear all");
+        assert_eq!(bench.app().kept, [""; 0]);
+        bench.activate();
+        assert_eq!(bench.app().woken, 1);
+        bench.deactivate();
+        assert_eq!(bench.app().woken, 1);
+        assert!(
+            bench.next_frame() > Some(Duration::ZERO),
+            "the bar looks at settings"
+        );
+        // The bar's empty middle moves the window.
+        bench.point_at(Point::new(500.0, 12.0));
+        bench.did();
+        bench.hold(Mouse::Main);
+        bench.let_go(Mouse::Main);
+        assert_eq!(bench.did(), [Did::DraggedWindow]);
+        bench.ask_to_close();
+        assert_eq!(bench.did(), [Did::Closed]);
+        bench.app_mut().unsaved = true;
+        bench.ask_to_close();
+        assert_eq!(bench.did(), [Did::StayedOpen]);
+    });
 }
 
 #[test]
 fn a_guest_is_started_as_its_host_starts_it() {
-    let registration = Registration::new(spec(), |host, _, args| {
-        let mut app = notes(host);
-        app.kept
-            .extend(args.iter().filter_map(|a| a.to_str().map(str::to_owned)));
-        Ok(Box::new(app))
+    on_each(|setup| {
+        let registration = Registration::new(spec(), |host, _, args| {
+            let mut app = notes(host);
+            app.kept
+                .extend(args.iter().filter_map(|a| a.to_str().map(str::to_owned)));
+            Ok(Box::new(app))
+        });
+        let open = |saved, args| {
+            let setup = setup().saved(saved);
+            setup.open(registration, Harness::default(), args).unwrap()
+        };
+        let mut bench = open(Values::new(), vec!["One".into()]);
+        assert!(bench.shows("One"));
+        assert_eq!(bench.menus(), ["clear"]);
+        let saved = bench.save();
+        assert!(open(saved, Vec::new()).shows("One"));
+        bench.choose("clear");
+        assert!(!bench.shows("One"));
     });
-    let open = |saved, args| {
-        let setup = Setup::new().saved(saved);
-        setup.open(registration, Harness::default(), args).unwrap()
-    };
-    let mut bench = open(Values::new(), vec!["One".into()]);
-    assert!(bench.shows("One"));
-    assert_eq!(bench.menus(), ["clear"]);
-    let saved = bench.save();
-    assert!(open(saved, Vec::new()).shows("One"));
-    bench.choose("clear");
-    assert!(!bench.shows("One"));
 }
 
 #[test]
 fn a_part_alone_is_dragged_scrolled_and_pressed_out_of_sight() {
-    let setup = Setup::new().size(300.0, 200.0);
-    let mut bench = setup.page((0, 0usize), |(at, pressed), ctx| {
-        ctx.body(false, |ui| {
-            ui.scroll("all", 180.0, |ui| {
-                ui.slider("Speed", at, 10);
-                ui.space(900.0);
-                *pressed += usize::from(ui.button(100.0, "Last"));
+    on_each(|setup| {
+        let setup = setup().size(300.0, 200.0);
+        let mut bench = setup.page((0, 0usize), |(at, pressed), ctx| {
+            ctx.body(false, |ui| {
+                ui.scroll("all", 180.0, |ui| {
+                    ui.slider("Speed", at, 10);
+                    ui.space(900.0);
+                    *pressed += usize::from(ui.button(100.0, "Last"));
+                });
             });
         });
+        let slider = bench.part("Speed").rect;
+        bench.drag(
+            slider.center(),
+            Point::new(slider.right() - 1.0, slider.center().y),
+        );
+        assert_eq!(bench.app().state.0, 10);
+        assert!(bench.part("Last").rect.y > 200.0);
+        bench.press("Last");
+        assert_eq!(bench.app().state.1, 1);
+        let missing = bench.missing_letters(crate::design::typography::Token::Body, "aé \u{E123}");
+        assert_eq!(missing, ['\u{E123}']);
+        let below = bench.part("Last").rect.y;
+        bench.wheel(0.0, 300.0);
+        assert!(bench.part("Last").rect.y > below + 100.0);
     });
-    let slider = bench.part("Speed").rect;
-    bench.drag(
-        slider.center(),
-        Point::new(slider.right() - 1.0, slider.center().y),
-    );
-    assert_eq!(bench.app().state.0, 10);
-    assert!(bench.part("Last").rect.y > 200.0);
-    bench.press("Last");
-    assert_eq!(bench.app().state.1, 1);
-    let missing = bench.missing_letters(crate::design::typography::Token::Body, "aé \u{E123}");
-    assert_eq!(missing, ['\u{E123}']);
-    let below = bench.part("Last").rect.y;
-    bench.wheel(0.0, 300.0);
-    assert!(bench.part("Last").rect.y > below + 100.0);
 }
 
 #[test]
 fn a_button_that_refuses_is_reached_and_says_why() {
-    let mut bench = Setup::new().page((true, 0), |(blocked, pressed), ctx| {
-        ctx.body(false, |ui| {
-            let why = blocked.then_some("Give it a name first.");
-            *pressed += usize::from(ui.primary_unless(why, 200.0, "Create"));
-            let kind = crate::components::ChipKind::Danger;
-            *pressed += usize::from(ui.action_chip_unless(why, "Delete", kind));
+    on_each(|setup| {
+        let mut bench = setup().page((true, 0), |(blocked, pressed), ctx| {
+            ctx.body(false, |ui| {
+                let why = blocked.then_some("Give it a name first.");
+                *pressed += usize::from(ui.primary_unless(why, 200.0, "Create"));
+                let kind = crate::components::ChipKind::Danger;
+                *pressed += usize::from(ui.action_chip_unless(why, "Delete", kind));
+            });
         });
+        for name in ["Create", "Delete"] {
+            let part = bench.part(name);
+            assert!(part.off, "{part:?}");
+            assert_eq!(part.about.as_deref(), Some("Give it a name first."));
+            bench.press(name);
+            assert!(bench.shows("Give it a name first."));
+            bench.focus(name);
+            assert!(bench.part(name).focused);
+        }
+        assert_eq!(bench.app().state.1, 0);
+        bench.app_mut().state.0 = false;
+        bench.settle();
+        bench.press("Create");
+        bench.press("Delete");
+        assert!(!bench.part("Create").off);
+        assert_eq!(bench.app().state.1, 2);
     });
-    for name in ["Create", "Delete"] {
-        let part = bench.part(name);
-        assert!(part.off, "{part:?}");
-        assert_eq!(part.about.as_deref(), Some("Give it a name first."));
-        bench.press(name);
-        assert!(bench.shows("Give it a name first."));
-        bench.focus(name);
-        assert!(bench.part(name).focused);
-    }
-    assert_eq!(bench.app().state.1, 0);
-    bench.app_mut().state.0 = false;
-    bench.settle();
-    bench.press("Create");
-    bench.press("Delete");
-    assert!(!bench.part("Create").off);
-    assert_eq!(bench.app().state.1, 2);
 }
 
 #[test]
 fn an_open_list_shows_its_options_whole() {
-    let long = "An option longer than the field it is chosen in";
-    let mut bench = Setup::new().page(None, |chosen, ctx| {
-        ctx.body(false, |ui| {
-            let long = "An option longer than the field it is chosen in";
-            if let Some(now) = ui.choice("Kind", &["Short", long], *chosen, "None yet") {
-                *chosen = Some(now);
-            }
+    on_each(|setup| {
+        let long = "An option longer than the field it is chosen in";
+        let mut bench = setup().page(None, |chosen, ctx| {
+            ctx.body(false, |ui| {
+                let long = "An option longer than the field it is chosen in";
+                if let Some(now) = ui.choice("Kind", &["Short", long], *chosen, "None yet") {
+                    *chosen = Some(now);
+                }
+            });
         });
+        bench.press("Kind");
+        let row = bench.part(long).rect;
+        let words = bench.drawn().iter().find(|d| d.words == long);
+        let words = words.unwrap_or_else(|| panic!("cut short: {:?}", bench.drawn()));
+        assert!(words.rect.width < row.width);
+        bench.press(long);
+        assert_eq!(bench.app().state, Some(1));
     });
-    bench.press("Kind");
-    let row = bench.part(long).rect;
-    let words = bench.drawn().iter().find(|d| d.words == long);
-    let words = words.unwrap_or_else(|| panic!("cut short: {:?}", bench.drawn()));
-    assert!(words.rect.width < row.width);
-    bench.press(long);
-    assert_eq!(bench.app().state, Some(1));
 }
 
 #[test]
@@ -261,35 +285,37 @@ fn a_part_that_is_not_there_says_what_is() {
 
 #[test]
 fn a_hidden_page_works_on_and_shows_nothing() {
-    #[derive(Default)]
-    struct Clock {
-        shown: usize,
-        behind: usize,
-        woken: usize,
-    }
-    impl App for Clock {
-        fn frame(&mut self, ctx: &Context<'_>) {
-            self.shown += 1;
-            ctx.body(false, |ui| {
-                ui.button(80.0, "Start");
-            });
+    on_each(|setup| {
+        #[derive(Default)]
+        struct Clock {
+            shown: usize,
+            behind: usize,
+            woken: usize,
         }
-        fn background(&mut self, _: &Context<'_>) {
-            self.behind += 1;
+        impl App for Clock {
+            fn frame(&mut self, ctx: &Context<'_>) {
+                self.shown += 1;
+                ctx.body(false, |ui| {
+                    ui.button(80.0, "Start");
+                });
+            }
+            fn background(&mut self, _: &Context<'_>) {
+                self.behind += 1;
+            }
+            fn on_activate(&mut self, _: &Context<'_>) {
+                self.woken += 1;
+            }
         }
-        fn on_activate(&mut self, _: &Context<'_>) {
-            self.woken += 1;
-        }
-    }
-    let mut bench = Setup::new().start(|_| Clock::default());
-    let (shown, woken) = (bench.app().shown, bench.app().woken);
-    assert_eq!(bench.app().behind, 0);
-    bench.hide();
-    assert!(!bench.has("Start") && bench.app().behind > 0);
-    assert_eq!((bench.app().shown, bench.app().woken), (shown, woken));
-    bench.unhide();
-    assert!(bench.has("Start") && bench.app().shown > shown);
-    assert_eq!(bench.app().woken, woken + 1);
+        let mut bench = setup().start(|_| Clock::default());
+        let (shown, woken) = (bench.app().shown, bench.app().woken);
+        assert_eq!(bench.app().behind, 0);
+        bench.hide();
+        assert!(!bench.has("Start") && bench.app().behind > 0);
+        assert_eq!((bench.app().shown, bench.app().woken), (shown, woken));
+        bench.unhide();
+        assert!(bench.has("Start") && bench.app().shown > shown);
+        assert_eq!(bench.app().woken, woken + 1);
+    });
 }
 
 #[derive(Default)]
@@ -337,38 +363,42 @@ fn controls(all: &mut Controls, ctx: &Context<'_>) {
 
 #[test]
 fn every_control_shows_that_it_has_the_keyboard() {
-    let setup = Setup::new().size(600.0, 1600.0);
-    let mut bench = setup.page(Controls::default(), controls);
-    for theme in [Theme::DARK, Theme::LIGHT] {
-        bench.wear(theme);
-        let mut met = std::collections::BTreeSet::new();
-        let mut faults = Vec::new();
-        for _ in 0..60 {
-            bench.key(Shortcut::Plain, Key::Tab);
-            let Some(part) = bench.focused().cloned() else {
-                continue;
-            };
-            if met.insert(part.name.clone()) {
-                let found = bench.focus_faults().into_iter();
-                faults.extend(found.map(|fault| (part.name.clone(), fault)));
+    on_each(|setup| {
+        let setup = setup().size(600.0, 1600.0);
+        let mut bench = setup.page(Controls::default(), controls);
+        for theme in [Theme::DARK, Theme::LIGHT] {
+            bench.wear(theme);
+            let mut met = std::collections::BTreeSet::new();
+            let mut faults = Vec::new();
+            for _ in 0..60 {
+                bench.key(Shortcut::Plain, Key::Tab);
+                let Some(part) = bench.focused().cloned() else {
+                    continue;
+                };
+                if met.insert(part.name.clone()) {
+                    let found = bench.focus_faults().into_iter();
+                    faults.extend(found.map(|fault| (part.name.clone(), fault)));
+                }
             }
+            assert!(met.len() >= 25, "{met:?}");
+            assert_eq!(faults, [], "{theme:?}");
         }
-        assert!(met.len() >= 25, "{met:?}");
-        assert_eq!(faults, [], "{theme:?}");
-    }
+    });
 }
 
 #[test]
 fn a_page_too_narrow_for_its_parts_is_told() {
-    let mut bench = Setup::new().page(String::new(), |title, ctx| {
-        ctx.body(false, |ui| {
-            ui.enter(Entry::new("Title", 200.0), title);
+    on_each(|setup| {
+        let mut bench = setup().page(String::new(), |title, ctx| {
+            ctx.body(false, |ui| {
+                ui.enter(Entry::new("Title", 200.0), title);
+            });
         });
+        assert_eq!(bench.fit_faults(), Vec::<String>::new());
+        bench.resize(90.0, 700.0);
+        let faults = bench.fit_faults().join("\n");
+        assert!(faults.contains("\"Title\""), "{faults}");
     });
-    assert_eq!(bench.fit_faults(), Vec::<String>::new());
-    bench.resize(90.0, 700.0);
-    let faults = bench.fit_faults().join("\n");
-    assert!(faults.contains("\"Title\""), "{faults}");
 }
 
 #[test]
@@ -408,152 +438,158 @@ fn what_hides_the_keyboard_is_told_apart() {
 
 #[test]
 fn the_keyboard_stays_with_an_open_sheet() {
-    let setup = Setup::new().window(spec());
-    let mut bench = setup.page((false, 0), |(open, chosen), ctx| {
-        ctx.body(false, |ui| {
-            if ui.button(120.0, "Set up") {
-                *open = true;
-            }
-            ui.button(120.0, "Behind");
+    on_each(|setup| {
+        let setup = setup().window(spec());
+        let mut bench = setup.page((false, 0), |(open, chosen), ctx| {
+            ctx.body(false, |ui| {
+                if ui.button(120.0, "Set up") {
+                    *open = true;
+                }
+                ui.button(120.0, "Behind");
+            });
+            ctx.sheet("set-up", "Set up", open, |ui| {
+                ui.button(120.0, "First");
+                if let Some(now) = ui.choice("Kind", &["Small", "Large"], Some(*chosen), "None") {
+                    *chosen = now;
+                }
+            });
         });
-        ctx.sheet("set-up", "Set up", open, |ui| {
-            ui.button(120.0, "First");
-            if let Some(now) = ui.choice("Kind", &["Small", "Large"], Some(*chosen), "None") {
-                *chosen = now;
+        let walk = |bench: &mut Bench<_>| {
+            let mut met = std::collections::BTreeSet::new();
+            for _ in 0..30 {
+                bench.key(Shortcut::Plain, Key::Tab);
+                met.extend(bench.focused().map(|part| part.name.clone()));
             }
-        });
-    });
-    let walk = |bench: &mut Bench<_>| {
-        let mut met = std::collections::BTreeSet::new();
-        for _ in 0..30 {
+            met
+        };
+        bench.press("Set up");
+        let met = walk(&mut bench);
+        let meant = ["Close", "Dismiss", "First", "Kind"];
+        let mut dialogs = bench.parts().iter().filter(|p| p.kind == Kind::Dialog);
+        assert!(dialogs
+            .next()
+            .is_some_and(|d| d.name == "Set up" && d.modal && d.rect.height > 80.0));
+        assert_eq!(bench.part("Set up").kind, Kind::Button);
+        assert!(meant.iter().all(|name| met.contains(*name)), "{met:?}");
+        assert_eq!(met.len(), meant.len(), "{met:?}");
+        for _ in 0..8 {
             bench.key(Shortcut::Plain, Key::Tab);
-            met.extend(bench.focused().map(|part| part.name.clone()));
+            if let Some(part) = bench.focused() {
+                assert_eq!(bench.focus_faults(), [], "{}", part.name);
+            }
         }
-        met
-    };
-    bench.press("Set up");
-    let met = walk(&mut bench);
-    let meant = ["Close", "Dismiss", "First", "Kind"];
-    let mut dialogs = bench.parts().iter().filter(|p| p.kind == Kind::Dialog);
-    assert!(dialogs
-        .next()
-        .is_some_and(|d| d.name == "Set up" && d.modal && d.rect.height > 80.0));
-    assert_eq!(bench.part("Set up").kind, Kind::Button);
-    assert!(meant.iter().all(|name| met.contains(*name)), "{met:?}");
-    assert_eq!(met.len(), meant.len(), "{met:?}");
-    for _ in 0..8 {
-        bench.key(Shortcut::Plain, Key::Tab);
-        if let Some(part) = bench.focused() {
-            assert_eq!(bench.focus_faults(), [], "{}", part.name);
-        }
-    }
-    bench.press("Kind");
-    bench.press("Large");
-    assert_eq!(bench.app().state.1, 1);
-    bench.key(Shortcut::Plain, Key::Escape);
-    assert!(!bench.app().state.0);
-    assert!(walk(&mut bench).contains("Behind"));
+        bench.press("Kind");
+        bench.press("Large");
+        assert_eq!(bench.app().state.1, 1);
+        bench.key(Shortcut::Plain, Key::Escape);
+        assert!(!bench.app().state.0);
+        assert!(walk(&mut bench).contains("Behind"));
+    });
 }
 
 #[test]
 fn going_through_a_number_does_not_change_it() {
-    type Numbers = (f64, f64, i32);
-    let start: Numbers = (-0.000_012_3, 0.123_456_789, 40);
-    let mut bench = Setup::new().page(start, |(tiny, long, far), ctx| {
-        ctx.body(false, |ui| {
-            ui.quantity("Tiny", tiny, -9.0..=9.0, 0.1, "");
-            let wording = crate::app::hosted::Wording {
-                show: &|v| format!("{v:.2}"),
-                read: &|text| text.parse().ok(),
-            };
-            ui.quantity_as("Long", long, 0.0..=9.0, 0.1, wording);
-            ui.number("Far", far, 0..=9, "");
-            ui.button(100.0, "End");
+    on_each(|setup| {
+        type Numbers = (f64, f64, i32);
+        let start: Numbers = (-0.000_012_3, 0.123_456_789, 40);
+        let mut bench = setup().page(start, |(tiny, long, far), ctx| {
+            ctx.body(false, |ui| {
+                ui.quantity("Tiny", tiny, -9.0..=9.0, 0.1, "");
+                let wording = crate::app::hosted::Wording {
+                    show: &|v| format!("{v:.2}"),
+                    read: &|text| text.parse().ok(),
+                };
+                ui.quantity_as("Long", long, 0.0..=9.0, 0.1, wording);
+                ui.number("Far", far, 0..=9, "");
+                ui.button(100.0, "End");
+            });
         });
+        for _ in 0..12 {
+            bench.key(Shortcut::Plain, Key::Tab);
+        }
+        for name in ["Tiny", "Long", "Far", "End"] {
+            bench.press(name);
+        }
+        assert_eq!(bench.app().state, start);
+        bench.press("Long");
+        bench.key(Shortcut::Command, Key::A);
+        bench.type_text("0.5");
+        bench.press("Far");
+        bench.key(Shortcut::Command, Key::A);
+        bench.type_text("7");
+        bench.press("End");
+        assert_eq!(bench.app().state, (start.0, 0.5, 7));
     });
-    for _ in 0..12 {
-        bench.key(Shortcut::Plain, Key::Tab);
-    }
-    for name in ["Tiny", "Long", "Far", "End"] {
-        bench.press(name);
-    }
-    assert_eq!(bench.app().state, start);
-    bench.press("Long");
-    bench.key(Shortcut::Command, Key::A);
-    bench.type_text("0.5");
-    bench.press("Far");
-    bench.key(Shortcut::Command, Key::A);
-    bench.type_text("7");
-    bench.press("End");
-    assert_eq!(bench.app().state, (start.0, 0.5, 7));
 }
 
 #[test]
 fn a_button_drops_a_menu_that_the_keyboard_walks() {
-    use crate::components::menu::{MenuRow, RowMark};
-    use crate::surface::Ink;
-    let mut bench = Setup::new().page((Vec::new(), true), |(chosen, only), ctx| {
-        ctx.body(false, |ui| {
-            let why = only.then_some("It is the last one.");
-            let items = [
-                Item::Heading("Scene"),
-                Item::action("rename", "Rename"),
-                MenuRow::new("red", "Red")
-                    .mark(RowMark::Dot(Ink::DANGER))
-                    .chosen(true)
-                    .into(),
-                Item::More("Move to", vec![Item::action("far", "Far away")]),
-                Item::Separator,
-                MenuRow::new("delete", "Delete").grave().unless(why).into(),
-            ];
-            ui.row(|ui| {
-                ui.button(60.0, "Before");
-                chosen.extend(ui.menu("scene", &items, |ui| ui.button(90.0, "Actions")));
+    on_each(|setup| {
+        use crate::components::menu::{MenuRow, RowMark};
+        use crate::surface::Ink;
+        let mut bench = setup().page((Vec::new(), true), |(chosen, only), ctx| {
+            ctx.body(false, |ui| {
+                let why = only.then_some("It is the last one.");
+                let items = [
+                    Item::Heading("Scene"),
+                    Item::action("rename", "Rename"),
+                    MenuRow::new("red", "Red")
+                        .mark(RowMark::Dot(Ink::DANGER))
+                        .chosen(true)
+                        .into(),
+                    Item::More("Move to", vec![Item::action("far", "Far away")]),
+                    Item::Separator,
+                    MenuRow::new("delete", "Delete").grave().unless(why).into(),
+                ];
+                ui.row(|ui| {
+                    ui.button(60.0, "Before");
+                    chosen.extend(ui.menu("scene", &items, |ui| ui.button(90.0, "Actions")));
+                });
             });
         });
+        let opener = bench.part("Actions").rect;
+        assert!(!bench.has("Rename"));
+        bench.press("Actions");
+        let row = bench.part("Rename");
+        assert_eq!(row.kind, Kind::MenuItem);
+        assert!(row.rect.y >= opener.bottom(), "{row:?} {opener:?}");
+        assert!((row.rect.x - opener.x).abs() < 30.0, "{row:?} {opener:?}");
+        assert!(bench.shows("SCENE") || bench.shows("Scene"));
+        assert_eq!(bench.part("Red").on, Some(true));
+        bench.press("Delete");
+        assert!(bench.shows("It is the last one."));
+        assert_eq!(bench.app().state.0, Vec::<String>::new());
+        bench.press("Rename");
+        assert_eq!(bench.app().state.0, ["rename"]);
+        assert!(!bench.has("Rename"));
+        bench.press("Actions");
+        bench.press("Actions");
+        assert!(!bench.has("Rename"), "pressed again, it closes");
+        // From the keyboard, all of it.
+        bench.app_mut().state.1 = false;
+        bench.focus("Actions");
+        bench.key(Shortcut::Plain, Key::Enter);
+        let on = |bench: &Bench<_>| bench.focused().map(|part| part.name.clone());
+        let mut met = Vec::new();
+        for key in [Key::ArrowDown, Key::Tab, Key::ArrowDown, Key::ArrowDown] {
+            met.extend(on(&bench));
+            bench.key(Shortcut::Plain, key);
+        }
+        assert_eq!(met, ["Rename", "Red", "Move to", "Delete"]);
+        assert_eq!(on(&bench).as_deref(), Some("Rename"), "round again");
+        bench.key(Shortcut::Plain, Key::ArrowUp);
+        bench.key(Shortcut::Plain, Key::Enter);
+        assert_eq!(bench.app().state.0, ["rename", "delete"]);
+        assert_eq!(on(&bench).as_deref(), Some("Actions"));
+        bench.key(Shortcut::Plain, Key::Enter);
+        bench.key(Shortcut::Plain, Key::ArrowDown);
+        bench.key(Shortcut::Plain, Key::ArrowDown);
+        bench.key(Shortcut::Plain, Key::Enter);
+        assert_eq!(on(&bench).as_deref(), Some("Far away"));
+        bench.key(Shortcut::Plain, Key::Enter);
+        assert_eq!(bench.app().state.0.last().map(String::as_str), Some("far"));
+        assert!(!bench.has("Rename"));
     });
-    let opener = bench.part("Actions").rect;
-    assert!(!bench.has("Rename"));
-    bench.press("Actions");
-    let row = bench.part("Rename");
-    assert_eq!(row.kind, Kind::MenuItem);
-    assert!(row.rect.y >= opener.bottom(), "{row:?} {opener:?}");
-    assert!((row.rect.x - opener.x).abs() < 30.0, "{row:?} {opener:?}");
-    assert!(bench.shows("SCENE") || bench.shows("Scene"));
-    assert_eq!(bench.part("Red").on, Some(true));
-    bench.press("Delete");
-    assert!(bench.shows("It is the last one."));
-    assert_eq!(bench.app().state.0, Vec::<String>::new());
-    bench.press("Rename");
-    assert_eq!(bench.app().state.0, ["rename"]);
-    assert!(!bench.has("Rename"));
-    bench.press("Actions");
-    bench.press("Actions");
-    assert!(!bench.has("Rename"), "pressed again, it closes");
-    // From the keyboard, all of it.
-    bench.app_mut().state.1 = false;
-    bench.focus("Actions");
-    bench.key(Shortcut::Plain, Key::Enter);
-    let on = |bench: &Bench<_>| bench.focused().map(|part| part.name.clone());
-    let mut met = Vec::new();
-    for key in [Key::ArrowDown, Key::Tab, Key::ArrowDown, Key::ArrowDown] {
-        met.extend(on(&bench));
-        bench.key(Shortcut::Plain, key);
-    }
-    assert_eq!(met, ["Rename", "Red", "Move to", "Delete"]);
-    assert_eq!(on(&bench).as_deref(), Some("Rename"), "round again");
-    bench.key(Shortcut::Plain, Key::ArrowUp);
-    bench.key(Shortcut::Plain, Key::Enter);
-    assert_eq!(bench.app().state.0, ["rename", "delete"]);
-    assert_eq!(on(&bench).as_deref(), Some("Actions"));
-    bench.key(Shortcut::Plain, Key::Enter);
-    bench.key(Shortcut::Plain, Key::ArrowDown);
-    bench.key(Shortcut::Plain, Key::ArrowDown);
-    bench.key(Shortcut::Plain, Key::Enter);
-    assert_eq!(on(&bench).as_deref(), Some("Far away"));
-    bench.key(Shortcut::Plain, Key::Enter);
-    assert_eq!(bench.app().state.0.last().map(String::as_str), Some("far"));
-    assert!(!bench.has("Rename"));
 }
 
 #[test]
@@ -620,134 +656,142 @@ fn a_dialog_keeps_the_keyboard_and_is_heard_by_name() {
 
 #[test]
 fn a_picture_marks_a_menu_row_and_shows_large_in_a_tip() {
-    use crate::app::hosted::Image;
-    use crate::components::menu::{MenuRow, RowMark};
-    let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).expect("two pixels");
-    let mut bench = Setup::new().page(image, |image, ctx| {
-        ctx.body(false, |ui| {
-            let items = [MenuRow::new("pen", "Pen")
-                .mark(RowMark::Picture(image))
-                .into()];
-            ui.menu("add", &items, |ui| ui.button(90.0, "Add"));
-            ui.tip_picture(rect_of(40.0, 200.0, 30.0, 30.0), "A pen", image, 160.0);
+    on_each(|setup| {
+        use crate::app::hosted::Image;
+        use crate::components::menu::{MenuRow, RowMark};
+        let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).expect("two pixels");
+        let mut bench = setup().page(image, |image, ctx| {
+            ctx.body(false, |ui| {
+                let items = [MenuRow::new("pen", "Pen")
+                    .mark(RowMark::Picture(image))
+                    .into()];
+                ui.menu("add", &items, |ui| ui.button(90.0, "Add"));
+                ui.tip_picture(rect_of(40.0, 200.0, 30.0, 30.0), "A pen", image, 160.0);
+            });
         });
+        assert!(bench.pictures().is_empty());
+        bench.press("Add");
+        let row = bench.part("Pen").rect;
+        let [mark] = bench.pictures() else {
+            panic!("{:?}", bench.pictures());
+        };
+        // Not stretched, and inside its row.
+        assert!((mark.rect.width - 2.0 * mark.rect.height).abs() < 0.01);
+        assert!(mark.rect.x >= row.x && mark.rect.right() < row.right());
+        bench.press("Add");
+        assert!(bench.pictures().is_empty());
+        bench.point_at(Point::new(50.0, 210.0));
+        for _ in 0..4 {
+            bench.step_after(0.5);
+        }
+        assert!(bench.shows("A pen"));
+        let [large] = bench.pictures() else {
+            panic!("{:?}", bench.pictures());
+        };
+        assert_eq!((large.rect.width, large.rect.height), (160.0, 80.0));
     });
-    assert!(bench.pictures().is_empty());
-    bench.press("Add");
-    let row = bench.part("Pen").rect;
-    let [mark] = bench.pictures() else {
-        panic!("{:?}", bench.pictures());
-    };
-    // Not stretched, and inside its row.
-    assert!((mark.rect.width - 2.0 * mark.rect.height).abs() < 0.01);
-    assert!(mark.rect.x >= row.x && mark.rect.right() < row.right());
-    bench.press("Add");
-    assert!(bench.pictures().is_empty());
-    bench.point_at(Point::new(50.0, 210.0));
-    for _ in 0..4 {
-        bench.step_after(0.5);
-    }
-    assert!(bench.shows("A pen"));
-    let [large] = bench.pictures() else {
-        panic!("{:?}", bench.pictures());
-    };
-    assert_eq!((large.rect.width, large.rect.height), (160.0, 80.0));
 }
 
 #[test]
 fn pictures_fingers_keys_and_the_screen_are_the_benchs_too() {
-    use crate::app::hosted::Image;
-    use crate::surface::Pictures;
-    #[derive(Default)]
-    struct Stage {
-        image: Option<Image>,
-        zoom: f32,
-        full: bool,
-        down: Vec<bool>,
-        pressed: usize,
-    }
-    let state = Stage {
-        image: Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).map(Image::crisp),
-        zoom: 1.0,
-        ..Stage::default()
-    };
-    let mut bench = Setup::new().page(state, |stage, ctx| {
-        stage.full = ctx.fullscreen();
-        let moves = ctx.key_moves();
-        stage.down.extend(moves.iter().map(|moved| moved.down));
-        ctx.body(false, |ui| {
-            stage.pressed += usize::from(ui.button(80.0, "Copy"));
-            if let Some(image) = &stage.image {
-                let at = rect_of(40.0, 100.0, 60.0, 30.0);
-                stage.zoom *= ui.grab_target(at, "Picture").zoom;
-                ui.image_at(at, image);
-                if stage.pressed == 1 {
-                    stage.pressed += 1;
-                    ctx.copy_image(image);
+    on_each(|setup| {
+        use crate::app::hosted::Image;
+        use crate::surface::Pictures;
+        #[derive(Default)]
+        struct Stage {
+            image: Option<Image>,
+            zoom: f32,
+            full: bool,
+            down: Vec<bool>,
+            pressed: usize,
+        }
+        let state = Stage {
+            image: Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).map(Image::crisp),
+            zoom: 1.0,
+            ..Stage::default()
+        };
+        let mut bench = setup().page(state, |stage, ctx| {
+            stage.full = ctx.fullscreen();
+            let moves = ctx.key_moves();
+            stage.down.extend(moves.iter().map(|moved| moved.down));
+            ctx.body(false, |ui| {
+                stage.pressed += usize::from(ui.button(80.0, "Copy"));
+                if let Some(image) = &stage.image {
+                    let at = rect_of(40.0, 100.0, 60.0, 30.0);
+                    stage.zoom *= ui.grab_target(at, "Picture").zoom;
+                    ui.image_at(at, image);
+                    if stage.pressed == 1 {
+                        stage.pressed += 1;
+                        ctx.copy_image(image);
+                    }
                 }
-            }
+            });
         });
+        let [picture] = bench.pictures() else {
+            panic!("{:?}", bench.pictures());
+        };
+        assert_eq!(picture.rect, rect_of(40.0, 100.0, 60.0, 30.0));
+        assert!(picture.crisp);
+        let part = bench.part("Copy");
+        bench.press_aloud(&part);
+        let copied = bench.copied_image().map(Image::pixels);
+        assert_eq!(copied, Some(&[255, 0, 0, 255, 0, 0, 255, 255][..]));
+        bench.point_at(Point::new(60.0, 110.0));
+        bench.pinch(1.5);
+        assert!((bench.app().state.zoom - 1.5).abs() < 0.01);
+        bench.app_mut().state.down.clear();
+        bench.key_down(Key::A);
+        assert_eq!(bench.app().state.down, [true]);
+        bench.key_up(Key::A);
+        assert_eq!(bench.app().state.down, [true, false]);
+        assert!(!bench.app().state.full);
+        bench.fullscreen(true);
+        assert!(bench.app().state.full);
+        assert!(bench
+            .font_families()
+            .values()
+            .any(|fonts| !fonts.is_empty()));
     });
-    let [picture] = bench.pictures() else {
-        panic!("{:?}", bench.pictures());
-    };
-    assert_eq!(picture.rect, rect_of(40.0, 100.0, 60.0, 30.0));
-    assert!(picture.crisp);
-    let part = bench.part("Copy");
-    bench.press_aloud(&part);
-    let copied = bench.copied_image().map(Image::pixels);
-    assert_eq!(copied, Some(&[255, 0, 0, 255, 0, 0, 255, 255][..]));
-    bench.point_at(Point::new(60.0, 110.0));
-    bench.pinch(1.5);
-    assert!((bench.app().state.zoom - 1.5).abs() < 0.01);
-    bench.app_mut().state.down.clear();
-    bench.key_down(Key::A);
-    assert_eq!(bench.app().state.down, [true]);
-    bench.key_up(Key::A);
-    assert_eq!(bench.app().state.down, [true, false]);
-    assert!(!bench.app().state.full);
-    bench.fullscreen(true);
-    assert!(bench.app().state.full);
-    assert!(bench
-        .font_families()
-        .values()
-        .any(|fonts| !fonts.is_empty()));
 }
 
 #[test]
 fn frames_come_as_far_apart_as_a_test_says() {
-    let mut bench = Setup::new().page(0.0_f64, |time, ctx| *time = ctx.now());
-    let start = bench.app().state;
-    for _ in 0..30 {
-        bench.step_after(1.0 / 30.0);
-    }
-    assert!((bench.app().state - start - 1.0).abs() < 1e-6);
+    on_each(|setup| {
+        let mut bench = setup().page(0.0_f64, |time, ctx| *time = ctx.now());
+        let start = bench.app().state;
+        for _ in 0..30 {
+            bench.step_after(1.0 / 30.0);
+        }
+        assert!((bench.app().state - start - 1.0).abs() < 1e-6);
+    });
 }
 
 #[test]
 fn keys_held_within_one_frame_and_the_end_are_told() {
-    struct Keys(
-        Vec<(Key, bool)>,
-        std::sync::Arc<std::sync::atomic::AtomicBool>,
-    );
-    impl App for Keys {
-        fn frame(&mut self, ctx: &Context<'_>) {
-            let moves = ctx.key_moves();
-            let down = moves.iter().filter(|moved| moved.down);
-            self.0.extend(down.map(|moved| (moved.key, moved.shift)));
+    on_each(|setup| {
+        struct Keys(
+            Vec<(Key, bool)>,
+            std::sync::Arc<std::sync::atomic::AtomicBool>,
+        );
+        impl App for Keys {
+            fn frame(&mut self, ctx: &Context<'_>) {
+                let moves = ctx.key_moves();
+                let down = moves.iter().filter(|moved| moved.down);
+                self.0.extend(down.map(|moved| (moved.key, moved.shift)));
+            }
+            fn on_exit(&mut self) {
+                self.1.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
         }
-        fn on_exit(&mut self) {
-            self.1.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-    }
-    let ended = std::sync::Arc::default();
-    let mut bench = Setup::new().start(|_| Keys(Vec::new(), std::sync::Arc::clone(&ended)));
-    assert_eq!(bench.focused(), None);
-    bench.at_once(|bench| {
-        bench.key(Shortcut::Shift, Key::A);
-        bench.key(Shortcut::Plain, Key::B);
+        let ended = std::sync::Arc::default();
+        let mut bench = setup().start(|_| Keys(Vec::new(), std::sync::Arc::clone(&ended)));
+        assert_eq!(bench.focused(), None);
+        bench.at_once(|bench| {
+            bench.key(Shortcut::Shift, Key::A);
+            bench.key(Shortcut::Plain, Key::B);
+        });
+        assert_eq!(bench.app().0, [(Key::A, true), (Key::B, false)]);
+        bench.exit();
+        assert!(ended.load(std::sync::atomic::Ordering::Relaxed));
     });
-    assert_eq!(bench.app().0, [(Key::A, true), (Key::B, false)]);
-    bench.exit();
-    assert!(ended.load(std::sync::atomic::Ordering::Relaxed));
 }

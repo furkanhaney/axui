@@ -57,6 +57,12 @@ pub fn notice(core: &Core, notice: &Notice<'_>) -> bool {
         pane.flow.room.width = width;
         let pad = (f32::from(Pad::Panel.pt()), f32::from(Pad::Snug.pt()));
         let ground = |brush: &Brush<'_>, rect: Rect| ground(brush, rect, notice.error.is_some());
+        // By its name it is read out as it comes.
+        let name = match notice.error {
+            Some(error) => format!("{error}: {}", notice.message),
+            None => notice.message.to_owned(),
+        };
+        core.with(|s| s.call(own, &name));
         pane.tell(own, |said| {
             said.role = Some(Role::Status);
             said.live = true;

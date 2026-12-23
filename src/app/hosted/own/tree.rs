@@ -1,8 +1,10 @@
 //! The page as the system's assistive technology reads it. It is made of what
-//! every part of a frame said of itself, in the order they were drawn.
+//! every part of a frame said of itself, in the order they were drawn. Only
+//! what is not as it was the time before is told again, as a page may hold
+//! thousands of rows of words.
 use super::asks::{actions, row_id};
 use super::core::{Id, Kind, Region, State, ROOT};
-use super::said::Said;
+use super::said::{Said, Script};
 use crate::surface::Rect;
 use crate::text::unicode::Row;
 use accesskit::{
@@ -10,90 +12,137 @@ use accesskit::{
     TreeUpdate,
 };
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// The whole tree of the frame drawn last.
+#[cfg(any(test, feature = "accesskit"))]
 pub fn tree(s: &State, title: &str) -> TreeUpdate {
-    let mut seen = HashSet::from([ROOT]);
-    let heard = |region: &&Region| {
-        let silent = region.name.is_empty() && region.said == Said::default();
-        let ground = matches!(region.kind, Kind::Label | Kind::Ground);
-        !(silent && ground || region.said.unheard)
-    };
-    // `raise` may have moved a region to answer the pointer first.
-    let mut regions: Vec<&Region> = s.regions.iter().filter(heard).collect();
-    regions.sort_by_key(|region| region.place);
-    regions.retain(|region| seen.insert(region.id));
+    Known::default().news(s, title)
+}
 
-    let mut children: HashMap<Id, Vec<NodeId>> = HashMap::new();
-    for region in &regions {
-        // What stands in a part that is not heard is heard where that stands.
-        let parent = Some(region.parent).filter(|id| seen.contains(id));
-        let inside = children.entry(parent.unwrap_or(ROOT)).or_default();
-        inside.push(NodeId(region.id));
-    }
+/// What the system has been told. Start with an empty one whenever it begins
+/// to listen: it then knows nothing.
+#[derive(Default)]
+pub struct Known {
+    nodes: HashMap<NodeId, Node>,
+    /// The rows of parts that keep theirs, which are told apart from the nodes
+    /// so that none has to be made for one that stays.
+    rows: HashMap<Id, Rc<Vec<Row>>>,
+}
+impl Known {
+    /// What changed since the last call in the tree of the frame drawn last.
+    pub fn news(&mut self, s: &State, title: &str) -> TreeUpdate {
+        let mut known = std::mem::take(self);
+        let mut news = Vec::new();
+        let mut tell = |id: NodeId, node: Node| {
+            let old = known.nodes.remove(&id);
+            if old.as_ref() != Some(&node) {
+                news.push((id, node.clone()));
+            }
+            self.nodes.insert(id, node);
+        };
+        let mut seen = HashSet::from([ROOT]);
+        let heard = |region: &&Region| {
+            let silent = region.name.is_empty() && region.said == Said::default();
+            let ground = matches!(region.kind, Kind::Label | Kind::Ground);
+            !(silent && ground || region.said.unheard)
+        };
+        // `raise` may have moved a region to answer the pointer first.
+        let mut regions: Vec<&Region> = s.regions.iter().filter(heard).collect();
+        regions.sort_by_key(|region| region.place);
+        regions.retain(|region| seen.insert(region.id));
 
-    let mut root = Node::new(Role::Window);
-    root.set_label(title);
-    root.set_bounds(bounds(s.window()));
-    root.set_transform(Affine::scale(f64::from(s.scale)));
-    root.set_children(children.remove(&ROOT).unwrap_or_default());
-    let mut nodes = vec![(NodeId(ROOT), root)];
-    for region in regions {
-        let mut node = node(region);
-        let mut inside = children.remove(&region.id).unwrap_or_default();
-        let rows = rows(region, &mut node);
-        inside.extend(rows.iter().map(|(id, _)| *id));
-        node.set_children(inside);
-        nodes.push((NodeId(region.id), node));
-        nodes.extend(rows);
-    }
-    let focus = s.focus().map(|id| {
-        let at = s.regions.iter().find(|region| region.id == id);
-        at.and_then(|region| region.said.at)
-            .filter(|at| seen.contains(at))
-            .unwrap_or(id)
-    });
-    TreeUpdate {
-        nodes,
-        tree: Some(Tree::new(NodeId(ROOT))),
-        focus: NodeId(focus.filter(|id| seen.contains(id)).unwrap_or(ROOT)),
+        let mut children: HashMap<Id, Vec<NodeId>> = HashMap::new();
+        for region in &regions {
+            // What stands in a part that is not heard is heard where that stands.
+            let parent = Some(region.parent).filter(|id| seen.contains(id));
+            let inside = children.entry(parent.unwrap_or(ROOT)).or_default();
+            inside.push(NodeId(region.id));
+        }
+
+        let mut root = Node::new(Role::Window);
+        root.set_label(title);
+        root.set_bounds(bounds(s.window()));
+        root.set_transform(Affine::scale(f64::from(s.scale)));
+        root.set_children(children.remove(&ROOT).unwrap_or_default());
+        tell(NodeId(ROOT), root);
+        let mut kept = Vec::new();
+        for &region in &regions {
+            let mut node = node(region);
+            let mut inside = children.remove(&region.id).unwrap_or_default();
+            if let Some(script) = &region.said.script {
+                inside.extend(told_rows(region, script, &mut node));
+                kept.push((region.id, script.rows.clone()));
+            } else if node.role() == Role::Label && !region.name.is_empty() {
+                // A label's rows are not kept, so it is one.
+                let Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                } = region.whole;
+                let words = Row::plain(&region.name, 0, [x, y, width, height]);
+                let id = row_id(region.id, 0);
+                inside.push(id);
+                tell(id, row(&words));
+            }
+            node.set_children(inside);
+            tell(NodeId(region.id), node);
+        }
+        for (part, rows) in kept {
+            let old = known.rows.get(&part);
+            if !old.is_some_and(|old| Rc::ptr_eq(old, &rows)) {
+                for (at, words) in rows.iter().enumerate() {
+                    let old = old.and_then(|old| old.get(at));
+                    if !old.is_some_and(|old| old.sounds_like(words)) {
+                        news.push((row_id(part, at), row(words)));
+                    }
+                }
+            }
+            self.rows.insert(part, rows);
+        }
+        let focus = s.focus().map(|id| {
+            let at = s.regions.iter().find(|region| region.id == id);
+            at.and_then(|region| region.said.at)
+                .filter(|at| seen.contains(at))
+                .unwrap_or(id)
+        });
+        TreeUpdate {
+            nodes: news,
+            tree: Some(Tree::new(NodeId(ROOT))),
+            focus: NodeId(focus.filter(|id| seen.contains(id)).unwrap_or(ROOT)),
+        }
     }
 }
 
-/// The words of a part as the rows that they stand in, for who goes through
-/// them letter by letter. Says of `node` where the caret is.
-fn rows(region: &Region, node: &mut Node) -> Vec<(NodeId, Node)> {
-    if let Some(script) = &region.said.script {
-        if let Some((from, at)) = script.chosen {
-            let place = |byte| {
-                let (row, letter) = script.at(byte);
-                TextPosition {
-                    node: row_id(region.id, row),
-                    character_index: letter,
-                }
-            };
-            node.set_text_selection(TextSelection {
-                anchor: place(from),
-                focus: place(at),
-            });
-        }
-        let rows = script.rows.iter().enumerate();
-        return rows
-            .map(|(at, words)| (row_id(region.id, at), row(words)))
-            .collect();
+/// The names of the rows that the words of a part stand in, for who goes
+/// through them letter by letter. Says of `node` where they are and where the
+/// caret is.
+fn told_rows(region: &Region, script: &Script, node: &mut Node) -> Vec<NodeId> {
+    // Its rows count from the corner of its words, and then so must it.
+    let (x, y) = script.corner;
+    let whole = region.whole;
+    node.set_transform(Affine::translate((f64::from(x), f64::from(y))));
+    node.set_bounds(bounds(Rect {
+        x: whole.x - x,
+        y: whole.y - y,
+        ..whole
+    }));
+    if let Some((from, at)) = script.chosen {
+        let place = |byte| {
+            let (row, letter) = script.at(byte);
+            TextPosition {
+                node: row_id(region.id, row),
+                character_index: letter,
+            }
+        };
+        node.set_text_selection(TextSelection {
+            anchor: place(from),
+            focus: place(at),
+        });
     }
-    if node.role() != Role::Label || region.name.is_empty() {
-        return Vec::new();
-    }
-    // A label's rows are not kept, so it is one.
-    let Rect {
-        x,
-        y,
-        width,
-        height,
-    } = region.whole;
-    let words = Row::plain(&region.name, 0, [x, y, width, height]);
-    vec![(row_id(region.id, 0), row(&words))]
+    let rows = 0..script.rows.len();
+    rows.map(|at| row_id(region.id, at)).collect()
 }
 
 fn row(words: &Row) -> Node {

@@ -388,8 +388,7 @@ fn a_field_on_a_sheet_that_opens_has_the_keyboard_and_gives_it_back() {
     page(&mut form.bench, &[]);
     let typed_in = page(&mut form.bench, &typed("a.vcf"));
     assert_eq!(typed_in, (String::new(), "a.vcf".into(), true));
-    // The first Escape ends the typing, the second closes the sheet.
-    assert!(page(&mut form.bench, &[key(ESC)]).2);
+    // Escape ends the typing and closes the sheet at once.
     assert!(!page(&mut form.bench, &[key(ESC)]).2);
     assert_eq!(page(&mut form.bench, &typed("n")).0, "n");
 }

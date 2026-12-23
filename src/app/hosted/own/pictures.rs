@@ -1,5 +1,6 @@
 //! An app's own images and meshes, kept as the rasteriser wants them for as
 //! long as the app keeps them.
+use super::brush::{overlap, Brush};
 use super::cards;
 use super::colors;
 use super::facets::{Corner, Facets};
@@ -39,6 +40,34 @@ fn picture_of(image: &Image) -> Arc<Picture> {
 
 pub fn image(pane: &Pane<'_>, rect: Rect, image: &Image, part: Rect, radius: f32) {
     pane.brush().picture(rect, picture_of(image), part, radius);
+}
+
+/// The size of all of `image` when it is as large as fits in `room`.
+fn fitted(image: &Image, room: (f32, f32)) -> (f32, f32) {
+    let (width, height) = image.size();
+    let (width, height) = (width as f32, height as f32);
+    let times = (room.0 / width).min(room.1 / height);
+    (width * times, height * times)
+}
+/// All of `image` in the middle of `room`, as large as fits.
+pub fn whole(brush: &Brush<'_>, room: Rect, image: &Image) {
+    let (width, height) = fitted(image, (room.width, room.height));
+    let place = Rect::centered(room.center(), width, height);
+    brush.picture(place, picture_of(image), WHOLE, Radius::Inset.pt());
+}
+
+/// A tip with a picture under its title, fitted in a square of `side`.
+pub fn tip(pane: &Pane<'_>, rect: Rect, title: &str, image: &Image, side: f32) {
+    let seen = overlap(rect, pane.clip);
+    pane.core.with(|s| {
+        if s.over(seen).is_none() {
+            return;
+        }
+        s.tip(rect, title);
+        if s.tip.as_ref().is_some_and(|(of, _)| *of == rect) {
+            s.tip_shows = Some((rect, picture_of(image), fitted(image, (side, side))));
+        }
+    });
 }
 
 /// A button with a small picture on it, or a letter until there is one.

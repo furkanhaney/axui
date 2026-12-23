@@ -5,11 +5,11 @@ use super::brush::Brush;
 use super::core::{id, Core, Id, Kind, Region, Response};
 use super::flow::Flow;
 use super::prose::{self, Piece};
-use super::said::Said;
-use super::text::Face;
+use super::said::{Said, Script};
+use super::text::{Face, Run};
 use crate::app::hosted::backend::Draw;
 use crate::design::palette::Color;
-use crate::surface::{Point, Rect};
+use crate::surface::{Point, Rect, Side};
 
 /// How opaque a part that is switched off is.
 const OFF: f32 = 0.5;
@@ -87,6 +87,12 @@ impl<'a> Pane<'a> {
         let id = self.next_id();
         (id, self.sense_as(id, rect, kind, name, clear))
     }
+    /// [`Pane::sense`] for a part that the page put at `rect` itself, which
+    /// takes that place.
+    pub fn stand(&mut self, rect: Rect, kind: Kind, name: &str, clear: bool) -> (Id, Response) {
+        self.flow.stand(rect);
+        self.sense(rect, kind, name, clear)
+    }
     /// [`Pane::sense`] for a part that has an id of its own.
     pub fn sense_as(&self, id: Id, rect: Rect, kind: Kind, name: &str, clear: bool) -> Response {
         let region = Region {
@@ -105,6 +111,21 @@ impl<'a> Pane<'a> {
             said: Said::default(),
         };
         self.core.with(|s| s.region(region, self.clip))
+    }
+
+    /// Words on the page, which are heard row by row. The run starts at `x`.
+    pub fn label(&mut self, rect: Rect, words: &str, run: &Run, x: f32) {
+        let (own, _) = self.sense(rect, Kind::Label, words, true);
+        // What was shortened is heard whole, and then its rows say too little.
+        if let Some(rows) = run.rows.as_ref().filter(|_| *run.words == *words) {
+            let script = Script {
+                rows: rows.clone(),
+                corner: (x, rect.y),
+                chosen: None,
+                chooses: false,
+            };
+            self.tell(own, |said| said.script = Some(script));
+        }
     }
 
     /// Says more of a part that is on the page.
@@ -139,8 +160,18 @@ impl<'a> Pane<'a> {
             prose::show(self, face, &[Piece::plain(words, color)], false);
             return;
         }
+        let line = brush.lay_out(face, "", None).height;
+        let run = if self.flow.centres() && run.height > 1.5 * line {
+            let brush = Brush {
+                side: Side::Middle,
+                ..self.brush()
+            };
+            brush.lay_out(face, words, Some(run.width))
+        } else {
+            run
+        };
         let rect = self.flow.place(run.width, run.height);
-        self.sense(rect, Kind::Label, words, true);
+        self.label(rect, words, &run, rect.x);
         brush.put(&run, Point::new(rect.x, rect.y), color);
     }
 }
