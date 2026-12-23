@@ -470,3 +470,131 @@ fn going_through_a_number_does_not_change_it() {
     bench.press("End");
     assert_eq!(bench.app().state, (start.0, 0.5, 7));
 }
+
+#[test]
+fn a_button_drops_a_menu_that_the_keyboard_walks() {
+    use crate::components::menu::{MenuRow, RowMark};
+    use crate::surface::Ink;
+    let mut bench = Setup::new().page((Vec::new(), true), |(chosen, only), ctx| {
+        ctx.body(false, |ui| {
+            let why = only.then_some("It is the last one.");
+            let items = [
+                Item::Heading("Scene"),
+                Item::action("rename", "Rename"),
+                MenuRow::new("red", "Red")
+                    .mark(RowMark::Dot(Ink::DANGER))
+                    .chosen(true)
+                    .into(),
+                Item::More("Move to", vec![Item::action("far", "Far away")]),
+                Item::Separator,
+                MenuRow::new("delete", "Delete").grave().unless(why).into(),
+            ];
+            ui.row(|ui| {
+                ui.button(60.0, "Before");
+                chosen.extend(ui.menu("scene", &items, |ui| ui.button(90.0, "Actions")));
+            });
+        });
+    });
+    let opener = bench.part("Actions").rect;
+    assert!(!bench.has("Rename"));
+    bench.press("Actions");
+    let row = bench.part("Rename");
+    assert_eq!(row.kind, Kind::MenuItem);
+    assert!(row.rect.y >= opener.bottom(), "{row:?} {opener:?}");
+    assert!((row.rect.x - opener.x).abs() < 30.0, "{row:?} {opener:?}");
+    assert!(bench.shows("SCENE") || bench.shows("Scene"));
+    assert_eq!(bench.part("Red").on, Some(true));
+    bench.press("Delete");
+    assert!(bench.shows("It is the last one."));
+    assert_eq!(bench.app().state.0, Vec::<String>::new());
+    bench.press("Rename");
+    assert_eq!(bench.app().state.0, ["rename"]);
+    assert!(!bench.has("Rename"));
+    bench.press("Actions");
+    bench.press("Actions");
+    assert!(!bench.has("Rename"), "pressed again, it closes");
+    // From the keyboard, all of it.
+    bench.app_mut().state.1 = false;
+    bench.focus("Actions");
+    bench.key(Shortcut::Plain, Key::Enter);
+    let on = |bench: &Bench<_>| bench.focused().map(|part| part.name.clone());
+    let mut met = Vec::new();
+    for key in [Key::ArrowDown, Key::Tab, Key::ArrowDown, Key::ArrowDown] {
+        met.extend(on(&bench));
+        bench.key(Shortcut::Plain, key);
+    }
+    assert_eq!(met, ["Rename", "Red", "Move to", "Delete"]);
+    assert_eq!(on(&bench).as_deref(), Some("Rename"), "round again");
+    bench.key(Shortcut::Plain, Key::ArrowUp);
+    bench.key(Shortcut::Plain, Key::Enter);
+    assert_eq!(bench.app().state.0, ["rename", "delete"]);
+    assert_eq!(on(&bench).as_deref(), Some("Actions"));
+    bench.key(Shortcut::Plain, Key::Enter);
+    bench.key(Shortcut::Plain, Key::ArrowDown);
+    bench.key(Shortcut::Plain, Key::ArrowDown);
+    bench.key(Shortcut::Plain, Key::Enter);
+    assert_eq!(on(&bench).as_deref(), Some("Far away"));
+    bench.key(Shortcut::Plain, Key::Enter);
+    assert_eq!(bench.app().state.0.last().map(String::as_str), Some("far"));
+    assert!(!bench.has("Rename"));
+}
+
+#[test]
+fn pictures_fingers_keys_and_the_screen_are_the_benchs_too() {
+    use crate::app::hosted::Image;
+    use crate::surface::Pictures;
+    #[derive(Default)]
+    struct Stage {
+        image: Option<Image>,
+        zoom: f32,
+        full: bool,
+        down: Vec<bool>,
+        pressed: usize,
+    }
+    let state = Stage {
+        image: Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).map(Image::crisp),
+        zoom: 1.0,
+        ..Stage::default()
+    };
+    let mut bench = Setup::new().page(state, |stage, ctx| {
+        stage.full = ctx.fullscreen();
+        let moves = ctx.key_moves();
+        stage.down.extend(moves.iter().map(|moved| moved.down));
+        ctx.body(false, |ui| {
+            stage.pressed += usize::from(ui.button(80.0, "Copy"));
+            if let Some(image) = &stage.image {
+                let at = rect_of(40.0, 100.0, 60.0, 30.0);
+                stage.zoom *= ui.grab_target(at, "Picture").zoom;
+                ui.image_at(at, image);
+                if stage.pressed == 1 {
+                    stage.pressed += 1;
+                    ctx.copy_image(image);
+                }
+            }
+        });
+    });
+    let [picture] = bench.pictures() else {
+        panic!("{:?}", bench.pictures());
+    };
+    assert_eq!(picture.rect, rect_of(40.0, 100.0, 60.0, 30.0));
+    assert!(picture.crisp);
+    let part = bench.part("Copy");
+    bench.press_aloud(&part);
+    let copied = bench.copied_image().map(Image::pixels);
+    assert_eq!(copied, Some(&[255, 0, 0, 255, 0, 0, 255, 255][..]));
+    bench.point_at(Point::new(60.0, 110.0));
+    bench.pinch(1.5);
+    assert!((bench.app().state.zoom - 1.5).abs() < 0.01);
+    bench.app_mut().state.down.clear();
+    bench.key_down(Key::A);
+    assert_eq!(bench.app().state.down, [true]);
+    bench.key_up(Key::A);
+    assert_eq!(bench.app().state.down, [true, false]);
+    assert!(!bench.app().state.full);
+    bench.fullscreen(true);
+    assert!(bench.app().state.full);
+    assert!(bench
+        .font_families()
+        .values()
+        .any(|fonts| !fonts.is_empty()));
+}

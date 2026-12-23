@@ -557,6 +557,14 @@ pub trait Parts: Pictures {
         menu: &[Item<'_>],
         draw: Draw<'_>,
     ) -> Handled;
+    /// `draw` answers whether what it drew was pressed, which opens `items`
+    /// under it. Answers the id of the chosen one.
+    fn menu(
+        &mut self,
+        id: &str,
+        items: &[Item<'_>],
+        draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
+    ) -> Option<String>;
     fn piece(
         &mut self,
         piece: Piece<'_>,

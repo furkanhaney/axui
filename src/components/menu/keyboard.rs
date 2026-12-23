@@ -1,5 +1,5 @@
 //! Keyboard ownership for the existing egui menu widgets.
-use super::{Fit, Item, Menu};
+use super::{Fit, Item, Menu, MenuRow};
 
 #[derive(Clone, Default)]
 pub(crate) struct Keyboard {
@@ -99,7 +99,8 @@ impl Keyboard {
                     Item::Action {
                         id, enabled: true, ..
                     }
-                    | Item::Toggle { id, .. } => Some((*id).to_owned()),
+                    | Item::Toggle { id, .. }
+                    | Item::Row(MenuRow { id, why: None, .. }) => Some((*id).to_owned()),
                     _ => None,
                 });
             if action.is_some() {
@@ -148,7 +149,9 @@ fn first(items: &[Item<'_>]) -> Option<usize> {
 fn enabled(item: &Item<'_>) -> bool {
     matches!(
         item,
-        Item::Action { enabled: true, .. } | Item::Toggle { .. }
+        Item::Action { enabled: true, .. }
+            | Item::Toggle { .. }
+            | Item::Row(MenuRow { why: None, .. })
     )
 }
 fn next(items: &[Item<'_>], current: Option<usize>, backwards: bool) -> Option<usize> {

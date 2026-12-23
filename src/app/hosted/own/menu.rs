@@ -39,6 +39,16 @@ pub fn rows(
     core.on_layer(layer::MENU, || draw(core, own, name, items, corner, around))
 }
 
+/// The rows of a menu's own menus follow their heading.
+fn flatten<'a, 'b>(items: &'a [Item<'b>], flat: &mut Vec<&'a Item<'b>>) {
+    for item in items {
+        flat.push(item);
+        if let Item::More(_, inner) = item {
+            flatten(inner, flat);
+        }
+    }
+}
+
 fn draw(
     core: &Core,
     own: Id,
@@ -47,7 +57,10 @@ fn draw(
     corner: Point,
     around: Rect,
 ) -> Picked {
-    let height = |item: &Item<'_>| match item {
+    let mut flat = Vec::new();
+    flatten(items, &mut flat);
+    let items = flat;
+    let height = |item: &&Item<'_>| match item {
         Item::Separator => RULE,
         _ => ROW,
     };
@@ -79,7 +92,7 @@ fn draw(
             x: rect.x + PAD,
             y,
             width: WIDTH - 2.0 * PAD,
-            height: height(item),
+            height: height(&item),
         };
         y = row.bottom();
         let (id, label, enabled) = match item {
@@ -93,18 +106,31 @@ fn draw(
                 id, label, enabled, ..
             } => (id, label, *enabled),
             Item::Toggle { id, label, .. } => (id, label, true),
+            Item::Row(line) => (&line.id, &line.label, line.why.is_none()),
+            Item::Heading(words) | Item::More(words, _) => {
+                let at = Point::new(row.x + PAD, row.center().y);
+                brush.text(at, START, Token::Overline, words, pal.fg_dim);
+                continue;
+            }
         };
         pane.enabled = enabled;
         let (own, response) = core.inside(ground, || pane.sense(row, Kind::Button, label, false));
         let (role, on, keys) = match item {
             Item::Toggle { on, .. } => (Role::MenuItemCheckBox, Some(*on), None),
             Item::Action { shortcut, .. } => (Role::MenuItem, None, shortcut.as_deref()),
-            Item::Separator => (Role::MenuItem, None, None),
+            Item::Row(line) => match line.chosen {
+                Some(chosen) => (Role::MenuItemRadio, Some(chosen), line.keys),
+                None => (Role::MenuItem, None, line.keys),
+            },
+            _ => (Role::MenuItem, None, None),
         };
         core.with(|s| s.mark(on));
         pane.tell(own, |said| {
             said.role = Some(role);
             said.keys = keys.map(str::to_owned);
+            if let Item::Row(line) = item {
+                said.about = line.why.map(str::to_owned);
+            }
         });
         let brush = pane.brush();
         if response.hover.is_some() || response.focused {
@@ -165,7 +191,22 @@ pub fn context(core: &Core, part: Id, response: &Response, items: &[Item<'_>]) -
         return None;
     }
     core.with(|s| s.say(part, |said| said.menu = true));
-    if let Some(at) = response.other_click {
+    open(core, part, response.other_click, items)
+}
+
+/// The menu under the part that was `pressed`, with its corner at `corner`.
+pub fn dropped(
+    core: &Core,
+    part: Id,
+    pressed: bool,
+    corner: Point,
+    items: &[Item<'_>],
+) -> Option<String> {
+    open(core, part, pressed.then_some(corner), items)
+}
+
+fn open(core: &Core, part: Id, asked: Option<Point>, items: &[Item<'_>]) -> Option<String> {
+    if let Some(at) = asked {
         core.with(|s| s.context = Some((part, at)));
     }
     let at = core.with(|s| s.context.filter(|(on, _)| *on == part))?.1;

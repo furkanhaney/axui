@@ -1,9 +1,10 @@
 //! The bench on the desktop's toolkit, and how any backend's description of
 //! the page becomes [`Part`]s.
 use super::{
-    rect_of, Act, Did, Drawn, Driver, Guest, Kind, Layer, Mouse, Painted, Part, Seen, Values,
+    rect_of, Act, Did, Drawn, Driver, Guest, Kind, Layer, Mouse, Painted, Part, Picture, Seen,
+    Values,
 };
-use crate::app::hosted::{App, Host, Hosted, Key, Registration, Shortcut};
+use crate::app::hosted::{App, Host, Hosted, Image, Key, Registration, Shortcut};
 use crate::app::runtime::hosting::{HostContext, HostedApp};
 use crate::app::runtime::{AppSpec, Harness, KitApp, Shelled};
 use crate::components::menu::Item;
@@ -55,6 +56,7 @@ pub(super) struct Desktop {
     guest: Guest,
     pointer: egui::Pos2,
     focused: bool,
+    fullscreen: bool,
 }
 
 fn context() -> egui::Context {
@@ -76,6 +78,7 @@ fn desktop(ctx: egui::Context, window: Window, kept: Kept) -> Desktop {
         guest: Guest(()),
         pointer: egui::Pos2::ZERO,
         focused: true,
+        fullscreen: false,
     }
 }
 
@@ -133,6 +136,8 @@ impl Desktop {
                     Mouse::Main => egui::PointerButton::Primary,
                     Mouse::Other => egui::PointerButton::Secondary,
                     Mouse::Middle => egui::PointerButton::Middle,
+                    Mouse::Back => egui::PointerButton::Extra1,
+                    Mouse::Forward => egui::PointerButton::Extra2,
                 },
                 pressed,
                 modifiers,
@@ -145,6 +150,8 @@ impl Desktop {
             Act::Key(key, pressed) => return self.strike(key, pressed, input),
             Act::Text(text) => egui::Event::Text(text),
             Act::Paste(text) => egui::Event::Paste(text),
+            Act::Pinch(factor) => egui::Event::Zoom(factor),
+            Act::Press(own) => ask(Action::Click, own),
             Act::Reveal(own) => ask(Action::ScrollIntoView, own),
             Act::Focus(own) => ask(Action::Focus, own),
             Act::Drop(files) => {
@@ -159,6 +166,12 @@ impl Desktop {
                 self.focused = matches!(act, Act::Activate);
                 input.focused = self.focused;
                 egui::Event::WindowFocused(self.focused)
+            }
+            Act::Fullscreen(on) => {
+                self.fullscreen = on;
+                let root = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+                root.fullscreen = Some(on);
+                return;
             }
             Act::AskToClose => {
                 let root = input.viewports.entry(egui::ViewportId::ROOT).or_default();
@@ -221,13 +234,16 @@ pub(super) fn fit_faults(tree: &TreeUpdate, size: (f32, f32)) -> Vec<String> {
 
 impl Desktop {
     fn input(&self, size: (f32, f32), now: f64) -> egui::RawInput {
-        egui::RawInput {
+        let mut input = egui::RawInput {
             screen_rect: Some(screen(size)),
             time: Some(now),
             predicted_dt: 1.0 / 60.0,
             focused: self.focused,
             ..Default::default()
-        }
+        };
+        let root = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+        root.fullscreen = Some(self.fullscreen);
+        input
     }
 }
 
@@ -244,13 +260,13 @@ impl<A: 'static> Driver<A> for Desktop {
             Window::Page(page) => page.update(ctx, frame),
             Window::Barred(bar) => eframe::App::update(&mut **bar, ctx, frame),
         });
-        seen(out, asked)
+        seen(&self.ctx, out, asked)
     }
     fn behind(&mut self, size: (f32, f32), now: f64) -> Seen {
         let input = self.input(size, now);
         let page = self.window.page_mut();
         let out = self.ctx.run(input, |ctx| page.background_tick(ctx));
-        seen(out, false)
+        seen(&self.ctx, out, false)
     }
     fn in_front(&mut self) {
         self.window.page_mut().on_activate(&self.ctx);
@@ -282,13 +298,28 @@ impl<A: 'static> Driver<A> for Desktop {
         let items = menus.iter().flat_map(|menu| &menu.items);
         let named = items.filter_map(|item| match item {
             Item::Action { id, .. } | Item::Toggle { id, .. } => Some(id.to_string()),
-            Item::Separator => None,
+            Item::Row(row) => Some(row.id.to_owned()),
+            Item::Separator | Item::Heading(_) | Item::More(..) => None,
         });
         named.collect()
     }
     fn has_letter(&self, style: Token, letter: char) -> bool {
         let font = style.font_id();
         self.ctx.fonts_mut(|fonts| fonts.has_glyph(&font, letter))
+    }
+    fn font_families(&self) -> BTreeMap<String, Vec<String>> {
+        let families = self
+            .ctx
+            .fonts_mut(|fonts| fonts.definitions().families.clone());
+        let named = families.into_iter().map(|(family, fonts)| {
+            let name = match family {
+                egui::FontFamily::Proportional => "Proportional".to_owned(),
+                egui::FontFamily::Monospace => "Monospace".to_owned(),
+                egui::FontFamily::Name(name) => name.to_string(),
+            };
+            (name, fonts)
+        });
+        named.collect()
     }
     fn dirty(&self) -> bool {
         self.window.page().dirty()
@@ -301,12 +332,15 @@ impl<A: 'static> Driver<A> for Desktop {
     }
 }
 
-fn seen(out: egui::FullOutput, asked: bool) -> Seen {
+fn seen(ctx: &egui::Context, out: egui::FullOutput, asked: bool) -> Seen {
+    let mut copied = None;
     let mut did = Vec::new();
     for command in out.platform_output.commands {
         did.push(match command {
             egui::OutputCommand::CopyText(text) => Did::Copied(text),
             egui::OutputCommand::CopyImage(image) => {
+                let pixels = image.pixels.iter().flat_map(|p| p.to_srgba_unmultiplied());
+                copied = Image::new(image.width(), image.height(), pixels.collect());
                 Did::CopiedImage(image.width(), image.height())
             }
             egui::OutputCommand::OpenUrl(open) => Did::Opened(open.url),
@@ -331,8 +365,10 @@ fn seen(out: egui::FullOutput, asked: bool) -> Seen {
         did.push(Did::Closed);
     }
     let (mut drawn, mut painted, mut layers) = (Vec::new(), Vec::new(), Vec::new());
+    let mut pictures = Vec::new();
     for egui::epaint::ClippedShape { clip_rect, shape } in &out.shapes {
         words(shape, *clip_rect, &mut drawn);
+        images(ctx, shape, *clip_rect, painted.len(), &mut pictures);
         boxes(shape, *clip_rect, &mut painted);
         cover(shape, *clip_rect, &mut layers);
     }
@@ -341,6 +377,8 @@ fn seen(out: egui::FullOutput, asked: bool) -> Seen {
         parts: tree.as_ref().map(parts).unwrap_or_default(),
         drawn,
         painted,
+        pictures,
+        copied,
         layers,
         tree,
         did,
@@ -357,7 +395,7 @@ fn place(r: egui::Rect) -> Rect {
 fn boxes(shape: &egui::Shape, clip: egui::Rect, painted: &mut Vec<Painted>) {
     match shape {
         egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| boxes(shape, clip, painted)),
-        egui::Shape::Rect(shape) => {
+        egui::Shape::Rect(shape) if shape.brush.is_none() => {
             let ink = |color: egui::Color32| Some(color.to_srgba_unmultiplied());
             let filled = shape.fill != egui::Color32::TRANSPARENT;
             painted.push(Painted {
@@ -370,6 +408,38 @@ fn boxes(shape: &egui::Shape, clip: egui::Rect, painted: &mut Vec<Painted>) {
             });
         }
         _ => {}
+    }
+}
+
+fn images(
+    ctx: &egui::Context,
+    shape: &egui::Shape,
+    clip: egui::Rect,
+    above: usize,
+    found: &mut Vec<Picture>,
+) {
+    let (texture, rect) = match shape {
+        egui::Shape::Vec(shapes) => {
+            let mut each = shapes.iter();
+            return each.for_each(|shape| images(ctx, shape, clip, above, found));
+        }
+        egui::Shape::Mesh(mesh) => (mesh.texture_id, mesh.calc_bounds()),
+        egui::Shape::Rect(shape) if shape.brush.is_some() => (shape.fill_texture_id(), shape.rect),
+        _ => return,
+    };
+    let textures = ctx.tex_manager();
+    let textures = textures.read();
+    let image = textures.meta(texture);
+    if let Some(image) = image.filter(|image| image.name == "axui-image") {
+        found.push(Picture {
+            own: match texture {
+                egui::TextureId::Managed(id) | egui::TextureId::User(id) => id,
+            },
+            rect: place(rect),
+            clip: place(clip),
+            crisp: image.options.magnification == egui::TextureFilter::Nearest,
+            above,
+        });
     }
 }
 

@@ -410,6 +410,23 @@ impl Parts for Pane<'_> {
     ) -> Handled {
         cards::handle(self, height, (name, chosen), menu, draw)
     }
+    fn menu(
+        &mut self,
+        id: &str,
+        items: &[Item<'_>],
+        draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
+    ) -> Option<String> {
+        let own = super::core::id(self.id, ("menu", id));
+        let before = self.flow.left();
+        let pressed = draw(self);
+        let after = self.flow.left();
+        let under = if after.y > before.y {
+            after.y
+        } else {
+            before.y + self.flow.row()
+        };
+        super::menu::dropped(self.core, own, pressed, Point::new(before.x, under), items)
+    }
     fn piece(
         &mut self,
         piece: Piece<'_>,

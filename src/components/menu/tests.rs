@@ -131,7 +131,7 @@ fn items_carry_their_own_shape() {
     for (item, id) in [(&action, "save"), (&keyed, "quit"), (&toggle, "wrap")] {
         let seen = match item {
             Item::Action { id, .. } | Item::Toggle { id, .. } => *id,
-            Item::Separator => "",
+            _ => "",
         };
         assert_eq!(seen, id);
     }
@@ -152,7 +152,7 @@ fn the_text_rows_are_the_ones_every_text_surface_has_had_since_windows_3() {
         .iter()
         .map(|item| match item {
             Item::Action { id, .. } | Item::Toggle { id, .. } => *id,
-            Item::Separator => "|",
+            _ => "|",
         })
         .collect();
     assert_eq!(
@@ -440,7 +440,7 @@ fn context_toggle_reports_its_displayed_state_through_accesskit() {
     let find_toggled = |tree: &egui::accesskit::TreeUpdate, label: &str| {
         tree.nodes
             .iter()
-            .find(|(_, node)| node.role() == Role::CheckBox && node.label() == Some(label))
+            .find(|(_, node)| node.role() == Role::MenuItemCheckBox && node.label() == Some(label))
             .and_then(|(_, node)| node.toggled())
     };
     let ctx_on = ctx();
@@ -530,7 +530,9 @@ fn bar_toggle_reports_its_displayed_state_through_accesskit() {
     let find_toggled = |tree: &egui::accesskit::TreeUpdate| {
         tree.nodes
             .iter()
-            .find(|(_, node)| node.role() == Role::CheckBox && node.label() == Some("Word wrap"))
+            .find(|(_, node)| {
+                node.role() == Role::MenuItemCheckBox && node.label() == Some("Word wrap")
+            })
             .and_then(|(_, node)| node.toggled())
     };
     assert_eq!(

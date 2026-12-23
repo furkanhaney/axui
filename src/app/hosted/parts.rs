@@ -1273,6 +1273,33 @@ impl Ui<'_> {
     ) -> Handled {
         self.0.handle(height, name, None, menu, &mut once(draw))
     }
+    /// A menu that drops from the button `draw` puts there, whatever kind it is.
+    /// `draw` answers whether it was pressed. `id` tells the page's menus apart.
+    /// Answers the id of the row that was chosen.
+    ///
+    /// ```no_run
+    /// # use axui::app::hosted::Ui;
+    /// use axui::components::menu::{Item, MenuRow};
+    /// # fn page(ui: &mut Ui<'_>, only: Option<&str>) {
+    /// let items = [
+    ///     Item::action("rename", "Rename"),
+    ///     MenuRow::new("delete", "Delete").grave().unless(only).into(),
+    /// ];
+    /// let chosen = ui.menu("scene", &items, |ui| ui.button(90.0, "Actions"));
+    /// if chosen.as_deref() == Some("rename") {}
+    /// # }
+    /// ```
+    pub fn menu(
+        &mut self,
+        id: &str,
+        items: &[Item<'_>],
+        draw: impl FnOnce(&mut Ui<'_>) -> bool,
+    ) -> Option<String> {
+        let mut draw = Some(draw);
+        self.0.menu(id, items, &mut |parts| {
+            draw.take().is_some_and(|draw| draw(&mut Ui(parts)))
+        })
+    }
     /// [`Ui::handle`] for one of a choice, such as the song that is playing.
     /// Show that it is `chosen` in the painting; this only says it aloud.
     pub fn handle_choice(

@@ -2369,6 +2369,15 @@ impl Parts for egui::Ui {
             chosen,
         }
     }
+    fn menu(
+        &mut self,
+        id: &str,
+        items: &[Item<'_>],
+        draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
+    ) -> Option<String> {
+        let opener = self.push_id(("menu", id), |ui| ui.scope(|ui| draw(ui)).inner);
+        components::menu::dropped(&opener.response, opener.inner, items)
+    }
     fn piece(
         &mut self,
         piece: Piece<'_>,
