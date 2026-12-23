@@ -29,13 +29,14 @@ use super::sliders;
 use super::swatch;
 use super::table;
 use super::text::Face;
+use super::work;
 use crate::app::hosted::backend::{
     Amount, Control, Draw, Field, Nest, Parts, Quantity, Reading, Said, Spot, Words,
 };
 use crate::app::hosted::{
-    Captured, Caret, Charted, Chip, Colours, Cursor, Divider, Document, Embedded, FieldResponse,
-    Ground, Handled, Image, Landing, Mesh, Passage, Piece, Row, Slid, Span, SplitPressed,
-    SplitTool, Sweep, Touched, Trace, Waker,
+    Captured, Caret, Charted, Chip, Choice, Colours, Cursor, Divider, Document, Embedded,
+    FieldResponse, Ground, Handled, Image, Landing, Mesh, Opened, Passage, Piece, Row, Slid, Span,
+    SplitPressed, SplitTool, Sweep, Touched, Trace, Waker, Work,
 };
 use crate::components::chart::{ChartSpec, Mode};
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -100,6 +101,9 @@ impl Parts for Pane<'_> {
         colours: Option<Colours<'_>>,
     ) -> bool {
         document::show(self, &shown, text, caret, colours)
+    }
+    fn work_target(&mut self, rect: Rect, name: &str) -> Work {
+        work::target(self, rect, name)
     }
     fn embed(&mut self, rect: Rect, name: &str) -> Embedded {
         capture::embed(self, rect, name)
@@ -434,6 +438,10 @@ impl Parts for Pane<'_> {
         let opener = super::menu::opener(self.core, known);
         super::menu::dropped(self.core, own, pressed, opener, items)
     }
+    fn menu_at(&mut self, name: &str, at: Option<Point>, items: &[Item<'_>]) -> Opened {
+        let own = super::core::id(self.id, ("menu at", name));
+        super::menu::dropped_at(self.core, own, at, items)
+    }
     fn drop_down(
         &mut self,
         name: &str,
@@ -492,14 +500,8 @@ impl Parts for Pane<'_> {
     fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize> {
         controls::segments(self, options)
     }
-    fn choice(
-        &mut self,
-        label: &str,
-        options: &[&str],
-        chosen: Option<usize>,
-        missing: &str,
-    ) -> Option<usize> {
-        choices::choice(self, label, options, chosen, missing, choices::WIDEST)
+    fn choice(&mut self, choice: &Choice<'_>) -> Option<usize> {
+        choices::choice(self, choice, choices::WIDEST)
     }
     fn choice_line(
         &mut self,

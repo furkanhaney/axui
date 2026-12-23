@@ -51,6 +51,52 @@ impl<'a> Chip<'a> {
     }
 }
 
+/// A choice from a list, for [`Ui::choose`].
+#[derive(Clone, Copy, Debug)]
+pub struct Choice<'a> {
+    pub(super) label: &'a str,
+    pub(super) options: &'a [&'a str],
+    pub(super) chosen: Option<usize>,
+    pub(super) missing: &'a str,
+    pub(super) about: &'a [&'a str],
+    pub(super) why: Option<&'a str>,
+}
+
+impl<'a> Choice<'a> {
+    /// `label` is what is chosen, for a screen reader; the closed control shows
+    /// the option that is in effect.
+    #[must_use]
+    pub const fn new(label: &'a str, options: &'a [&'a str], chosen: Option<usize>) -> Self {
+        Self {
+            label,
+            options,
+            chosen,
+            missing: "",
+            about: &[],
+            why: None,
+        }
+    }
+    /// What stands in while none is chosen.
+    #[must_use]
+    pub const fn missing(mut self, missing: &'a str) -> Self {
+        self.missing = missing;
+        self
+    }
+    /// What each option does, in their order, to read before one is chosen.
+    #[must_use]
+    pub const fn about(mut self, about: &'a [&'a str]) -> Self {
+        self.about = about;
+        self
+    }
+    /// While there is a reason `why`, it refuses and says it. It can still be
+    /// reached, so nobody has to guess.
+    #[must_use]
+    pub const fn unless(mut self, why: Option<&'a str>) -> Self {
+        self.why = why;
+        self
+    }
+}
+
 /// Two actions in one capsule, as a sort key and its direction: see
 /// [`Ui::split_tool`].
 #[derive(Clone, Copy, Debug)]

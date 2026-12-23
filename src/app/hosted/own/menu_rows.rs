@@ -1,6 +1,6 @@
 //! The rows of a menu: where they stand, how they look and what is done to them.
 use super::brush::{Brush, END, START};
-use super::controls::{focus_ring, refuse};
+use super::controls::{focus_ring, refuse, say};
 use super::core::{id, layer, Core, Id, Kind, Response};
 use super::flow::Flow;
 use super::menu::{Picked, PAD};
@@ -219,6 +219,14 @@ impl Open<'_> {
             brush.text(end, END, Token::Control, keys, pal.fg_dim);
         }
         pane.enabled = was;
+        if let Item::Row(MenuRow {
+            about: Some(about),
+            why: None,
+            ..
+        }) = item
+        {
+            say(pane, row, &response, about);
+        }
         match item {
             Item::More(..) => {
                 let head = [end.offset(-4.0, -4.0), end, end.offset(-4.0, 4.0)];

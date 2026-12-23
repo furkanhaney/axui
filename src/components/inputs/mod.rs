@@ -207,13 +207,37 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
     missing: Placeholder<'_>,
     choices: impl IntoIterator<Item = (T, &'a str)>,
 ) -> egui::Response {
-    let choices: Vec<_> = choices.into_iter().collect();
+    let choices = choices.into_iter().map(|(value, label)| Offered {
+        value,
+        label,
+        about: "",
+    });
+    choice_of(ui, (id, name, missing), value, choices.collect(), None)
+}
+
+/// One of the values of a [`choice_of`].
+pub(crate) struct Offered<'a, T> {
+    pub value: T,
+    pub label: &'a str,
+    /// What it does, to read before it is chosen.
+    pub about: &'a str,
+}
+
+/// [`choice_field`] whose options may say what they do. With a reason `why` it does
+/// not open, and says it.
+pub(crate) fn choice_of<T: Clone + PartialEq>(
+    ui: &mut egui::Ui,
+    (id, name, missing): (Id<'_>, A11y<'_>, Placeholder<'_>),
+    value: &mut T,
+    choices: Vec<Offered<'_, T>>,
+    why: Option<&str>,
+) -> egui::Response {
     let previous = value.clone();
     let selected_text = |value: &T| {
         choices
             .iter()
-            .find(|(candidate, _)| candidate == value)
-            .map_or(missing.0, |(_, label)| *label)
+            .find(|offered| offered.value == *value)
+            .map_or(missing.0, |offered| offered.label)
     };
     let filter_id = ui.make_persistent_id((id.0, "choice-filter"));
     let mut query = ui
@@ -258,7 +282,7 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
             ],
             stroke,
         );
-        let known = choices.iter().any(|(candidate, _)| candidate == value);
+        let known = choices.iter().any(|offered| offered.value == *value);
         let lane = Rect::from_min_max(
             egui::pos2(rect.left() + pad, rect.top()),
             egui::pos2(chevron.x - 4.0 - pad / 2.0, rect.bottom()),
@@ -277,6 +301,24 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
             if known { pal.fg } else { pal.fg_faint },
         );
     }
+    let told = |response: &egui::Response, enabled: bool, value: &T| {
+        response.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, enabled, name.0);
+            info.current_text_value = Some(selected_text(value).to_owned());
+            info
+        });
+    };
+    if let Some(reason) = why {
+        let state = crate::components::Availability::Blocked(crate::components::Blocked {
+            reason,
+            remediation: None,
+        });
+        let kind = egui::WidgetType::ComboBox;
+        crate::components::gate_widget(ui, &response, name.0, &state, kind);
+        // The gate does not know what is chosen.
+        told(&response, false, value);
+        return response;
+    }
     let frame = {
         let pal = crate::design::palette::current();
         egui::Frame::popup(ui.style())
@@ -285,17 +327,17 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
             .corner_radius(crate::design::geometry::Radius::Surface.pt())
             .inner_margin(crate::design::geometry::Pad::Tight.pt())
     };
+    let list = list_width(ui, width, choices.iter().map(|offered| offered.label));
     let popup = egui::Popup::menu(&response)
         .style(crate::components::menu::popup_style)
         .frame(frame)
         .gap(4.0)
-        .width(list_width(
-            ui,
-            width,
-            choices.iter().map(|(_, label)| *label),
-        ))
+        .width(list)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
+            // The popup would shrink to its options. Its edge is outside its padding.
+            let around = 2.0 * (f32::from(crate::design::geometry::Pad::Tight.pt()) + 1.0);
+            ui.set_width(list - around);
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             if choices.len() > 12 {
                 crate::components::controls::search_field(
@@ -313,8 +355,8 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
                 .show(ui, |ui| {
                     let needle = query.trim().to_lowercase();
                     let mut matches = 0;
-                    for (candidate, label) in &choices {
-                        if !label.to_lowercase().contains(&needle) {
+                    for offered in &choices {
+                        if !offered.label.to_lowercase().contains(&needle) {
                             continue;
                         }
                         matches += 1;
@@ -323,11 +365,15 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
                                 ui.available_width(),
                                 crate::design::geometry::Height::Chip.pt(),
                             ),
-                            egui::Button::selectable(value == candidate, *label),
+                            egui::Button::selectable(*value == offered.value, offered.label),
                         );
+                        crate::components::told::describe_control(&row, offered.about);
                         if row.clicked() {
-                            *value = candidate.clone();
+                            *value = offered.value.clone();
                             ui.close();
+                        }
+                        if !offered.about.is_empty() {
+                            row.on_hover_text(offered.about);
                         }
                     }
                     if matches == 0 {
@@ -344,12 +390,7 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
     response
         .flags
         .set(egui::response::Flags::CHANGED, *value != previous);
-    response.widget_info(|| {
-        let mut info =
-            egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, ui.is_enabled(), name.0);
-        info.current_text_value = Some(selected_text(value).to_owned());
-        info
-    });
+    told(&response, ui.is_enabled(), value);
     crate::components::told::a11y_opens(&response, open);
     crate::components::tooltip(response, name.0)
 }

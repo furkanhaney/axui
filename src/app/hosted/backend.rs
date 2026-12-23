@@ -9,10 +9,10 @@
 //! [`Context`]: super::Context
 //! [`Host`]: super::Host
 use super::{
-    Captured, Caret, Charted, Colours, Cursor, Divider, Document, Edge, Embedded, Entry,
+    Captured, Caret, Charted, Choice, Colours, Cursor, Divider, Document, Edge, Embedded, Entry,
     FieldResponse, Frame, Ground, Handled, Held, Image, Input, Key, KeyMove, Landing, Mesh, Notice,
-    OpenTab, Passage, Piece, Place, Registration, Row, Saved, Shortcut, Span, Sweep, Thing,
-    Touched, Trace, Typed, Waker, Wording,
+    OpenTab, Opened, Passage, Piece, Place, Registration, Row, Saved, Shortcut, Span, Sweep, Thing,
+    Touched, Trace, Typed, Waker, Wording, Work,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
@@ -489,6 +489,7 @@ pub trait Parts: Pictures {
     fn open_url(&self, url: &str);
     fn capture_input(&mut self, rect: Rect, name: &str) -> Captured;
     fn embed(&mut self, rect: Rect, name: &str) -> Embedded;
+    fn work_target(&mut self, rect: Rect, name: &str) -> Work;
     fn document(
         &mut self,
         shown: Document<'_>,
@@ -571,6 +572,7 @@ pub trait Parts: Pictures {
         items: &[Item<'_>],
         draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
     ) -> Option<String>;
+    fn menu_at(&mut self, id: &str, at: Option<Point>, items: &[Item<'_>]) -> Opened;
     /// Answers whether it is open. `draw` answers whether to put it away.
     fn drop_down(
         &mut self,
@@ -607,13 +609,7 @@ pub trait Parts: Pictures {
     fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize>;
     /// A closed list of `options`; `missing` stands in while none is chosen.
     /// Answers the index of a newly chosen one.
-    fn choice(
-        &mut self,
-        label: &str,
-        options: &[&str],
-        chosen: Option<usize>,
-        missing: &str,
-    ) -> Option<usize>;
+    fn choice(&mut self, choice: &Choice<'_>) -> Option<usize>;
     fn choice_line(
         &mut self,
         id: &str,

@@ -34,6 +34,7 @@ pub(crate) mod own;
 mod parts;
 mod registration;
 mod tools;
+mod work;
 use backend::{Control, Field, Keep, Nest, Page, Panel, Parts, Start, Window, Words};
 pub(in crate::app) use desktop::listed;
 pub(crate) use desktop::paint_fitted;
@@ -53,7 +54,8 @@ pub use parts::{
 };
 pub(in crate::app) use registration::Maker;
 pub use registration::{Create, Registration};
-pub use tools::{Chip, SplitPressed, SplitTool};
+pub use tools::{Chip, Choice, SplitPressed, SplitTool};
+pub use work::{Opened, Pull, Work};
 
 pub trait App {
     /// Describes the page and acts on what its parts answer. A page may be

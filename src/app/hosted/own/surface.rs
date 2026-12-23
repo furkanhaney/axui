@@ -131,8 +131,7 @@ impl Pictures for Pane<'_> {
         let above = self.hovering(rect).filter(|_| self.enabled);
         let free = self.core.with(|s| s.stroke().is_none());
         let hover = response.hover.or(above.filter(|_| free));
-        // It has the wheel to itself.
-        let wheel = hover.map_or(0.0, |_| self.core.with(|s| std::mem::take(&mut s.wheel.1)));
+        let wheel = self.wheel(hover);
         self.core.with(|s| {
             let began = s.pressed_now();
             let dragged = s.dragged(id).is_some();
@@ -167,11 +166,18 @@ impl Pictures for Pane<'_> {
 impl Pane<'_> {
     /// A ring inside what is seen of a target that has the keyboard. It is
     /// drawn once the page is, since the page paints the target after this.
-    fn ring_over(&self, rect: Rect, response: &Response) {
+    pub fn ring_over(&self, rect: Rect, response: &Response) {
         if response.focused {
             let seen = overlap(rect, self.clip);
             self.core.with(|s| s.ring = Some((s.layer, seen)));
         }
+    }
+    /// How far the wheel turned over a part, which then has it to itself.
+    pub fn wheel(&self, hover: Option<Point>) -> f32 {
+        if hover.is_none() {
+            return 0.0;
+        }
+        self.core.with(|s| std::mem::take(&mut s.wheel.1))
     }
 }
 

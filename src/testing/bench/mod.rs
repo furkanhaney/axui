@@ -26,6 +26,8 @@ mod own;
 mod part;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod work_tests;
 
 use crate::app::hosted::{App, Context, Host, Image, Key, Registration, Shortcut};
 use crate::app::runtime::{AppSpec, Harness};

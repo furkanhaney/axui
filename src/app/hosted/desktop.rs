@@ -5,10 +5,10 @@ use super::backend::{
     Resident, Said, Spot, Start, Window, Words,
 };
 use super::{
-    App, Button, By, Captured, Caret, Charted, Colours, Context, Cursor, Divider, Document, Edge,
-    Embedded, Entry, FieldResponse, Given, Ground, Handled, Held, Host, Image, Input, Key, KeyMove,
-    Landing, Load, Mesh, Notice, OpenTab, Passage, Piece, Place, Row, Saved, Shortcut, Span, Sweep,
-    Taken, Thing, Touched, Trace, Typed, Ui, Waker,
+    App, Button, By, Captured, Caret, Charted, Choice, Colours, Context, Cursor, Divider, Document,
+    Edge, Embedded, Entry, FieldResponse, Given, Ground, Handled, Held, Host, Image, Input, Key,
+    KeyMove, Landing, Load, Mesh, Notice, OpenTab, Opened, Passage, Piece, Place, Row, Saved,
+    Shortcut, Span, Sweep, Taken, Thing, Touched, Trace, Typed, Ui, Waker, Work,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::{is_guest, HostContext, HostedApp};
@@ -56,6 +56,7 @@ mod nests;
 mod scene;
 mod target;
 mod wheel;
+mod work;
 use layout::with_tabs;
 
 /// How far a drawing may reach past its room, for a border around it.
@@ -1101,7 +1102,9 @@ fn texture_of(ctx: &egui::Context, image: &Image) -> egui::TextureHandle {
     match texture {
         Some((_, texture)) => texture,
         None => {
-            let pixels = color_image(image);
+            let most = ctx.input(|i| i.max_texture_side);
+            let (size, pixels) = image.within(most);
+            let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
             let options = if image.is_crisp() {
                 egui::TextureOptions {
                     magnification: egui::TextureFilter::Nearest,
@@ -1294,6 +1297,9 @@ impl Parts for egui::Ui {
                 wheel: i.raw_scroll_delta.y,
             }
         })
+    }
+    fn work_target(&mut self, r: Rect, name: &str) -> Work {
+        work::target(self, r, name)
     }
     fn embed(&mut self, r: Rect, name: &str) -> Embedded {
         let on = self.is_enabled();
@@ -1902,18 +1908,21 @@ impl Parts for egui::Ui {
     fn segments(&mut self, options: &[(&str, bool)]) -> Option<usize> {
         components::settings::seg_pick(self, options)
     }
-    fn choice(
-        &mut self,
-        label: &str,
-        options: &[&str],
-        chosen: Option<usize>,
-        missing: &str,
-    ) -> Option<usize> {
-        let mut now = chosen;
-        let named = options.iter().enumerate().map(|(i, &name)| (Some(i), name));
-        let (id, name, missing) = (Id(label), A11y(label), Placeholder(missing));
-        components::inputs::choice_field(self, id, &mut now, name, missing, named);
-        now.filter(|_| now != chosen)
+    fn choice(&mut self, choice: &Choice<'_>) -> Option<usize> {
+        let mut now = choice.chosen;
+        let options = choice.options.iter().enumerate().map(|(i, &label)| {
+            let about = choice.about.get(i).copied().unwrap_or_default();
+            components::inputs::Offered {
+                value: Some(i),
+                label,
+                about,
+            }
+        });
+        let options = options.collect();
+        let missing = Placeholder(choice.missing);
+        let names = (Id(choice.label), A11y(choice.label), missing);
+        components::inputs::choice_of(self, names, &mut now, options, choice.why);
+        now.filter(|_| now != choice.chosen)
     }
     fn choice_line(
         &mut self,
@@ -2300,6 +2309,11 @@ impl Parts for egui::Ui {
     ) -> Option<String> {
         let (opener, pressed) = layout::opener(self, ("menu", id), draw);
         components::menu::dropped(&opener, pressed, items)
+    }
+    fn menu_at(&mut self, id: &str, place: Option<Point>, items: &[Item<'_>]) -> Opened {
+        let own = self.id().with(("menu at", id));
+        let (open, chosen) = components::menu::dropped_at(self, own, place.map(at), items);
+        Opened { open, chosen }
     }
     fn drop_down(
         &mut self,

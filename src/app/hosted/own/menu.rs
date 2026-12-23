@@ -5,7 +5,7 @@ use super::flow::Flow;
 use super::menu_rows::Open;
 use super::pane::Pane;
 use crate::app::hosted::backend::Parts;
-use crate::app::hosted::{Key, Shortcut};
+use crate::app::hosted::{Key, Opened, Shortcut};
 use crate::components::menu::Item;
 use crate::design::{geometry::Radius, palette};
 use crate::surface::{Point, Rect};
@@ -126,6 +126,30 @@ pub fn context(core: &Core, part: Id, response: &Response, items: &[Item<'_>]) -
         height: 0.0,
     };
     shown(core, part, from, items)
+}
+
+/// The menu that opens at a point of the page once `at` says where.
+pub fn dropped_at(core: &Core, own: Id, at: Option<Point>, items: &[Item<'_>]) -> Opened {
+    if let Some(at) = at.filter(|_| !items.is_empty()) {
+        core.with(|s| {
+            s.context = Some((own, at));
+            s.again(Duration::ZERO);
+        });
+        opened(core, own);
+    }
+    let mine = || core.with(|s| s.context.filter(|(on, _)| *on == own));
+    let Some((_, from)) = mine() else {
+        return Opened::default();
+    };
+    let from = Rect {
+        x: from.x,
+        y: from.y,
+        width: 0.0,
+        height: 0.0,
+    };
+    let chosen = shown(core, own, from, items);
+    let open = mine().is_some();
+    Opened { open, chosen }
 }
 
 /// The menu under the part at `opener`, which opens it when it is `pressed`, or

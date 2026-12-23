@@ -350,7 +350,7 @@ const BOARD: Rect = Rect {
 #[test]
 fn a_target_is_a_tab_stop_with_a_ring_and_leaves_the_page_every_key() {
     on_each(|setup| {
-        for kind in 0..3 {
+        for kind in 0..4 {
             let state = (kind, false, 0, Vec::new(), Vec::new());
             let mut bench = setup().page(state, |(kind, off, clicks, heard, moves), ctx| {
                 heard.extend(ctx.input());
@@ -359,6 +359,7 @@ fn a_target_is_a_tab_stop_with_a_ring_and_leaves_the_page_every_key() {
                     let click = match *kind {
                         0 => ui.target(BOARD, "Board").click,
                         1 => ui.stroke_target(BOARD, "Board").pressed.map(|p| p.at),
+                        2 => ui.work_target(BOARD, "Board").clicked.map(|c| c.1),
                         _ => ui.grab_target(BOARD, "Board").click,
                     };
                     *clicks += i32::from(click.is_some());
@@ -563,18 +564,18 @@ fn a_row_in_a_low_line_keeps_to_its_height() {
 #[test]
 fn a_grab_target_has_the_wheel_to_itself_and_the_page_still_hears_it() {
     on_each(|setup| {
-        // A grab target or a stroke target, what it was told, what the page
-        // heard before and after it.
-        for grab in [true, false] {
-            let mut bench = setup().page((grab, [0.0; 3]), |(grab, turned), ctx| {
+        // The kind of target, and what the wheel turned as the page heard it
+        // before and after, and as the target was told between those.
+        for kind in ["grab", "work", "stroke"] {
+            let mut bench = setup().page((kind, [0.0; 3]), |(kind, turned), ctx| {
                 turned[0] += ctx.wheel();
                 ctx.body(false, |ui| {
                     ui.scroll("page", 200.0, |ui| {
                         let room = ui.claim(200.0, 150.0);
-                        turned[1] += if *grab {
-                            ui.grab_target(room, "Map").wheel
-                        } else {
-                            ui.stroke_target(room, "Map").wheel
+                        turned[1] += match *kind {
+                            "grab" => ui.grab_target(room, "Map").wheel,
+                            "work" => ui.work_target(room, "Map").wheel,
+                            _ => ui.stroke_target(room, "Map").wheel,
                         };
                         ui.region(200.0, 400.0, |ui| _ = ui.button(80.0, "Below"));
                     });
@@ -594,8 +595,8 @@ fn a_grab_target_has_the_wheel_to_itself_and_the_page_still_hears_it() {
                 "{turned:?}"
             );
             let went = below(&bench) - start;
-            let expected = if grab { 0.0 } else { -40.0 };
-            assert!((went - expected).abs() < 0.6, "{grab}: {went}");
+            let expected = if kind == "stroke" { -40.0 } else { 0.0 };
+            assert!((went - expected).abs() < 0.6, "{kind}: {went}");
         }
     });
 }
@@ -846,4 +847,72 @@ fn a_dialog_keeps_inside_a_narrow_window() {
         assert!(across.x >= 0.0 && across.right() <= 360.0, "{across:?}");
         assert!(across.width > 280.0, "{across:?}");
     });
+}
+
+#[test]
+fn a_choice_says_what_its_options_do_and_why_it_refuses() {
+    use crate::app::hosted::{Choice, Key, Shortcut};
+    on_each(|setup| {
+        let mut bench = setup().page((0, false), |(role, locked), ctx| {
+            let why = locked.then_some("The project is read-only.");
+            ctx.body(false, |ui| {
+                let options = ["Solid", "Edge"];
+                let about = ["Fills its outline.", "Only bounds another part."];
+                let choice = Choice::new("Role", &options, Some(*role));
+                if let Some(now) = ui.choose(choice.about(&about).unless(why)) {
+                    *role = now;
+                }
+            });
+        });
+        bench.press("Role");
+        let edge = bench.part("Edge");
+        assert_eq!(edge.about.as_deref(), Some("Only bounds another part."));
+        bench.press("Edge");
+        assert_eq!(bench.app().state.0, 1);
+        bench.app_mut().state.1 = true;
+        bench.settle();
+        bench.focus("Role");
+        assert!(bench.part("Role").focused);
+        bench.key(Shortcut::Plain, Key::Enter);
+        assert!(!bench.has("Solid"));
+        assert!(bench.shows("The project is read-only."));
+        assert_eq!(bench.part("Role").value.as_deref(), Some("Edge"));
+    });
+}
+
+#[test]
+fn an_open_choice_is_at_least_as_wide_as_its_field() {
+    use crate::app::hosted::Choice;
+    for places in 0..2 {
+        on_each(|setup| {
+            let mut bench = setup().size(900.0, 600.0).page(places, |&mut places, ctx| {
+                let page = |ui: &mut crate::app::hosted::Ui<'_>| {
+                    let options = ["Role: Solid part", "Role: Parent edge"];
+                    let about = ["It fills its outline.", "It only bounds another."];
+                    ui.choose(Choice::new("Role", &options, Some(0)).about(&about));
+                };
+                ctx.body(false, |ui| match places {
+                    0 => page(ui),
+                    _ => ui.wrapped(8.0, |ui| {
+                        for beside in ["Parent", "Role"] {
+                            ui.keyed(beside, |ui| {
+                                ui.line(240.0, 30.0, |ui| {
+                                    ui.column(240.0, |ui| ui.tip("What it is", page));
+                                });
+                            });
+                        }
+                    }),
+                });
+            });
+            let fields = bench.parts().iter().filter(|part| part.name == "Role");
+            let field = fields.last().expect("a field").rect;
+            bench.click(field.center());
+            bench.settle();
+            let row = bench.part("Role: Parent edge").rect;
+            assert!(
+                row.width >= field.width - 16.0,
+                "{places}: {row:?} {field:?}"
+            );
+        });
+    }
 }

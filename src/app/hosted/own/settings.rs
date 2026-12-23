@@ -10,7 +10,7 @@ use super::pane::Pane;
 use super::said::Role;
 use super::text::Face;
 use crate::app::hosted::backend::{Draw, Words};
-use crate::app::hosted::Row;
+use crate::app::hosted::{Choice, Row};
 use crate::components::settings::{LINE_PAD, LINE_ROWS};
 use crate::components::{lerp_color, BAND_CONTROL_H};
 use crate::design::geometry::Radius;
@@ -340,7 +340,8 @@ pub fn choice_line(
         } else {
             let names: Vec<&str> = options.iter().map(|(words, _)| *words).collect();
             let chosen = options.iter().position(|(_, on)| *on);
-            choices::choice(&mut line, label, &names, chosen, "\u{2014}", WIDEST)
+            let choice = Choice::new(label, &names, chosen).missing("\u{2014}");
+            choices::choice(&mut line, &choice, WIDEST)
         }
     });
     let room = Rect {
