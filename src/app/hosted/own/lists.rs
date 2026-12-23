@@ -38,6 +38,10 @@ pub fn row(pane: &mut Pane<'_>, line: &Line<'_>) -> (Id, Response) {
     // The next row touches this one.
     pane.flow.space(-pane.flow.gap.1);
     let (id, response) = pane.sense(rect, Kind::Button, line.label, false);
+    pane.core.with(|s| s.mark(Some(line.selected)));
+    if !line.note.is_empty() {
+        pane.tell(id, |said| said.about = Some(line.note.to_owned()));
+    }
     let t = warmth(pane, id, &response);
     let pal = palette::current();
     let brush = pane.brush();

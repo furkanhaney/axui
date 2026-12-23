@@ -5,6 +5,7 @@ use super::controls::{focus_ring, warmth};
 use super::core::{id, Kind};
 use super::flow::ROW;
 use super::pane::Pane;
+use super::said::{Number, Role};
 use super::text::Face;
 use crate::app::hosted::backend::Reading;
 use crate::design::geometry::Radius;
@@ -24,6 +25,7 @@ pub fn checkbox(pane: &mut Pane<'_>, label: &str, on: &mut bool) -> bool {
         .place(BOX + APART + run.width, ROW.max(run.height));
     let (own, response) = pane.sense(rect, Kind::Button, label, false);
     pane.core.with(|s| s.mark(Some(*on)));
+    pane.tell(own, |said| said.role = Some(Role::CheckBox));
     let t = warmth(pane, own, &response);
     let changed = response.activated();
     *on ^= changed;
@@ -52,7 +54,8 @@ pub fn checkbox(pane: &mut Pane<'_>, label: &str, on: &mut bool) -> bool {
 pub fn spinner(pane: &mut Pane<'_>, label: &str) {
     const POINTS: usize = 20;
     let rect = pane.flow.place(ROW, ROW);
-    pane.sense(rect, Kind::Label, label, true);
+    let (own, _) = pane.sense(rect, Kind::Label, label, true);
+    pane.tell(own, |said| said.role = Some(Role::ProgressIndicator));
     let time = pane.core.with(|s| {
         s.again(Duration::from_millis(16));
         s.now
@@ -76,7 +79,10 @@ pub fn spinner(pane: &mut Pane<'_>, label: &str) {
 pub fn fold(pane: &mut Pane<'_>, title: &str, status: Option<&str>, open: &mut bool) -> bool {
     let rect = pane.flow.place(pane.flow.left().width, ROW);
     let (own, response) = pane.sense(rect, Kind::Button, title, false);
-    pane.core.with(|s| s.mark(Some(*open)));
+    pane.tell(own, |said| {
+        said.open = Some(*open);
+        said.about = status.map(str::to_owned);
+    });
     let t = warmth(pane, own, &response);
     let pal = palette::current();
     let brush = pane.brush();
@@ -116,7 +122,17 @@ pub fn read_out(pane: &Pane<'_>, reading: &Reading<'_>) {
         None => Kind::Label,
     };
     pane.sense_as(part, rect, kind, reading.name, true);
-    if let Some((.., about)) = reading.measured {
+    if let Some((now, full, about)) = reading.measured {
+        pane.tell(part, |said| {
+            said.role = Some(Role::Meter);
+            said.number = Some(Number {
+                now,
+                least: 0.0,
+                most: full,
+                step: 0.0,
+            });
+            said.about = (!about.is_empty()).then(|| about.to_owned());
+        });
         let seen = overlap(rect, pane.clip);
         pane.core.with(|s| {
             if pane.enabled && !about.is_empty() && s.over(seen).is_some() {

@@ -7,6 +7,7 @@ use super::editor::Editor;
 use super::fields::{edit, line};
 use super::flow::{Flow, Way};
 use super::pane::Pane;
+use super::said::{Number, Role};
 use super::text::Face;
 use crate::app::hosted::backend::{Parts as _, Quantity, Words};
 use crate::app::hosted::{Cursor, Key, Shortcut};
@@ -132,6 +133,16 @@ impl Pane<'_> {
                 .within(rect)
                 .text(rect.center(), MIDDLE, face, &words, pal.fg_dim);
         }
+        self.tell(own, |said| {
+            said.role = Some(Role::SpinButton);
+            said.value = Some(words(*value));
+            said.number = Some(Number {
+                now: *value,
+                least: shown.least,
+                most: shown.most,
+                step: shown.step,
+            });
+        });
         *value != before
     }
 

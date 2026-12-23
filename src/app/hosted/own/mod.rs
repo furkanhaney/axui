@@ -1,7 +1,6 @@
 //! A second desktop backend for hosted apps: Axui's own drawing, with no egui
 //! context. Unfinished, behind the `own-backend` feature, and chosen at run
-//! time by `AXUI_BACKEND=own`. It has every part of the interface; what it does
-//! not do yet is tell a screen reader about them.
+//! time by `AXUI_BACKEND=own`.
 //!
 //! From the ground up:
 //!
@@ -25,6 +24,8 @@
 //! - `parts`, `surface` and `page` are the interface apps are written to;
 //! - `shell` is the title bar and what else surrounds every page, with `mark`
 //!   and `switcher` for what its mark opens, and `guests` puts other apps in it;
+//! - `said` is what a part says of itself to who does not see it, and `tree`
+//!   the page made of that;
 //! - `window`, `view`, `keys` and `saved` are the desktop. Only these name a
 //!   windowing library, so the rest can move to a host without one.
 use super::{App, Host};
@@ -83,6 +84,7 @@ mod passages;
 mod pictures;
 mod prose;
 mod raster;
+mod said;
 mod saved;
 mod scroll;
 mod settings;
@@ -99,6 +101,11 @@ mod tabs;
 #[cfg(test)]
 mod tests;
 mod text;
+mod tree;
+#[cfg(test)]
+mod tree_pages;
+#[cfg(test)]
+mod tree_tests;
 mod view;
 mod window;
 

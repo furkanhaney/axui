@@ -6,6 +6,7 @@ use super::core::{id, layer, Id, Kind};
 use super::flow::{Flow, Way};
 use super::menu;
 use super::pane::Pane;
+use super::said::{Number, Role};
 use super::scroll::{self, Bar, Ways};
 use crate::app::hosted::backend::{Draw, Parts};
 use crate::app::hosted::{Cursor, Divider, Ground, Landing, Piece, Row, Sweep, Touched};
@@ -200,6 +201,15 @@ fn edge(pane: &Pane<'_>, part: Rect, divider: Divider<'_>, size: &mut f32) -> Ed
         if *size != before {
             s.again(Duration::ZERO);
         }
+    });
+    pane.tell(own, |said| {
+        said.role = Some(Role::Slider);
+        said.number = Some(Number {
+            now: f64::from(*size),
+            least: f64::from(ends.0),
+            most: f64::from(ends.1),
+            step: 0.0,
+        });
     });
     let held = response.drag.is_some();
     let hot = held || response.hover.is_some();

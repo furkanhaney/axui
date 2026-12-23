@@ -5,6 +5,7 @@ use super::brush::Brush;
 use super::core::{id, Core, Id, Kind, Region, Response};
 use super::flow::Flow;
 use super::prose::{self, Piece};
+use super::said::Said;
 use super::text::Face;
 use crate::app::hosted::backend::Draw;
 use crate::design::palette::Color;
@@ -98,8 +99,17 @@ impl<'a> Pane<'a> {
             focusable: kind.stops(),
             clear,
             chosen: None,
+            whole: rect,
+            parent: 0,
+            place: 0,
+            said: Said::default(),
         };
         self.core.with(|s| s.region(region, self.clip))
+    }
+
+    /// Says more of a part that is on the page.
+    pub fn tell(&self, id: Id, add: impl FnOnce(&mut Said)) {
+        self.core.with(|s| s.say(id, add));
     }
 
     /// Lays `draw` out in a flow of its own and answers it as it ended.

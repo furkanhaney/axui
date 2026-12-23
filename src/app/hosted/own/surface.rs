@@ -6,6 +6,7 @@ use super::facets::{Corner, Facets};
 use super::input::Button;
 use super::pane::Pane;
 use super::raster::around;
+use super::said::Role;
 use super::text::{Face, Run};
 use crate::design::{palette, typography::Token};
 use crate::surface::{
@@ -22,8 +23,11 @@ impl Surface for Pane<'_> {
     fn readout(&mut self, rect: Rect, display: Readout<'_>) {
         /// How far the value stands from the well's bottom.
         const RISE: f32 = 18.0;
-        let name = format!("{}: {}", display.name, display.value);
-        self.sense(rect, Kind::Value, &name, true);
+        let (own, _) = self.sense(rect, Kind::Value, display.name, true);
+        self.tell(own, |said| {
+            said.role = Some(Role::Status);
+            said.value = Some(display.value.to_owned());
+        });
         let pal = palette::current();
         let brush = self.brush();
         brush.fill(rect, display.radius, pal.well);

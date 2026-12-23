@@ -190,7 +190,7 @@ impl Shell {
                 height: Height::Chip.pt(),
             };
             x = chip.right() + GAP;
-            let (_, response) = pane.sense(chip, Kind::Button, menu.label, false);
+            let (own, response) = pane.sense(chip, Kind::Button, menu.label, false);
             let over = response.hover.is_some();
             if response.activated() {
                 self.menu = (self.menu != Some(i)).then_some(i);
@@ -198,6 +198,7 @@ impl Shell {
                 self.menu = Some(i);
             }
             let open = self.menu == Some(i);
+            pane.tell(own, |said| said.open = Some(open));
             let radius = Radius::Inset.pt();
             if open {
                 brush.fill(chip, radius, pal.well);
@@ -250,7 +251,8 @@ impl Shell {
             self.menu = self.menu.filter(|&open| open != list).map(|_| list);
         }
         let name = word(Word::More);
-        let (_, response) = pane.sense(chip, Kind::Button, name, false);
+        let (own, response) = pane.sense(chip, Kind::Button, name, false);
+        pane.tell(own, |said| said.open = Some(self.menu.is_some()));
         if response.activated() {
             self.menu = self.menu.is_none().then_some(list);
         }

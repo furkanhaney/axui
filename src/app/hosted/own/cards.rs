@@ -3,6 +3,7 @@ use super::brush::{Brush, MIDDLE};
 use super::controls::{answer, focus_ring, say, warmth};
 use super::core::{id, Kind, Response};
 use super::pane::Pane;
+use super::said::Role;
 use crate::app::hosted::backend::{Draw, Spot};
 use crate::app::hosted::{Handled, Row};
 use crate::components::menu::Item;
@@ -47,6 +48,8 @@ pub fn picture(
 ) -> bool {
     let rect = pane.flow.place(width, height);
     let (id, response) = pane.sense(rect, Kind::Button, title, false);
+    pane.core.with(|s| s.mark(Some(selected)));
+    pane.tell(id, |said| said.about = Some(about.to_owned()));
     let t = warmth(pane, id, &response);
     let pal = palette::current();
     let brush = pane.brush();
@@ -88,6 +91,9 @@ pub fn painted(
     };
     let response = pane.sense_as(own, rect, Kind::Button, name, false);
     pane.core.with(|s| s.mark(chosen));
+    if chosen.is_some() {
+        pane.tell(own, |said| said.role = Some(Role::RadioButton));
+    }
     let t = warmth(pane, own, &response);
     let brush = pane.brush();
     match spot {

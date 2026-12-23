@@ -7,6 +7,7 @@ use super::fields::{closed, search};
 use super::flow::Flow;
 use super::menu;
 use super::pane::Pane;
+use super::said::Role;
 use super::scroll::{self, Bar, Ways};
 use crate::components::BAND_CONTROL_H;
 use crate::design::geometry::{Height, Pad, Radius};
@@ -43,6 +44,11 @@ pub fn choice(
     closed(&pane.brush(), rect, &response, words, known.is_some());
     let core = pane.core;
     let open = core.with(|s| s.context.is_some_and(|(on, _)| on == own));
+    pane.tell(own, |said| {
+        said.role = Some(Role::ComboBox);
+        said.value = Some(words.to_owned());
+        said.open = Some(open);
+    });
     if !open {
         say(pane, rect, &response, name);
         if response.activated() {
@@ -106,7 +112,8 @@ fn list(
     let rect = place(field, wanted + head + around, window);
     let pal = palette::current();
     let brush = outer.brush();
-    outer.sense(rect, Kind::Ground, name, false);
+    let (ground, _) = outer.sense(rect, Kind::Ground, name, false);
+    outer.tell(ground, |said| said.role = Some(Role::ListBox));
     brush.fill(rect, Radius::Surface.pt(), pal.well);
     brush.outline(rect, Radius::Surface.pt(), 1.0, pal.edge);
     let inside = rect.inset(PAD + 1.0);
@@ -124,7 +131,7 @@ fn list(
     };
     let mut body = Pane::new(core, id(own, "body"), Flow::down(room), true);
     let ways = Ways::down(Bar::Plain);
-    scroll::show(&mut body, id(own, "rows"), room, ways, &mut |pane| {
+    let mut rows = |pane: &mut Pane<'_>| {
         if found.is_empty() {
             let at = Point::new(room.x, room.y + ROW / 2.0);
             let words = "No matching choices";
@@ -135,6 +142,8 @@ fn list(
             // Named for the choice, which keeps it as others are filtered out.
             let part = id(own, ("row", i));
             let response = pane.sense_as(part, rect, Kind::Button, options[i], false);
+            pane.core.with(|s| s.mark(Some(chosen == Some(i))));
+            pane.tell(part, |said| said.role = Some(Role::ListBoxOption));
             let t = warmth(pane, part, &response);
             let brush = pane.brush();
             let radius = Radius::Inset.pt();
@@ -151,6 +160,9 @@ fn list(
                 picked = Picked::Row(i);
             }
         }
+    };
+    core.inside(ground, || {
+        scroll::show(&mut body, id(own, "rows"), room, ways, &mut rows);
     });
     picked
 }

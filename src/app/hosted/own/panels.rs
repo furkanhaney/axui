@@ -4,6 +4,7 @@ use super::brush::{overlap, Brush, Wall};
 use super::core::{id, layer, Core, Id, Kind};
 use super::flow::{Flow, Way, GAP};
 use super::pane::Pane;
+use super::said::Role;
 use super::scroll::{self, Bar, Ways};
 use crate::app::hosted::backend::{Draw, Panel, Parts as _};
 use crate::app::hosted::{Cursor, Edge, Place};
@@ -113,7 +114,9 @@ impl Core {
         let rect = self.take(wall, width);
         self.ground(rect, wall, palette::current().panel);
         let flow = Flow::down(within(rect, pad));
-        draw(&mut Pane::new(self, own, flow, true).clipped(rect));
+        self.group(own, Role::Pane, "", rect, || {
+            draw(&mut Pane::new(self, own, flow, true).clipped(rect));
+        });
     }
 
     /// Places to go, on a well at the left.
@@ -128,7 +131,9 @@ impl Core {
             width: (rect.width - left - pad(Pad::Card)).max(0.0),
             height: (rect.height - top - pad(Pad::Dialog)).max(0.0),
         };
-        draw(&mut Pane::new(self, own, Flow::down(room), true).clipped(rect));
+        self.group(own, Role::Pane, "", rect, || {
+            draw(&mut Pane::new(self, own, Flow::down(room), true).clipped(rect));
+        });
     }
 
     /// A panel down a side that scrolls and whose edge can be dragged.
@@ -143,7 +148,9 @@ impl Core {
             pal.panel
         };
         self.ground(rect, wall, ground);
-        self.column(own, rect, None, true, draw);
+        self.group(own, Role::Pane, "", rect, || {
+            self.column(own, rect, None, true, draw);
+        });
         self.edge(own, rect, wall, (least, most));
     }
 
@@ -182,7 +189,8 @@ impl Core {
         };
         let window = self.with(|s| s.window());
         let mut pane = Pane::new(self, id(own, "edge"), Flow::down(window), true);
-        let (_, response) = pane.sense(grab, Kind::Label, "Resize panel", false);
+        let (edge, response) = pane.sense(grab, Kind::Label, "Resize panel", false);
+        pane.tell(edge, |said| said.role = Some(Role::Splitter));
         if response.hover.is_some() || response.drag.is_some() {
             let cursor = if down {
                 Cursor::ResizeDown
@@ -257,8 +265,9 @@ impl Core {
             let mut pane = Pane::new(self, own, Flow::down(room), true).clipped(window);
             // What is under it does not hear the pointer. It is no ground, as
             // the page does not wait on it and Tab may leave it.
-            pane.sense(overlap(rect, window), Kind::Label, "", false);
-            draw(&mut pane);
+            let seen = overlap(rect, window);
+            pane.sense_as(own, seen, Kind::Label, "", false);
+            self.inside(own, || draw(&mut pane));
             let (width, height) = pane.flow.used();
             self.with(|s| s.measure(own, vec![width, height]));
         });

@@ -282,6 +282,7 @@ impl Parts for Pane<'_> {
                     name,
                     tooltip,
                     kind,
+                    on: None,
                 };
                 controls::tool(self, &tool)
             }
@@ -300,6 +301,7 @@ impl Parts for Pane<'_> {
                     name,
                     tooltip,
                     kind,
+                    on: Some(on),
                 };
                 controls::tool(self, &tool)
             }
@@ -315,6 +317,7 @@ impl Parts for Pane<'_> {
                     name: label,
                     tooltip,
                     kind: kept(on == Some(true)),
+                    on,
                 };
                 controls::tool(self, &tool)
             }
@@ -330,6 +333,7 @@ impl Parts for Pane<'_> {
                     name: label,
                     tooltip,
                     kind,
+                    on: None,
                 };
                 controls::tool(self, &tool)
             }

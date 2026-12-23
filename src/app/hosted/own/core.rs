@@ -12,6 +12,7 @@ use super::editor::{Editor, Typing};
 use super::input::{Button, Cursor, Event, Mods, Press, Side};
 use super::list::Item;
 use super::prose::Passage;
+use super::said::{Role, Said};
 use super::scroll::Scrolled;
 use super::table::Memory;
 use super::text::Text;
@@ -26,6 +27,8 @@ use std::time::Duration;
 
 /// Names a part of the page from one frame to the next.
 pub type Id = u64;
+/// The window itself, around every part.
+pub const ROOT: Id = 0;
 
 pub fn id(parent: Id, part: impl Hash) -> Id {
     let mut hasher = std::hash::DefaultHasher::new();
@@ -46,7 +49,7 @@ pub mod layer {
     pub const FRAME: u8 = 255;
 }
 
-/// What a region is, for tests now and an accessibility tree later.
+/// What a region is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Button,
@@ -70,6 +73,9 @@ pub enum Kind {
     /// The ground of a sheet or menu: it only keeps the pointer from what is
     /// under it.
     Ground,
+    /// Parts that belong together, for who hears the page. The pointer and the
+    /// focus know nothing of it.
+    Group,
 }
 
 impl Kind {
@@ -94,15 +100,20 @@ pub struct Region {
     pub rect: Rect,
     pub layer: u8,
     pub kind: Kind,
-    #[cfg_attr(not(test), allow(dead_code, reason = "for the accessibility tree"))]
     pub name: String,
     pub enabled: bool,
     pub focusable: bool,
     /// The pointer goes through it.
     pub clear: bool,
     /// Whether it is the chosen one, where it is one of a choice.
-    #[cfg_attr(not(test), allow(dead_code, reason = "for the accessibility tree"))]
     pub chosen: Option<bool>,
+    /// All of it, also what is scrolled out of sight.
+    pub whole: Rect,
+    /// The group it stands in.
+    pub parent: Id,
+    /// Its place in the order the page was drawn.
+    pub place: usize,
+    pub said: Said,
 }
 
 impl Region {
@@ -301,6 +312,10 @@ pub struct State {
     /// Another place for the sidebar's file, for tests.
     pub sidebar_file: Option<PathBuf>,
 
+    /// Someone hears the page, so what is said of it may cost something.
+    pub heard_out: bool,
+    /// The groups around the part being drawn, the innermost last.
+    around: Vec<Id>,
     queue: Vec<Event>,
     last: Vec<Region>,
     pointer: Option<Point>,
@@ -392,6 +407,8 @@ impl State {
             context: None,
             filter: String::new(),
             sidebar_file: None,
+            heard_out: false,
+            around: Vec::new(),
             queue: Vec::new(),
             last: Vec::new(),
             pointer: None,
@@ -830,6 +847,32 @@ impl State {
         }
     }
 
+    /// Adds to what is said of a part already on the page.
+    pub fn say(&mut self, id: Id, add: impl FnOnce(&mut Said)) {
+        let found = self.regions.iter_mut().rev().find(|r| r.id == id);
+        if let Some(region) = found {
+            add(&mut region.said);
+        }
+    }
+    /// Names a part whose name was not known when it was put on the page.
+    pub fn call(&mut self, id: Id, name: &str) {
+        if let Some(region) = self.regions.iter_mut().rev().find(|r| r.id == id) {
+            name.clone_into(&mut region.name);
+        }
+    }
+    /// Says of the part put on the page last what its tooltip does, where that
+    /// is more than its name.
+    pub fn about(&mut self, rect: Rect, words: &str) {
+        let last = self.regions.last_mut().filter(|r| r.whole == rect);
+        if let Some(region) = last.filter(|r| r.name != words && !words.is_empty()) {
+            region.said.about.get_or_insert_with(|| words.to_owned());
+        }
+    }
+    /// The part the keyboard is at.
+    pub fn focus(&self) -> Option<Id> {
+        self.focus
+    }
+
     /// Puts a region on the page, as much of it as `clip` shows, and says what
     /// is done to it.
     pub fn region(&mut self, region: Region, clip: Rect) -> Response {
@@ -843,6 +886,9 @@ impl State {
             focusable,
             layer: self.layer,
             rect: overlap(whole, clip),
+            whole,
+            parent: self.around.last().copied().unwrap_or(ROOT),
+            place: self.regions.len(),
             ..region
         });
         if !enabled {
@@ -1091,11 +1137,50 @@ impl Core {
         draw(self);
         self.with(State::finish)
     }
-    /// Runs `draw` with everything it draws on `layer`.
+    /// Runs `draw` with everything it draws on `layer`. What comes over the page
+    /// is in no part of it.
     pub fn on_layer<R>(&self, layer: u8, draw: impl FnOnce() -> R) -> R {
-        let before = self.with(|s| std::mem::replace(&mut s.layer, layer));
+        let (before, around) = self.with(|s| {
+            let layer = std::mem::replace(&mut s.layer, layer);
+            (layer, std::mem::take(&mut s.around))
+        });
         let result = draw();
-        self.with(|s| s.layer = before);
+        self.with(|s| (s.layer, s.around) = (before, around));
+        result
+    }
+    /// Runs `draw` with everything it draws in a group, for who hears the page.
+    pub fn group<R>(
+        &self,
+        id: Id,
+        role: Role,
+        name: &str,
+        rect: Rect,
+        draw: impl FnOnce() -> R,
+    ) -> R {
+        let region = Region {
+            id,
+            rect,
+            layer: 0,
+            kind: Kind::Group,
+            name: name.to_owned(),
+            enabled: true,
+            focusable: false,
+            clear: true,
+            chosen: None,
+            whole: rect,
+            parent: ROOT,
+            place: 0,
+            said: Said::role(role),
+        };
+        self.with(|s| s.region(region, rect));
+        self.inside(id, draw)
+    }
+    /// Runs `draw` with everything it draws in a part that is on the page
+    /// already, for who hears it.
+    pub fn inside<R>(&self, id: Id, draw: impl FnOnce() -> R) -> R {
+        self.with(|s| s.around.push(id));
+        let result = draw();
+        self.with(|s| s.around.pop());
         result
     }
 }

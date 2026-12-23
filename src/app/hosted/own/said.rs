@@ -1,0 +1,66 @@
+//! What a part of the page is to someone who hears it instead of seeing it,
+//! besides its name: its role, what it holds and whether it is on. `tree` hands
+//! all of it to the system.
+pub use accesskit::Role;
+
+/// A number that has two ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Number {
+    pub now: f64,
+    pub least: f64,
+    pub most: f64,
+    /// How far an arrow key moves it; 0 for one that only shows.
+    pub step: f64,
+}
+
+/// How far content is scrolled, and the most it can be, across and down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scroll {
+    pub at: (f32, f32),
+    pub most: (f32, f32),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Said {
+    /// None for the one its kind has anyway.
+    pub role: Option<Role>,
+    /// It is another piece of a part that is heard already.
+    pub unheard: bool,
+    /// What it holds, in words.
+    pub value: Option<String>,
+    pub number: Option<Number>,
+    /// What an empty field shows.
+    pub hint: Option<String>,
+    /// More about it than its name.
+    pub about: Option<String>,
+    /// The keys that do the same.
+    pub keys: Option<String>,
+    /// Whether what it opens is open.
+    pub open: Option<bool>,
+    /// It is there and cannot be used now, though the page is not switched off.
+    pub off: bool,
+    /// Its words can be chosen, not changed.
+    pub fixed: bool,
+    /// What comes into it is said at once.
+    pub live: bool,
+    /// The page behind it waits until it is gone.
+    pub modal: bool,
+    pub scroll: Option<Scroll>,
+    /// How deep it is in a tree, from 1.
+    pub level: Option<usize>,
+    /// The part of it the arrows are at, where they walk its parts and it has
+    /// the keyboard for them all.
+    pub at: Option<super::core::Id>,
+    /// The row of a table, and the column in it.
+    pub cell: Option<(usize, Option<usize>)>,
+    /// The rows and columns of a table.
+    pub table: Option<(usize, usize)>,
+}
+impl Said {
+    pub fn role(role: Role) -> Self {
+        Self {
+            role: Some(role),
+            ..Self::default()
+        }
+    }
+}

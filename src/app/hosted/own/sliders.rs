@@ -3,6 +3,7 @@ use super::brush::{Brush, END, START};
 use super::controls::{focus_ring, warmth};
 use super::core::{id, Id, Kind, Response};
 use super::pane::Pane;
+use super::said::Number;
 use super::text::Face;
 use crate::app::hosted::backend::Amount;
 use crate::app::hosted::{Key, Shortcut};
@@ -58,6 +59,14 @@ fn typed(pane: &Pane<'_>, response: &Response, value: f64, step: f64, ends: (f64
     value
 }
 
+/// Says where a value is, for who hears it.
+fn told(pane: &Pane<'_>, own: Id, number: Number, words: Option<String>) {
+    pane.tell(own, |said| {
+        said.number = Some(number);
+        said.value = words;
+    });
+}
+
 struct Line<'a> {
     label: &'a str,
     ends: (f64, f64),
@@ -99,6 +108,13 @@ fn reading(pane: &mut Pane<'_>, line: &Line<'_>, value: f64) -> (f64, Response) 
         next = next.clamp(least, most);
     }
 
+    let number = Number {
+        now: next,
+        least,
+        most,
+        step: line.step,
+    };
+    told(pane, own, number, Some((line.shown)(next)));
     let part = if span == 0.0 {
         0.0
     } else {
@@ -184,6 +200,16 @@ pub fn position(
     changed
 }
 
+/// One of the steps from 0 to `last`.
+fn of(step: usize, last: usize) -> Number {
+    Number {
+        now: step as f64,
+        least: 0.0,
+        most: last as f64,
+        step: 1.0,
+    }
+}
+
 /// A line that rests only at its stops, with a word under each. Answers a
 /// newly chosen one.
 pub fn stops(
@@ -214,6 +240,7 @@ pub fn stops(
     }
     let next = typed(pane, &response, next, 1.0, (0.0, last as f64));
     let next = (next.clamp(0.0, last as f64) as usize).min(last);
+    told(pane, own, of(next, last), Some(stops[next].1.to_owned()));
 
     let pal = palette::current();
     let brush = pane.brush();
@@ -296,6 +323,7 @@ pub fn places(pane: &mut Pane<'_>, label: &str, at: &mut usize, last: usize) -> 
     }
     let next = typed(pane, &response, next, 1.0, (0.0, last as f64));
     let next = (next.clamp(0.0, last as f64) as usize).min(last);
+    told(pane, own, of(next, last), None);
 
     let pal = palette::current();
     let brush = pane.brush();
