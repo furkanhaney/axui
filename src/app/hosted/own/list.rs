@@ -20,11 +20,15 @@ pub enum Shape {
     Picture(Arc<Picture>, Round, [f32; 4]),
     /// Triangles with a colour at each corner, or wearing a picture.
     Facets(Arc<Facets>),
-    /// A mask and its top left corner. The words are for tests.
+    /// A mask and its top left corner. The words are for a bench.
     Text(
         Rc<Mask>,
         (i32, i32),
-        #[cfg_attr(not(test), allow(dead_code, reason = "read by tests"))] Rc<str>,
+        #[cfg_attr(
+            not(any(test, feature = "accesskit")),
+            allow(dead_code, reason = "read by a bench")
+        )]
+        Rc<str>,
     ),
 }
 impl PartialEq for Shape {

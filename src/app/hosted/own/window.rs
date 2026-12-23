@@ -2,7 +2,7 @@
 //! between.
 use super::core::{Command, Core, Output, Shot};
 use super::editor::Typing;
-use super::guests::{Starting, Stored, Values};
+use super::guests::{self, Starting, Stored};
 use super::input::{Button, Cursor, Event, Press};
 use super::keys;
 use super::saved::{self, Kept};
@@ -10,7 +10,7 @@ use super::shell::Shell;
 use super::text::Text;
 use super::tree::Known;
 use super::view::View;
-use crate::app::hosted::{App, By, Context, Host, Saved, Waker};
+use crate::app::hosted::{App, By, Context, Host, Waker};
 use crate::app::runtime::{AppSpec, Harness};
 use crate::design::{palette, theme::Theme};
 use crate::surface::Point;
@@ -30,14 +30,6 @@ use winit::window::{CursorIcon, Fullscreen, Icon, ImePurpose, Window, WindowAttr
 const FRAME: Duration = Duration::from_millis(16);
 /// Prints how long each frame took, for measuring.
 const TIMES: &str = "AXUI_OWN_TIMES";
-
-/// The earlier of two requests, where there are any.
-fn sooner(a: Option<Duration>, b: Option<Duration>) -> Option<Duration> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (one, other) => one.or(other),
-    }
-}
 
 /// What another thread has for the window.
 pub enum Told {
@@ -213,12 +205,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         let Some(app) = &mut self.app else { return };
         // Over what there is: a guest that is not open now keeps its own.
         let mut values = self.kept.values.clone();
-        let mut saved = Saved(Box::new(Values(&mut values)));
-        app.save(&mut saved);
-        for guest in app.guests() {
-            guest.save(&mut saved);
-        }
-        drop(saved);
+        guests::save(app, &mut values);
         if app.keeps_layout() {
             let layout = self.core.with(|s| saved::layout(s));
             values.insert(saved::LAYOUT.to_owned(), layout);
@@ -235,49 +222,21 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         events.exit();
     }
 
-    /// Describes the page until its parts have the sizes they were laid out
-    /// for, so a half-settled page is never shown.
     fn describe(&mut self) -> Output {
-        const TRIES: usize = 4;
-        let size = self.view.as_ref().map(|view| view.window.inner_size());
-        let (width, height) = size.map_or((0, 0), |size| (size.width, size.height));
-        let maximized = |view: &View| view.window.is_maximized();
-        let maximized = self.view.as_ref().is_some_and(maximized);
-        let full = |view: &View| view.window.fullscreen().is_some();
-        let full = self.view.as_ref().is_some_and(full);
+        let (Some(app), Some(view)) = (&mut self.app, &self.view) else {
+            return Output::default();
+        };
         self.core.with(|s| {
-            s.maximized = maximized;
-            s.fullscreen = full;
+            s.maximized = view.window.is_maximized();
+            s.fullscreen = view.window.fullscreen().is_some();
         });
-        let screen = |view: &View| view.window.scale_factor() as f32;
-        let screen = self.view.as_ref().map_or(1.0, screen);
-        let mut asked = Output::default();
-        for _ in 0..TRIES {
-            let Some(app) = &mut self.app else { break };
-            let scale = screen * self.core.with(|s| s.times);
-            let points = (width as f32 / scale, height as f32 / scale);
-            let now = self.opened.elapsed().as_secs_f64();
-            let shell = &mut self.shell;
-            let output = self
-                .core
-                .frame(points, scale, now, |core| shell.frame(core, app));
-            // What an earlier try asked for still counts.
-            asked = Output {
-                close: asked.close || output.close,
-                agreed: asked.agreed || output.agreed,
-                command: output.command.or(asked.command),
-                title: output.title.or(asked.title),
-                fullscreen: output.fullscreen.or(asked.fullscreen),
-                size: output.size.or(asked.size),
-                links: [asked.links, output.links].concat(),
-                again: sooner(output.again, asked.again.filter(|_| asked.unsettled)),
-                ..output
-            };
-            if !asked.unsettled {
-                break;
-            }
-        }
-        asked
+        let size = view.window.inner_size();
+        let pixels = (size.width as f32, size.height as f32);
+        let screen = view.window.scale_factor() as f32;
+        let now = self.opened.elapsed().as_secs_f64();
+        let shell = &mut self.shell;
+        self.core
+            .settled(pixels, screen, now, |core| shell.frame(core, app))
     }
 
     fn frame(&mut self, events: &ActiveEventLoop) {
@@ -327,7 +286,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
             self.redraw();
         }
         self.next = output.again.map(|delay| start + delay.max(FRAME));
-        if output.close && (output.agreed || self.may_close()) {
+        if output.close && (output.agreed == Some(true) || self.may_close()) {
             events.exit();
         } else if self
             .app
@@ -480,26 +439,17 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
     fn wheel(&self, delta: MouseScrollDelta) {
         /// How far one notch of a wheel goes, in points.
         const NOTCH: f32 = 40.0;
-        let (across, down) = match delta {
-            MouseScrollDelta::LineDelta(across, down) => {
-                self.tell(Event::Turn(By::Lines, across, down));
-                (across * NOTCH, down * NOTCH)
-            }
+        let (by, across, down) = match delta {
+            MouseScrollDelta::LineDelta(across, down) => (By::Lines, across, down),
             MouseScrollDelta::PixelDelta(by) => {
                 let scale = self.scale();
-                let (across, down) = (by.x as f32 / scale, by.y as f32 / scale);
-                self.tell(Event::Turn(By::Points, across, down));
-                (across, down)
+                (By::Points, by.x as f32 / scale, by.y as f32 / scale)
             }
         };
+        let unit = if by == By::Lines { NOTCH } else { 1.0 };
+        self.tell(Event::Turn(by, across, down));
         let mods = keys::mods(self.mods);
-        self.tell(if mods.command {
-            Event::Zoom((down / 200.0).exp())
-        } else if mods.shift {
-            Event::Wheel(across + down, 0.0)
-        } else {
-            Event::Wheel(across, down)
-        });
+        self.tell(Event::rolled(across * unit, down * unit, mods));
     }
 
     fn front(&mut self, front: bool) {

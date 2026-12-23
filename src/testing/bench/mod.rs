@@ -15,7 +15,12 @@
 //! bench.type_text("Milk");
 //! assert!(bench.shows("Milk"));
 //! ```
+//!
+//! With the feature `own-backend`, `AXUI_BACKEND=own` runs it on Axui's own
+//! backend, as it does an app.
 mod desktop;
+#[cfg(feature = "own-backend")]
+mod own;
 mod part;
 #[cfg(test)]
 mod tests;
@@ -119,10 +124,17 @@ pub struct Setup {
     size: Option<(f32, f32)>,
     saved: Values,
     window: Option<AppSpec>,
+    /// Runs it on Axui's own backend, not on the desktop's.
+    #[cfg(feature = "own-backend")]
+    own: bool,
 }
 impl Setup {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            #[cfg(feature = "own-backend")]
+            own: crate::app::hosted::own::wanted(),
+            ..Self::default()
+        }
     }
     /// The window's size in points. It is 1000 by 700 if nothing says so.
     pub fn size(self, width: f32, height: f32) -> Self {
@@ -143,6 +155,10 @@ impl Setup {
     }
     /// Starts the app and draws it until it has settled.
     pub fn start<A: App + 'static>(self, make: impl FnOnce(&Host<'_>) -> A) -> Bench<A> {
+        #[cfg(feature = "own-backend")]
+        if self.own {
+            return Bench::running(own::start(self.saved, self.window, make), self.size);
+        }
         let driver = desktop::start(self.saved, self.window, make);
         Bench::running(Box::new(driver), self.size)
     }
@@ -154,6 +170,11 @@ impl Setup {
         harness: Harness,
         args: Vec<OsString>,
     ) -> Result<Bench<Guest>, String> {
+        #[cfg(feature = "own-backend")]
+        if self.own {
+            let driver = own::open(self.saved, registration.into(), harness, args)?;
+            return Ok(Bench::running(driver, self.size));
+        }
         let driver = desktop::open(self.saved, registration.into(), harness, args)?;
         Ok(Bench::running(Box::new(driver), self.size))
     }

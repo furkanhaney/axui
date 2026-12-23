@@ -5,7 +5,8 @@ use crate::app::hosted::{App, Host, Hosted, Key, Registration, Shortcut};
 use crate::app::runtime::hosting::{HostContext, HostedApp};
 use crate::app::runtime::{AppSpec, Harness, KitApp, Shelled};
 use crate::components::menu::Item;
-use egui::accesskit::{Action, ActionRequest, Node, NodeId, Role, Toggled, TreeUpdate};
+use crate::surface::Rect;
+use egui::accesskit::{Action, ActionRequest, Affine, Node, NodeId, Role, Toggled, TreeUpdate};
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -304,18 +305,38 @@ pub(super) fn parts(tree: &TreeUpdate) -> Vec<Part> {
     let nodes: BTreeMap<NodeId, &Node> = tree.nodes.iter().map(|(id, node)| (*id, node)).collect();
     let mut found = Vec::new();
     let mut waiting = Vec::new();
-    waiting.extend(tree.tree.as_ref().map(|tree| tree.root));
+    // The root turns points into the screen's pixels, and points are wanted.
+    waiting.extend(tree.tree.as_ref().map(|tree| (tree.root, None)));
     let mut met = std::collections::BTreeSet::new();
-    while let Some(id) = waiting.pop() {
+    while let Some((id, around)) = waiting.pop() {
         let Some(node) = nodes.get(&id).filter(|_| met.insert(id)) else {
             continue;
         };
-        waiting.extend(node.children().iter().rev());
-        if !node.is_hidden() {
-            found.push(part(id, node, &nodes, tree.focus));
+        let own = node.transform().copied().unwrap_or_default();
+        let place = around.map_or(Affine::IDENTITY, |around: Affine| around * own);
+        let inside = node.children().iter().rev().map(|&id| (id, Some(place)));
+        waiting.extend(inside);
+        // The rows of a part's words are for who reads letter by letter.
+        if !node.is_hidden() && node.role() != Role::TextRun {
+            let part = part(id, node, &nodes, tree.focus);
+            let rect = placed(part.rect, place);
+            found.push(Part { rect, ..part });
         }
     }
     found
+}
+
+fn placed(rect: Rect, by: Affine) -> Rect {
+    let side = f64::from;
+    let (x, y) = (side(rect.x), side(rect.y));
+    let to = by.transform_rect_bbox(egui::accesskit::Rect::new(
+        x,
+        y,
+        x + side(rect.width),
+        y + side(rect.height),
+    ));
+    let (width, height) = (to.x1 - to.x0, to.y1 - to.y0);
+    rect_of(to.x0 as f32, to.y0 as f32, width as f32, height as f32)
 }
 
 fn part(id: NodeId, node: &Node, nodes: &BTreeMap<NodeId, &Node>, focus: NodeId) -> Part {

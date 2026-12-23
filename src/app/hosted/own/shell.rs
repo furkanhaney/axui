@@ -78,7 +78,7 @@ impl Shell {
         // Asked before the page is drawn, so that its question is on it.
         if core.with(|s| s.out.close) {
             let may = app.may_close();
-            core.with(|s| (s.out.close, s.out.agreed) = (may, may));
+            core.with(|s| (s.out.close, s.out.agreed) = (may, Some(may)));
         }
         app.frame(&Context(core, Some(&guests::Here)));
         self.about(core);
@@ -436,7 +436,7 @@ fn window_buttons(pane: &mut Pane<'_>, x: f32) {
 }
 
 /// The words for what the pointer rests on, under it and inside the window.
-fn tip(core: &Core) {
+pub fn tip(core: &Core) {
     const PAD: f32 = 7.0;
     let Some((rect, words)) = core.with(|s| s.tip.clone()) else {
         return;

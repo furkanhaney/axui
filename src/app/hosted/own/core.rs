@@ -202,8 +202,9 @@ pub struct Output {
     /// Draw again after this long, if nothing happens before.
     pub again: Option<Duration>,
     pub close: bool,
-    /// The app was asked about closing before it drew this frame, and agreed.
-    pub agreed: bool,
+    /// What the app said if it was asked about closing before it drew this
+    /// frame. `close` is only for one that agreed.
+    pub agreed: Option<bool>,
     pub cursor: Cursor,
     pub command: Option<Command>,
     pub title: Option<String>,
@@ -214,6 +215,26 @@ pub struct Output {
     pub links: Vec<String>,
     /// The field that takes what is typed.
     pub typing: Option<Typing>,
+}
+impl Output {
+    /// This frame's, with what an earlier try at the same one asked for.
+    fn after(self, before: Self) -> Self {
+        let again = match (self.again, before.again.filter(|_| before.unsettled)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (one, other) => one.or(other),
+        };
+        Self {
+            close: before.close || self.close,
+            agreed: self.agreed.or(before.agreed),
+            command: self.command.or(before.command),
+            title: self.title.or(before.title),
+            fullscreen: self.fullscreen.or(before.fullscreen),
+            size: self.size.or(before.size),
+            links: [before.links, self.links].concat(),
+            again,
+            ..self
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -1174,6 +1195,28 @@ impl Core {
         self.with(|s| s.start(size, scale, now));
         draw(self);
         self.with(State::finish)
+    }
+    /// Draws a frame of a window with this many pixels until its parts have the
+    /// sizes they were laid out for, so a half-settled page is never shown.
+    /// `screen` is the system's pixels in a point.
+    pub fn settled(
+        &self,
+        pixels: (f32, f32),
+        screen: f32,
+        now: f64,
+        mut draw: impl FnMut(&Self),
+    ) -> Output {
+        const TRIES: usize = 4;
+        let mut asked = Output::default();
+        for _ in 0..TRIES {
+            let scale = screen * self.with(|s| s.times);
+            let points = (pixels.0 / scale, pixels.1 / scale);
+            asked = self.frame(points, scale, now, &mut draw).after(asked);
+            if !asked.unsettled {
+                break;
+            }
+        }
+        asked
     }
     /// Runs `draw` with everything it draws on `layer`. What comes over the page
     /// is in no part of it.

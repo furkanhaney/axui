@@ -30,7 +30,7 @@ mod mesh;
     feature = "own-backend",
     not(any(target_os = "android", target_arch = "wasm32"))
 ))]
-mod own;
+pub(crate) mod own;
 mod parts;
 mod registration;
 use backend::{Control, Field, Keep, Nest, Page, Panel, Parts, Start, Window, Words};

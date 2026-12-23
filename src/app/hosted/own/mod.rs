@@ -27,7 +27,8 @@
 //! - `said` is what a part says of itself to who does not see it, `tree` the
 //!   page made of that, and `asks` what is asked back;
 //! - `window`, `view`, `keys` and `saved` are the desktop. Only these name a
-//!   windowing library, so the rest can move to a host without one.
+//!   windowing library, so the rest can move to a host without one. `still` runs a page
+//!   on that rest alone, for a test.
 use super::{App, Host};
 use crate::app::runtime::{seam, AppSpec, Harness, Seam};
 use std::ffi::OsString;
@@ -40,10 +41,10 @@ mod capture;
 mod cards;
 mod chart;
 mod choices;
-mod clipboard;
+pub(crate) mod clipboard;
 mod colors;
 mod controls;
-mod core;
+pub(crate) mod core;
 mod document;
 #[cfg(test)]
 mod document_tests;
@@ -61,10 +62,10 @@ mod guests;
 #[cfg(test)]
 mod host_tests;
 mod icons;
-mod input;
+pub(crate) mod input;
 mod keys;
 mod level;
-mod list;
+pub(crate) mod list;
 mod listing;
 #[cfg(test)]
 mod listing_tests;
@@ -86,7 +87,7 @@ mod parts;
 mod passages;
 mod pictures;
 mod prose;
-mod raster;
+pub(crate) mod raster;
 mod said;
 mod saved;
 #[cfg(test)]
@@ -98,6 +99,8 @@ mod shell;
 mod side;
 mod sidebar;
 mod sliders;
+#[cfg(feature = "accesskit")]
+pub(crate) mod still;
 mod surface;
 mod swatch;
 #[cfg(test)]
@@ -108,7 +111,7 @@ mod tabs;
 #[cfg(test)]
 mod tests;
 mod text;
-mod tree;
+pub(crate) mod tree;
 #[cfg(test)]
 mod tree_pages;
 #[cfg(test)]
@@ -121,11 +124,15 @@ fn asked(spec: &AppSpec) -> Seam {
     seam(spec, &args)
 }
 
+/// Whether the person asks for this backend.
+pub fn wanted() -> bool {
+    std::env::var_os("AXUI_BACKEND").is_some_and(|name| name == "own")
+}
+
 /// Whether to open the window here. `--help` and the like open none, so they
 /// are left to the usual runner.
 pub fn chosen(spec: &AppSpec) -> bool {
-    let own = std::env::var_os("AXUI_BACKEND").is_some_and(|name| name == "own");
-    own && matches!(asked(spec), Seam::Launch(_))
+    wanted() && matches!(asked(spec), Seam::Launch(_))
 }
 
 pub fn run<A: App + 'static>(

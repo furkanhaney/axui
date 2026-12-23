@@ -161,6 +161,15 @@ impl eframe::Storage for Stored<'_> {
     fn flush(&mut self) {}
 }
 
+/// Has an app save over `values`, and the guests in it.
+pub fn save(app: &mut impl App, values: &mut BTreeMap<String, String>) {
+    let mut saved = Saved(Box::new(Values(values)));
+    app.save(&mut saved);
+    for guest in app.guests() {
+        guest.save(&mut saved);
+    }
+}
+
 /// Values being saved, over the ones from before.
 pub struct Values<'a>(pub &'a mut BTreeMap<String, String>);
 impl Keep for Values<'_> {

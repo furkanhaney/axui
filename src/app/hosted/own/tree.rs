@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// The whole tree of the frame drawn last.
-#[cfg(test)]
+#[cfg(any(test, feature = "accesskit"))]
 pub fn tree(s: &State, title: &str) -> TreeUpdate {
     Known::default().news(s, title)
 }

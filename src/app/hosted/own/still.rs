@@ -1,0 +1,175 @@
+//! A page without its window, for `crate::testing::bench`: what a window does
+//! around the page, for whoever has the events and wants to read the frames.
+use super::core::{Core, Output};
+use super::guests::{self, Here, Starting, Stored, Values};
+use super::shell::{self, Shell};
+use super::text::Text;
+use crate::app::hosted::backend::{Resident, Start as _};
+use crate::app::hosted::{App, Context, Host, Registration, Saved, Waker};
+use crate::app::prefs::Store;
+use crate::app::runtime::{AppSpec, Harness};
+use crate::components::menu::Menu;
+use crate::design::theme::fleet_schema;
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::rc::Rc;
+use std::sync::Arc;
+
+/// What the app saved, by its keys.
+type Kept = BTreeMap<String, String>;
+
+/// What stands in the window.
+pub trait Runs<A> {
+    fn draw(&mut self, core: &Core);
+    fn activate(&mut self, core: &Core);
+    fn may_close(&mut self) -> bool;
+    fn app(&self) -> &A;
+    fn app_mut(&mut self) -> &mut A;
+    fn save(&mut self, values: &mut Kept);
+    fn menus(&self) -> Vec<Menu<'_>>;
+    fn menu(&mut self, id: &str);
+}
+
+/// An app of its own, with the title bar if the test wants one.
+struct Alone<A> {
+    app: A,
+    shell: Option<Shell>,
+}
+impl<A: App> Runs<A> for Alone<A> {
+    fn draw(&mut self, core: &Core) {
+        match &mut self.shell {
+            Some(shell) => shell.frame(core, &mut self.app),
+            None => {
+                self.app.frame(&Context(core, Some(&Here)));
+                shell::tip(core);
+            }
+        }
+    }
+    fn activate(&mut self, core: &Core) {
+        self.app.on_activate(&Context(core, None));
+    }
+    fn may_close(&mut self) -> bool {
+        self.app.may_close()
+    }
+    fn app(&self) -> &A {
+        &self.app
+    }
+    fn app_mut(&mut self) -> &mut A {
+        &mut self.app
+    }
+    fn save(&mut self, values: &mut Kept) {
+        guests::save(&mut self.app, values);
+    }
+    fn menus(&self) -> Vec<Menu<'_>> {
+        self.app.menus()
+    }
+    fn menu(&mut self, id: &str) {
+        self.app.on_menu(id);
+    }
+}
+
+/// A guest, as a host shows it.
+struct Lodged<G> {
+    resident: Box<dyn Resident>,
+    /// What the bench gives for the app it cannot name.
+    guest: G,
+}
+impl<G> Runs<G> for Lodged<G> {
+    fn draw(&mut self, core: &Core) {
+        self.resident.show(&mut Here);
+        shell::tip(core);
+    }
+    /// It is told as it is shown.
+    fn activate(&mut self, _: &Core) {}
+    /// The window is not a guest's to keep.
+    fn may_close(&mut self) -> bool {
+        true
+    }
+    fn app(&self) -> &G {
+        &self.guest
+    }
+    fn app_mut(&mut self) -> &mut G {
+        &mut self.guest
+    }
+    fn save(&mut self, values: &mut Kept) {
+        self.resident.save(&mut Saved(Box::new(Values(values))));
+    }
+    fn menus(&self) -> Vec<Menu<'_>> {
+        self.resident.menus()
+    }
+    fn menu(&mut self, id: &str) {
+        self.resident.on_menu(id);
+    }
+}
+
+pub struct Still<A> {
+    pub core: Rc<Core>,
+    pub inside: Box<dyn Runs<A>>,
+    kept: Kept,
+}
+
+/// A page that thinks its window is in front and is heard. The clipboard is
+/// its own, as nothing connects it to the person's.
+fn core() -> Rc<Core> {
+    let core = Core::new(Text::new(), Waker(Arc::new(|| {})));
+    core.with(|s| (s.front, s.heard_out) = (true, true));
+    Rc::new(core)
+}
+
+impl<A> Still<A> {
+    pub fn start(saved: Kept, window: Option<AppSpec>, make: impl FnOnce(&Host<'_>) -> A) -> Self
+    where
+        A: App + 'static,
+    {
+        let core = core();
+        for face in window.map_or(&[][..], |spec| spec.fonts) {
+            core.with(|s| s.text.add_face(face.family, face.bytes.to_vec()));
+        }
+        let app = make(&Host(&Starting {
+            core: &core,
+            values: &Stored(&saved),
+        }));
+        // The bar follows none of the person's settings.
+        let shell = window.map(|spec| Shell::new(spec, Store::ephemeral(fleet_schema()), true));
+        Self {
+            core,
+            inside: Box::new(Alone { app, shell }),
+            kept: saved,
+        }
+    }
+    /// Starts a guest. `guest` stands for the app that nobody here can name.
+    pub fn open(
+        saved: Kept,
+        registration: Registration,
+        harness: Harness,
+        args: Vec<OsString>,
+        guest: A,
+    ) -> Result<Self, String>
+    where
+        A: 'static,
+    {
+        let core = core();
+        let values = &Stored(&saved);
+        let start = Starting {
+            core: &core,
+            values,
+        };
+        let resident = start.admit(registration, harness, args)?;
+        Ok(Self {
+            core,
+            inside: Box::new(Lodged { resident, guest }),
+            kept: saved,
+        })
+    }
+    pub fn frame(&mut self, size: (f32, f32), now: f64) -> Output {
+        let inside = &mut self.inside;
+        self.core.settled(size, 1.0, now, |core| inside.draw(core))
+    }
+    pub fn activate(&mut self) {
+        self.inside.activate(&self.core);
+    }
+    pub fn save(&mut self) -> Kept {
+        self.inside.save(&mut self.kept);
+        self.kept.clone()
+    }
+}

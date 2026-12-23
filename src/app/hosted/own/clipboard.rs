@@ -7,6 +7,15 @@ pub struct Clipboard {
     system: System,
     /// What was copied here last, for when there is no system's.
     own: String,
+    /// The same as news, for a bench.
+    news: Option<Copied>,
+}
+
+/// What was copied: words, or a picture of this many pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Copied {
+    Words(String),
+    Picture(usize, usize),
 }
 
 #[derive(Default)]
@@ -42,7 +51,18 @@ impl Clipboard {
         if let Some(Err(error)) = self.system().map(|open| open.set_text(words.as_str())) {
             complain(&error);
         }
+        self.news = Some(Copied::Words(words.clone()));
         self.own = words;
+    }
+    /// Has `words` there as if another app had copied them.
+    #[cfg(feature = "accesskit")]
+    pub fn hold(&mut self, words: String) {
+        self.own = words;
+    }
+    /// What was copied last, once.
+    #[cfg(feature = "accesskit")]
+    pub fn take_news(&mut self) -> Option<Copied> {
+        self.news.take()
     }
     pub fn copy_image(&mut self, width: usize, height: usize, pixels: Vec<u8>) {
         let image = arboard::ImageData {
@@ -53,6 +73,7 @@ impl Clipboard {
         if let Some(Err(error)) = self.system().map(|open| open.set_image(image)) {
             complain(&error);
         }
+        self.news = Some(Copied::Picture(width, height));
         // What was copied before is no longer what is pasted.
         self.own.clear();
     }
