@@ -23,7 +23,7 @@ pub const SEARCH_MAX_WIDTH: f32 = 480.0;
 /// Below this a search field stops shrinking.
 pub const SEARCH_MIN_WIDTH: f32 = 160.0;
 /// Space between the bar's controls.
-const GAP: f32 = 8.0;
+pub(crate) const GAP: f32 = 8.0;
 
 /// The standard action bar. `id` names it, unique within the app.
 ///

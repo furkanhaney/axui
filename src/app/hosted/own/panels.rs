@@ -2,7 +2,7 @@
 //! ones before it left; the body gets the rest.
 use super::brush::{overlap, Brush, Wall};
 use super::core::{id, layer, Core, Id, Kind};
-use super::flow::{Flow, Way, GAP};
+use super::flow::{Flow, Way};
 use super::pane::Pane;
 use super::scroll::{self, Bar, Ways};
 use crate::app::hosted::backend::{Draw, Panel, Parts as _};
@@ -77,7 +77,6 @@ impl Core {
         let rect = self.take(Wall::Top, known.unwrap_or(0.0));
         self.ground(rect, Wall::Top, palette::current().bg);
         let flow = Flow::new(within(rect, ACTIONS), Way::Across, false, &[BAND_CONTROL_H]);
-        let flow = flow.spaced((0.0, GAP.1));
         let mut pane = Pane::new(self, own, flow, true).clipped(rect);
         draw(&mut pane);
         let (across, down) = pane.flow.used();

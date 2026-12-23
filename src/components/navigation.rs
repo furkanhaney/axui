@@ -1082,14 +1082,18 @@ pub fn icon_button_at(
 /// nowhere to get one. Its 10 pt shoulders and 1x16 rule are the values Studio has always
 /// painted, moved rather than redesigned, so no band moves a pixel.
 pub fn band_group_rule(ui: &mut egui::Ui) {
-    const SHOULDER: f32 = 10.0;
+    rule_apart(ui, 10.0);
+}
+
+/// [`band_group_rule`] with this much space added on each side.
+pub(crate) fn rule_apart(ui: &mut egui::Ui, shoulder: f32) {
     const RULE: Vec2 = Vec2::new(1.0, 16.0);
 
-    ui.add_space(SHOULDER);
+    ui.add_space(shoulder);
     let (rule, _) = ui.allocate_exact_size(RULE, Sense::hover());
     ui.painter()
         .rect_filled(rule, 0.0, crate::design::palette::current().edge);
-    ui.add_space(SHOULDER);
+    ui.add_space(shoulder);
 }
 
 /// Fit `text` to `max_w` under `token`, cutting on a CHARACTER boundary and appending an

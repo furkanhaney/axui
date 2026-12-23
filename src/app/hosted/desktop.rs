@@ -840,7 +840,11 @@ impl Page for egui::Context {
                 components::page::scroll_body(self, id, width, |ui| unless(disabled, ui, draw));
             }
             Panel::Actions { id } => {
-                ActionBar::new(id).show(self, |bar| draw(bar.ui()));
+                ActionBar::new(id).show(self, |bar| {
+                    let ui = bar.ui();
+                    ui.spacing_mut().item_spacing.x = components::action_bar::GAP;
+                    draw(ui);
+                });
             }
             Panel::Side { id, width } => {
                 egui::SidePanel::right(id.to_owned())
@@ -1785,7 +1789,9 @@ impl Parts for egui::Ui {
         self.separator();
     }
     fn group_rule(&mut self) {
-        components::band_group_rule(self);
+        // As far from its neighbours whatever the row's own gap.
+        let gap = self.spacing().item_spacing.x;
+        components::rule_apart(self, (10.0 - gap).max(0.0));
     }
     fn shortcuts(&mut self, rows: &[(&str, &str)]) {
         components::sheet::shortcut_list(self, rows);

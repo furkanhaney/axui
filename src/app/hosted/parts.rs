@@ -638,7 +638,7 @@ impl Context<'_> {
     ) -> TabRailResponse {
         self.0.document_tabs(id, tabs, Some(add), menu)
     }
-    /// The page's actions, over its content.
+    /// The page's actions, over its content, spaced as in any row.
     pub fn action_bar(&self, id: &str, draw: impl FnOnce(&mut Ui<'_>)) {
         self.panel(Panel::Actions { id }, draw);
     }

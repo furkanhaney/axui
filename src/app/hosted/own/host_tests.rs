@@ -647,3 +647,26 @@ fn a_page_is_where_it_was_and_a_panel_as_wide_the_next_time() {
     assert!(row.x > 170.0);
     bench.core.with(|s| saved::restore(s, "not a layout"));
 }
+
+#[test]
+fn what_is_in_a_bar_stands_apart() {
+    let mut bench = Bench::new();
+    let mut query = String::new();
+    for _ in 0..3 {
+        bench.frame(&[], |ctx| {
+            ctx.action_bar("bar", |ui| {
+                ui.search(&mut query, "Find", false);
+                ui.icon_button(Icon::Plus, "Add", "Add");
+                ui.enabled(true, |ui| {
+                    ui.icon_button(Icon::Copy, "Copy", "Copy");
+                });
+                ui.group_rule();
+                ui.icon_button(Icon::Reset, "Reload", "Reload");
+            });
+        });
+    }
+    let gap = |a: &str, b: &str| bench.named(b).rect.x - bench.named(a).rect.right();
+    assert_eq!(gap("Find", "Add"), 8.0);
+    assert_eq!(gap("Add", "Copy"), 8.0);
+    assert_eq!(gap("Copy", "Reload"), 21.0);
+}

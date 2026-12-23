@@ -293,10 +293,12 @@ pub fn segments(pane: &mut Pane<'_>, options: &[(&str, bool)]) -> Option<usize> 
 
 /// The rule between two groups of a band's buttons.
 pub fn group_rule(pane: &mut Pane<'_>) {
-    pane.flow.space(10.0);
+    // As far from its neighbours whatever the row's own gap.
+    let apart = (10.0 - pane.flow.gap.0).max(0.0);
+    pane.flow.space(apart);
     let rect = pane.flow.place(1.0, 16.0);
     pane.brush().fill(rect, 0.0, palette::current().edge);
-    pane.flow.space(10.0);
+    pane.flow.space(apart);
 }
 
 /// A dialog's closing buttons at its right, the main one outermost, each as

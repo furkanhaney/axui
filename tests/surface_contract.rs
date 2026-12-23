@@ -1607,6 +1607,38 @@ mod desktop {
         assert!(found[7], "{found:?}");
     }
 
+    /// A bar spaces what is in it, so a page adds no gaps of its own.
+    #[cfg(feature = "accesskit")]
+    #[test]
+    fn what_is_in_a_bar_stands_apart() {
+        use axui::design::icons::Icon;
+        use axui::testing::drive;
+        let mut session = drive::Session::new(drive::Screen::new(900., 300.));
+        let mut query = String::new();
+        let tree = session.settle(&mut |ctx: &egui::Context| {
+            Context::from(ctx).action_bar("bar", |ui| {
+                ui.search(&mut query, "Find", false);
+                ui.tool_button(Icon::Plus, "Add", "Add");
+                ui.enabled(true, |ui| {
+                    ui.icon_button(Icon::Copy, "Copy", "Copy");
+                });
+                ui.icon_toggle(Icon::Pen, "Edit", "Edit", false);
+                ui.group_rule();
+                ui.icon_button(Icon::Reset, "Reload", "Reload");
+            });
+        });
+        let mut all = drive::named_controls(&tree);
+        all.retain(|(name, _)| !name.is_empty());
+        let of = |name: &str| all.iter().find(|(n, _)| n == name).expect(name).1;
+        let gap = |a: &str, b: &str| of(b).left() - of(a).right();
+        for (a, b) in [("Add", "Copy"), ("Copy", "Edit")] {
+            assert_eq!(gap(a, b), 8., "{a}, {b}");
+        }
+        assert_eq!(gap("Edit", "Reload"), 21.);
+        // What is named is where the words go, 8 inside the field's edge.
+        assert_eq!(gap("Find", "Add"), 16.);
+    }
+
     /// The search keeps the actions beside it clear, which must not become
     /// height when it stands on its own in a column.
     #[test]
