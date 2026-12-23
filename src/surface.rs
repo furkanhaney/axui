@@ -97,6 +97,26 @@ impl Point {
         Self::new(self.x + dx, self.y + dy)
     }
 }
+/// The point one step on from another. A step is a [`Point`] too, as is the
+/// difference of two points.
+impl core::ops::Add for Point {
+    type Output = Self;
+    fn add(self, step: Self) -> Self {
+        Self::new(self.x + step.x, self.y + step.y)
+    }
+}
+impl core::ops::Sub for Point {
+    type Output = Self;
+    fn sub(self, from: Self) -> Self {
+        Self::new(self.x - from.x, self.y - from.y)
+    }
+}
+impl core::ops::Mul<f32> for Point {
+    type Output = Self;
+    fn mul(self, times: f32) -> Self {
+        Self::new(self.x * times, self.y * times)
+    }
+}
 
 /// What a mark in a picture means. The host's theme picks the colours.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -278,8 +298,22 @@ pub enum Side {
     End,
 }
 
+/// Letters of a size and a face of their own, for [`Canvas::letter`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Letters<'a> {
+    /// In points.
+    pub size: f32,
+    /// A face the app brought, by its name. An empty name, or one the host does
+    /// not have, is the host's usual face.
+    pub face: &'a str,
+}
+
 /// Paints one picture. Coordinates are the page's own, as in [`Surface`].
 pub trait Canvas {
+    /// Where painting shows. What falls outside is cut.
+    fn bounds(&self) -> Rect;
+    /// Paints with everything outside `rect` cut as well.
+    fn within(&mut self, rect: Rect, paint: &mut dyn FnMut(&mut dyn Canvas));
     fn fill(&mut self, rect: Rect, radius: f32, ink: Ink);
     /// A border of `width` points, drawn inside `rect`.
     fn outline(&mut self, rect: Rect, radius: f32, width: f32, ink: Ink);
@@ -323,6 +357,21 @@ pub trait Canvas {
     /// Filled triangles, for any area that is not a [`Canvas::shape`]. Ones
     /// that share an edge show no seam, even in a translucent ink.
     fn triangles(&mut self, corners: &[[Point; 3]], ink: Ink);
+    /// Filled triangles whose colour runs smoothly from corner to corner. Each
+    /// names three of `corners`; one that names a missing corner is left out.
+    fn blend(&mut self, corners: &[(Point, Ink)], triangles: &[[u32; 3]]);
+    /// One line in letters of its own, in any script, with a chosen part of it
+    /// on `at` as in [`Canvas::write`]. Answers the room it took.
+    fn letter(
+        &mut self,
+        at: Point,
+        sides: (Side, Side),
+        letters: Letters<'_>,
+        text: &str,
+        ink: Ink,
+    ) -> Rect;
+    /// The width and height [`Canvas::letter`] takes.
+    fn measure_letters(&mut self, letters: Letters<'_>, text: &str) -> (f32, f32);
     /// One line of text in the host's title style, centred on a point.
     fn title(&mut self, center: Point, text: &str, ink: Ink);
 }

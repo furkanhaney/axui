@@ -163,6 +163,11 @@ pub trait Page {
     fn repaint_after(&self, delay: Duration);
     fn waker(&self) -> Waker;
     fn set_theme(&self, theme: Theme);
+    fn set_palette(&self, id: u8);
+    fn zoom(&self) -> f32;
+    fn set_zoom(&self, times: f32);
+    fn density(&self) -> f32;
+    fn paint_over(&self, id: &str, paint: &mut dyn FnMut(&mut dyn Canvas));
     fn close(&self);
     fn notice(&self, notice: &Notice<'_>) -> bool;
     fn filter_band(

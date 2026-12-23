@@ -39,7 +39,9 @@ use crate::design::file_icons::FileMark;
 use crate::design::geometry::Pad;
 use crate::design::icons::{self, Icon};
 use crate::design::{palette, theme::Theme, typography, typography::Token};
-use crate::surface::{Canvas, Grab, Ink, Pictures, Point, Pointer, Press, Readout, Rect, Role};
+use crate::surface::{
+    Canvas, Grab, Ink, Letters, Pictures, Point, Pointer, Press, Readout, Rect, Role,
+};
 use crate::surface::{Side, Stroke, Style, Surface, Tile, Tone};
 use crate::text::strings::Lang;
 use egui::{Margin, Sense, Vec2, WidgetInfo, WidgetType};
@@ -359,6 +361,24 @@ pub fn run_with_args<A: App + 'static>(
     .map_err(|e| e.to_string())
 }
 
+/// [`run_with_args`] on Android, from the wrapper crate's `android_main`. A
+/// phone names nothing to open, so the arguments are empty.
+#[cfg(target_os = "android")]
+pub fn run_android<A: App + 'static>(
+    spec: runtime::AppSpec,
+    build: impl FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A + 'static,
+    phone: runtime::AndroidApp,
+) {
+    let start = move |creation: &eframe::CreationContext<'_>, harness, args| {
+        let context = HostContext {
+            creation,
+            storage: creation.storage,
+        };
+        host(build(&Host(&context), harness, args))
+    };
+    runtime::run_android(spec, start, phone);
+}
+
 // ---- The page ----
 
 impl<'a> From<&'a egui::Context> for Context<'a> {
@@ -650,6 +670,27 @@ impl Page for egui::Context {
     }
     fn set_theme(&self, theme: Theme) {
         theme.apply(self);
+    }
+    fn set_palette(&self, id: u8) {
+        palette::set_current_theme(id);
+        let mut visuals = palette::visuals(id);
+        let pal = palette::current();
+        visuals.selection.bg_fill = pal.accent_soft;
+        visuals.selection.stroke = egui::Stroke::new(1.0, pal.accent);
+        self.set_visuals(visuals);
+    }
+    fn zoom(&self) -> f32 {
+        self.zoom_factor()
+    }
+    fn set_zoom(&self, times: f32) {
+        self.set_zoom_factor(times);
+    }
+    fn density(&self) -> f32 {
+        self.pixels_per_point()
+    }
+    fn paint_over(&self, id: &str, paint: &mut dyn FnMut(&mut dyn Canvas)) {
+        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new(id));
+        paint(&mut Painting(self.layer_painter(layer)));
     }
     fn close(&self) {
         self.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -2762,7 +2803,91 @@ fn token(style: Style) -> Token {
 fn at(p: Point) -> egui::Pos2 {
     egui::pos2(p.x, p.y)
 }
+/// A line of [`Letters`], ready to paint.
+enum Lettered {
+    /// A script whose letters join or stack.
+    #[cfg(feature = "shaped-text")]
+    Shaped(Arc<crate::design::typography::shaped::ShapedRun>),
+    Plain(Arc<egui::Galley>),
+}
+impl Lettered {
+    fn new(painter: &egui::Painter, letters: Letters<'_>, text: &str) -> Self {
+        #[cfg(feature = "shaped-text")]
+        if let Some(run) =
+            crate::design::typography::shaped::layout(painter.ctx(), text, letters.size)
+        {
+            return Self::Shaped(run);
+        }
+        let own = egui::FontFamily::Name(letters.face.into());
+        // Laying text out in a family the toolkit does not have panics.
+        let there = !letters.face.is_empty()
+            && painter
+                .ctx()
+                .fonts(|f| f.definitions().families.contains_key(&own));
+        let family = if there {
+            own
+        } else {
+            Token::Body.font_id().family
+        };
+        let font = egui::FontId::new(letters.size, family);
+        let ink = egui::Color32::PLACEHOLDER;
+        Self::Plain(painter.layout_no_wrap(text.to_owned(), font, ink))
+    }
+    fn size(&self) -> Vec2 {
+        match self {
+            #[cfg(feature = "shaped-text")]
+            Self::Shaped(run) => run.size(),
+            Self::Plain(galley) => galley.size(),
+        }
+    }
+}
+fn anchor((across, down): (Side, Side)) -> egui::Align2 {
+    let align = |side| match side {
+        Side::Start => egui::Align::Min,
+        Side::Middle => egui::Align::Center,
+        Side::End => egui::Align::Max,
+    };
+    egui::Align2([align(across), align(down)])
+}
 impl Canvas for Painting {
+    fn bounds(&self) -> Rect {
+        logical(self.0.clip_rect())
+    }
+    fn within(&mut self, rect: Rect, paint: &mut dyn FnMut(&mut dyn Canvas)) {
+        let part = self.0.clip_rect().intersect(native(rect));
+        paint(&mut Painting(self.0.with_clip_rect(part)));
+    }
+    fn blend(&mut self, corners: &[(Point, Ink)], triangles: &[[u32; 3]]) {
+        let mut mesh = egui::Mesh::default();
+        for &(corner, ink) in corners {
+            mesh.colored_vertex(at(corner), color(ink));
+        }
+        let there = |t: &&[u32; 3]| t.iter().all(|&i| (i as usize) < corners.len());
+        for &[a, b, c] in triangles.iter().filter(there) {
+            mesh.add_triangle(a, b, c);
+        }
+        self.0.add(egui::Shape::mesh(mesh));
+    }
+    fn letter(
+        &mut self,
+        point: Point,
+        sides: (Side, Side),
+        letters: Letters<'_>,
+        text: &str,
+        ink: Ink,
+    ) -> Rect {
+        let line = Lettered::new(&self.0, letters, text);
+        let rect = anchor(sides).anchor_size(at(point), line.size());
+        match line {
+            #[cfg(feature = "shaped-text")]
+            Lettered::Shaped(run) => run.paint(&self.0, rect.min, color(ink)),
+            Lettered::Plain(galley) => _ = self.0.galley(rect.min, galley, color(ink)),
+        }
+        logical(rect)
+    }
+    fn measure_letters(&mut self, letters: Letters<'_>, text: &str) -> (f32, f32) {
+        Lettered::new(&self.0, letters, text).size().into()
+    }
     fn fill(&mut self, rect: Rect, radius: f32, ink: Ink) {
         self.0.rect_filled(native(rect), radius, color(ink));
     }
@@ -2817,19 +2942,13 @@ impl Canvas for Painting {
     fn write(
         &mut self,
         point: Point,
-        (across, down): (Side, Side),
+        sides: (Side, Side),
         style: Style,
         scale: f32,
         text: &str,
         ink: Ink,
     ) {
-        let align = |side| match side {
-            Side::Start => egui::Align::Min,
-            Side::Middle => egui::Align::Center,
-            Side::End => egui::Align::Max,
-        };
-        let anchor = egui::Align2([align(across), align(down)]);
-        token(style).paint_scaled(&self.0, at(point), anchor, text, color(ink), scale);
+        token(style).paint_scaled(&self.0, at(point), anchor(sides), text, color(ink), scale);
     }
     fn measure_scaled(&mut self, style: Style, scale: f32, text: &str) -> (f32, f32) {
         let ink = egui::Color32::PLACEHOLDER;

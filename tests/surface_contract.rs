@@ -1472,6 +1472,48 @@ mod desktop {
     }
 
     #[test]
+    fn a_picture_paints_within_a_part_and_blends_and_letters_in_any_face() {
+        use axui::surface::{Letters, Point, Side};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let part = Rect { width: 20., ..AREA };
+        let corner = |x, ink| (Point::new(AREA.x, AREA.y) + Point::new(x, 0.) * 2., ink);
+        let mut kept = Vec::new();
+        let drawn = ctx.run(egui::RawInput::default(), |ctx| {
+            Context::from(ctx).body(false, |ui| {
+                ui.paint(AREA, &mut |canvas| {
+                    canvas.within(part, &mut |canvas| {
+                        kept.push(canvas.bounds().width);
+                        canvas.within(AREA, &mut |canvas| kept.push(canvas.bounds().width));
+                        let corners = [
+                            corner(0., Ink::PAGE),
+                            corner(5., Ink::ACCENT),
+                            corner(9., Ink::GOLD),
+                        ];
+                        canvas.blend(&corners, &[[0, 1, 2], [0, 1, 7]]);
+                    });
+                    for (face, text) in [("", "Mine"), ("nobody has this", "Mine"), ("", "मेरा")]
+                    {
+                        let letters = Letters { size: 20., face };
+                        let start = (Side::Start, Side::Start);
+                        let end = Point::new(AREA.x, AREA.y);
+                        let took = canvas.letter(end, start, letters, text, Ink::STRONG);
+                        let (wide, high) = canvas.measure_letters(letters, text);
+                        assert_eq!((took.width, took.height), (wide, high));
+                        assert!(took.x == AREA.x && wide > 20. && high > 15.);
+                    }
+                });
+            });
+        });
+        assert_eq!(kept[..2], [20., 20.], "a part of a part stays in it");
+        let blended = |s: &egui::epaint::ClippedShape| match &s.shape {
+            egui::Shape::Mesh(m) => m.indices == [0, 1, 2] && m.vertices.len() == 3,
+            _ => false,
+        };
+        assert!(drawn.shapes.iter().any(blended));
+    }
+
+    #[test]
     fn a_game_reads_its_clock_the_keys_held_and_the_wheel() {
         let ctx = egui::Context::default();
         let mut times = Vec::new();

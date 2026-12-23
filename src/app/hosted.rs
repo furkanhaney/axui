@@ -30,6 +30,8 @@ mod mesh;
 mod parts;
 use backend::{Control, Field, Keep, Nest, Page, Panel, Parts, Start, Window, Words};
 pub(crate) use desktop::draw_mark;
+#[cfg(target_os = "android")]
+pub use desktop::run_android;
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
 #[cfg(feature = "wgpu")]
 pub use gpu::{Gpu, GpuImage};
@@ -322,6 +324,28 @@ impl Context<'_> {
     }
     pub fn set_theme(&self, theme: Theme) {
         self.0.set_theme(theme);
+    }
+    /// Wears one of the app's own palettes, by its number in
+    /// [`AppSpec::host_palettes`](super::runtime::AppSpec::host_palettes).
+    pub fn set_palette(&self, id: u8) {
+        self.0.set_palette(id);
+    }
+    /// How much larger than the system asks for the window shows everything.
+    /// It belongs to the window: a guest leaves it alone.
+    pub fn zoom(&self) -> f32 {
+        self.0.zoom()
+    }
+    pub fn set_zoom(&self, times: f32) {
+        self.0.set_zoom(times);
+    }
+    /// The screen's pixels in one point, with the zoom counted in.
+    pub fn density(&self) -> f32 {
+        self.0.density()
+    }
+    /// Paints over the whole page, for something that floats up and is gone. It
+    /// takes no clicks and says nothing to assistive technology.
+    pub fn paint_over(&self, id: &str, mut paint: impl FnMut(&mut dyn Canvas)) {
+        self.0.paint_over(id, &mut paint);
     }
     /// Whether a menu or a list of choices is open over the page.
     pub fn menu_open(&self) -> bool {
