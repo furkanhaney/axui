@@ -2,7 +2,7 @@
 //! button and a press outside all close it, and Tab stays inside.
 use super::brush::{Brush, START};
 use super::controls::focus_ring;
-use super::core::{id, layer, Core, Id, Kind};
+use super::core::{id, layer, Core, Id, Kind, Response};
 use super::flow::{Flow, GAP};
 use super::icons;
 use super::pane::Pane;
@@ -44,7 +44,7 @@ fn sheet(core: &Core, own: Id, title: &str, draw: Draw<'_>) -> bool {
     let pal = palette::current();
     let brush = Brush::new(core, window);
     let mut behind = Pane::new(core, id(own, "behind"), Flow::down(window), true);
-    let (_, outside) = behind.sense(window, Kind::Ground, "", false);
+    let outside = beside(&mut behind, window);
     brush.fill(window, 0.0, palette::modal_scrim());
 
     // As tall as its body was the last time, within the window.
@@ -103,6 +103,17 @@ fn sheet(core: &Core, own: Id, title: &str, draw: Draw<'_>) -> bool {
     closed || esc || outside.click.is_some()
 }
 
+/// The page around a sheet or a dialog. A press there puts it away, which who
+/// hears the page can ask for by name.
+fn beside(pane: &mut Pane<'_>, window: Rect) -> Response {
+    let (around, response) = pane.sense(window, Kind::Ground, "Dismiss", false);
+    pane.tell(around, |said| {
+        said.role = Some(Role::Button);
+        said.presses = true;
+    });
+    response
+}
+
 /// Says of the ground of a sheet that the page waits on it.
 pub fn waits(pane: &Pane<'_>, ground: Id) {
     pane.tell(ground, |said| {
@@ -123,7 +134,7 @@ pub fn dialog(core: &Core, key: &str, name: Option<&str>, width: f32, draw: Draw
         let window = core.with(|s| s.window());
         let brush = Brush::new(core, window);
         let mut pane = Pane::new(core, own, Flow::down(window), true);
-        let (_, outside) = pane.sense(window, Kind::Ground, "", false);
+        let outside = beside(&mut pane, window);
         brush.fill(window, 0.0, palette::modal_scrim());
         let known = core.with(|s| s.measured(own).map(|sizes| sizes[0]));
         let width = width.min(window.width - 2.0 * MARGIN);

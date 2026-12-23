@@ -338,6 +338,8 @@ pub struct State {
     pub filter: String,
     /// Another place for the sidebar's file, for tests.
     pub sidebar_file: Option<PathBuf>,
+    /// What the page called its window last.
+    pub title: Option<String>,
 
     /// Someone hears the page, so what is said of it may cost something.
     pub heard_out: bool,
@@ -355,6 +357,8 @@ pub struct State {
     hovered_since: f64,
     /// When the pointer last moved.
     moved_at: f64,
+    /// A button went down since. What was pressed needs no explaining.
+    pressed_here: bool,
     /// Whether a tooltip showed the frame before; it then stays as the
     /// pointer moves about on its part.
     tipped: bool,
@@ -441,6 +445,7 @@ impl State {
             context: None,
             filter: String::new(),
             sidebar_file: None,
+            title: None,
             heard_out: false,
             asked: VecDeque::new(),
             asking: None,
@@ -452,6 +457,7 @@ impl State {
             hovered: None,
             hovered_since: 0.0,
             moved_at: 0.0,
+            pressed_here: false,
             tipped: false,
             held: None,
             far: false,
@@ -568,6 +574,7 @@ impl State {
             Event::Moved(at) => {
                 self.pointer = Some(at);
                 self.moved_at = self.now;
+                self.pressed_here = false;
                 let gone = |from: Point| (at.x - from.x).hypot(at.y - from.y);
                 let far = |held: &Held| gone(held.from) > FAR;
                 let was = self.far;
@@ -588,6 +595,7 @@ impl State {
                 }
             }
             Event::Button(button, true) => {
+                self.pressed_here = true;
                 let Some(at) = self.pointer else { return };
                 let on = self.hit(at);
                 let kind = |id| self.last.iter().find(|region| region.id == id);
@@ -1094,6 +1102,9 @@ impl State {
     /// Shows `words` once the pointer has rested on `rect` for a while.
     pub fn tip(&mut self, rect: Rect, words: &str) {
         const REST: f64 = 0.5;
+        if self.pressed_here {
+            return;
+        }
         let since = if self.tipped {
             self.hovered_since
         } else {

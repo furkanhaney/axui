@@ -43,9 +43,6 @@ const KNOWN: &[&str] = &[
     // The desktop lays out two rows more than are in sight.
     r#"nested: - Label "line 3""#,
     r#"nested: - Label "line 4""#,
-    // What is beside it is no part of it; Escape puts it away.
-    r#"sheet: - Button "Dismiss""#,
-    r#"dialog: - Button "Dismiss""#,
 ];
 
 /// The same page on both, once it has settled: the desktop's, then ours.
@@ -220,6 +217,7 @@ fn a_sheet_and_a_table_hold_what_is_in_them() {
     let sheet = "\
 Window Page
   Button Under
+  Button Dismiss
   Dialog Sheet
     Button Close
     ScrollView

@@ -742,11 +742,20 @@ fn what_is_read_out_lets_the_pointer_through_and_a_meter_explains_itself() {
     let there = over(&bench.named("Load"));
     page(&mut bench, &[there, DOWN]);
     page(&mut bench, &[UP]);
+    let told = |bench: &Bench| {
+        let tip = |s: &mut super::core::State| s.tip.as_ref().map(|tip| tip.1.clone());
+        bench.core.with(tip)
+    };
     for _ in 0..3 {
         page(&mut bench, &[]);
     }
-    let told = bench.core.with(|s| s.tip.as_ref().map(|tip| tip.1.clone()));
-    assert_eq!(told.as_deref(), Some("how busy it is"));
+    // Who just pressed it knows what it is, until the pointer moves on.
+    assert_eq!(told(&bench), None);
+    page(&mut bench, &[there]);
+    for _ in 0..3 {
+        page(&mut bench, &[]);
+    }
+    assert_eq!(told(&bench).as_deref(), Some("how busy it is"));
     assert_eq!(bench.named("Name").kind, Kind::Label);
     assert_eq!(hits, 1);
 }

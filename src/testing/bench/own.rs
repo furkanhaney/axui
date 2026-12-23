@@ -148,7 +148,9 @@ impl<A> Own<A> {
             None => None,
         });
         did.extend(out.links.iter().cloned().map(Did::Opened));
-        did.extend(out.fullscreen.map(Did::Fullscreen));
+        // A window that gets a size leaves the whole screen.
+        let sized = out.size.map(|_| false);
+        did.extend(out.fullscreen.or(sized).map(Did::Fullscreen));
         did.extend(out.title.clone().map(Did::Titled));
         did.extend(match (out.close, out.agreed) {
             (_, Some(false)) => Some(Did::StayedOpen),
