@@ -231,6 +231,9 @@ impl Modal {
         body: impl FnOnce(&mut egui::Ui) -> R,
     ) -> ModalLayer<R> {
         let screen = ctx.content_rect();
+        // The card keeps to a window that is narrower, frame and all.
+        let around = 2.0 * f32::from(Pad::Dialog.pt() + Pad::Panel.pt());
+        let width = self.width.min(screen.width() - around).max(0.0);
         let scrim = egui::Area::new(self.id.with("atlas-modal-scrim"))
             .order(egui::Order::Middle)
             .fixed_pos(egui::Pos2::ZERO)
@@ -261,12 +264,12 @@ impl Modal {
         let card = egui::Area::new(self.id.with("atlas-modal-dialog"))
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .default_width(self.width)
+            .default_width(width)
             .sense(egui::Sense::hover())
             .show(ctx, |ui| {
                 let heard = ui.unique_id();
                 let framed = modal_dialog().show(ui, |ui| {
-                    ui.set_width(self.width);
+                    ui.set_width(width);
                     body(ui)
                 });
                 (framed.inner, heard)

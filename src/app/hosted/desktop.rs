@@ -751,27 +751,29 @@ impl Page for egui::Context {
     fn close(&self) {
         self.send_viewport_cmd(egui::ViewportCommand::Close);
     }
-    fn notice(&self, notice: &Notice<'_>) -> bool {
+    fn notices(&self, id: &str, notices: &[Notice<'_>]) -> Option<usize> {
         use crate::components::notification::{show, Corner, Labels, Toast};
-        let id = egui::Id::new(("axui-notice", notice.id));
+        let key = |id: &str| egui::Id::new(("axui-notice", id));
         let labels = Labels {
-            dismiss: Secondary(notice.dismiss),
-            error: notice.error.unwrap_or_default(),
+            dismiss: Secondary(notices.first()?.dismiss),
+            error: notices.iter().find_map(|n| n.error).unwrap_or_default(),
         };
-        let toast = Toast {
-            id,
+        let toasts = notices.iter().map(|notice| Toast {
+            id: key(notice.id),
             message: notice.message,
             error: notice.error.is_some(),
             remaining: notice.remaining,
-        };
+        });
+        let toasts: Vec<_> = toasts.collect();
         let page = self.available_rect();
         let page = if page.is_positive() {
             page
         } else {
             self.content_rect()
         };
-        let done = show(self, id, page, Corner::BottomRight, labels, &[toast]);
-        !done.dismissed.is_empty()
+        let done = show(self, key(id), page, Corner::BottomRight, labels, &toasts);
+        let away = done.dismissed.first()?;
+        toasts.iter().position(|toast| toast.id == *away)
     }
     fn filter_band(
         &self,
@@ -844,6 +846,9 @@ impl Page for egui::Context {
             let files = i.raw.dropped_files.iter();
             files.filter_map(|f| f.path.clone()).collect()
         })
+    }
+    fn files_over(&self) -> usize {
+        self.input(|i| i.raw.hovered_files.len())
     }
     fn close_question(&self, prompt: &ClosePrompt<'_>) -> Option<CloseChoice> {
         crate::app::close_guard::close_guard_card(self, prompt)
@@ -1563,9 +1568,22 @@ impl Parts for egui::Ui {
     fn reveal_first(&mut self, rect: Rect) {
         self.scroll_to_rect(native(rect), Some(egui::Align::TOP));
     }
-    fn checkbox(&mut self, label: &str, on: &mut bool) -> bool {
-        let tick = egui::Ui::checkbox(self, on, label);
-        ringed(self, tick).changed()
+    fn checkbox(&mut self, label: &str, why: Option<&str>, on: &mut bool) -> bool {
+        let mut shown = *on;
+        let tick = egui::Ui::checkbox(self, &mut shown, label);
+        let tick = ringed(self, tick);
+        let Some(reason) = why else {
+            *on = shown;
+            return tick.changed();
+        };
+        let state = components::Availability::Blocked(components::Blocked {
+            reason,
+            remediation: None,
+        });
+        components::gate_widget(self, &tick, label, &state, WidgetType::Checkbox);
+        // The gate does not know whether it is ticked.
+        tick.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, false, *on, label));
+        false
     }
     fn spinner(&mut self, label: &str) {
         let r = egui::Ui::spinner(self);

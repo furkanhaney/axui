@@ -532,7 +532,18 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
                 self.tell(Event::Zoom((delta as f32).exp()));
             }
             WindowEvent::DroppedFile(path) => {
-                self.core.with(|s| s.dropped.push(path));
+                self.core.with(|s| {
+                    s.dropped.push(path);
+                    s.files_over = 0;
+                });
+                self.redraw();
+            }
+            WindowEvent::HoveredFile(_) => {
+                self.core.with(|s| s.files_over += 1);
+                self.redraw();
+            }
+            WindowEvent::HoveredFileCancelled => {
+                self.core.with(|s| s.files_over = 0);
                 self.redraw();
             }
             WindowEvent::MouseInput { state, button, .. } => {

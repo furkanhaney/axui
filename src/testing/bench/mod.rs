@@ -130,6 +130,8 @@ enum Act {
     Reveal(u64),
     Focus(u64),
     Drop(Vec<PathBuf>),
+    /// This many files are held over the window.
+    Over(usize),
     /// The window got the keyboard.
     Activate,
     /// Another window got it.
@@ -663,6 +665,11 @@ impl<A> Bench<A> {
     /// Drops files where the pointer is.
     pub fn drop_files(&mut self, files: Vec<PathBuf>) {
         self.acts([Act::Drop(files)]);
+    }
+    /// Holds this many files over the window, to drop there or, with 0, to
+    /// take away again.
+    pub fn hold_files(&mut self, count: usize) {
+        self.acts([Act::Over(count)]);
     }
 
     /// The window comes to the front.

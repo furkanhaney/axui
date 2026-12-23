@@ -98,8 +98,8 @@ impl Page for Core {
     fn close(&self) {
         self.with(|s| s.out.close = true);
     }
-    fn notice(&self, notice: &Notice<'_>) -> bool {
-        notices::notice(self, notice)
+    fn notices(&self, _id: &str, notices: &[Notice<'_>]) -> Option<usize> {
+        notices::stack(self, notices)
     }
     fn filter_band(
         &self,
@@ -151,6 +151,9 @@ impl Page for Core {
     }
     fn dropped_files(&self) -> Vec<PathBuf> {
         self.with(|s| std::mem::take(&mut s.dropped))
+    }
+    fn files_over(&self) -> usize {
+        self.with(|s| s.files_over)
     }
     fn close_question(&self, prompt: &ClosePrompt<'_>) -> Option<CloseChoice> {
         notices::close_question(self, prompt)

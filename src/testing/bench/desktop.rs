@@ -56,6 +56,7 @@ pub(super) struct Desktop {
     guest: Guest,
     pointer: egui::Pos2,
     focused: bool,
+    files_over: usize,
     fullscreen: bool,
 }
 
@@ -81,6 +82,7 @@ fn desktop(ctx: egui::Context, window: Window, kept: Kept) -> Desktop {
         guest: Guest(()),
         pointer: egui::Pos2::ZERO,
         focused: true,
+        files_over: 0,
         fullscreen: false,
     }
 }
@@ -167,6 +169,13 @@ impl Desktop {
                     ..Default::default()
                 });
                 input.dropped_files = dropped.collect();
+                self.files_over = 0;
+                input.hovered_files.clear();
+                return;
+            }
+            Act::Over(count) => {
+                self.files_over = count;
+                input.hovered_files = vec![egui::HoveredFile::default(); count];
                 return;
             }
             Act::Activate | Act::Deactivate => {
@@ -246,6 +255,7 @@ impl Desktop {
             time: Some(now),
             predicted_dt: 1.0 / 60.0,
             focused: self.focused,
+            hovered_files: vec![egui::HoveredFile::default(); self.files_over],
             max_texture_side: Some(MOST_PIXELS),
             ..Default::default()
         };

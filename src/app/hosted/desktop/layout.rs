@@ -97,6 +97,9 @@ pub fn row(ui: &mut egui::Ui, from_the_end: bool, draw: &mut dyn FnMut(&mut dyn 
             let key = ui.unique_id().with("axui.row.end");
             ui.data_mut(|d| d.insert_temp(key, end));
             draw(ui);
+            // Another page's part may have this id next, and would take the row
+            // for the one it stands in.
+            ui.data_mut(|d| d.remove::<f32>(key));
         })
         .response;
     if strip(ui).is_some() {
@@ -274,5 +277,26 @@ mod tests {
             });
         }
         assert!(heights.iter().all(|&height| height <= 30.5), "{heights:?}");
+    }
+
+    /// Two pages in turn may give their parts the same ids.
+    #[test]
+    fn a_row_leaves_nothing_behind_for_the_next_page() {
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        for first in [true, true, false] {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut part = ui.new_child(egui::UiBuilder::new().id_salt("same"));
+                    let mut within = None;
+                    if first {
+                        row(&mut part, false, &mut |_| ());
+                    } else {
+                        part.horizontal(|ui| within = end_below(ui));
+                    }
+                    assert_eq!(within, None);
+                });
+            });
+        }
     }
 }

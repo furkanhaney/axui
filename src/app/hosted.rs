@@ -435,10 +435,22 @@ impl Context<'_> {
     pub fn dropped_files(&self) -> Vec<PathBuf> {
         self.0.dropped_files()
     }
+    /// How many files are held over the window and not dropped yet, for a page
+    /// that shows it would take them.
+    pub fn files_over(&self) -> usize {
+        self.0.files_over()
+    }
     /// A message over the page's corner that does not stop the person. Draw it
     /// each frame while it lasts. Answers whether they sent it away.
     pub fn notice(&self, notice: &Notice<'_>) -> bool {
-        self.0.notice(notice)
+        let one = std::slice::from_ref(notice);
+        self.0.notices(notice.id, one).is_some()
+    }
+    /// Several of them in that corner, the last at the bottom. The words for
+    /// "Error" and for sending one away are the same for all. Answers the index
+    /// of the one that was sent away.
+    pub fn notices(&self, notices: &[Notice<'_>]) -> Option<usize> {
+        self.0.notices("", notices)
     }
     /// A band with a search and a sheet of filters, for a page of data.
     /// `facets` are the filters, `state` what is typed and picked, `search`

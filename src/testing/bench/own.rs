@@ -133,7 +133,14 @@ impl<A> Own<A> {
                 Vec::new()
             }
             Act::Drop(files) => {
-                self.page.core.with(|s| s.dropped.extend(files));
+                self.page.core.with(|s| {
+                    s.dropped.extend(files);
+                    s.files_over = 0;
+                });
+                Vec::new()
+            }
+            Act::Over(count) => {
+                self.page.core.with(|s| s.files_over = count);
                 Vec::new()
             }
             Act::Deactivate => vec![Event::Front(false)],
