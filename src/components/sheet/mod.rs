@@ -158,6 +158,12 @@ pub fn show(
         // The Area positions and blocks; its explicit children own all actions.
         .sense(Sense::hover())
         .show(ctx, |ui| {
+            #[cfg(feature = "accesskit")]
+            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                node.set_role(egui::accesskit::Role::Dialog);
+                node.set_label(title);
+                node.set_modal();
+            });
             ui.set_max_width(w);
             ui.set_max_height(max_h);
             egui::Frame::NONE

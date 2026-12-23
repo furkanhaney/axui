@@ -81,6 +81,7 @@ fn it_presses_types_and_reads_back() {
     assert_eq!(bench.part("Bold").on, Some(true));
     assert!(bench.app().bold);
 
+    bench.focus("Bold");
     let ring = bench.focused().unwrap().rect;
     let near = |a: f32, b: f32| (a - b).abs() < 6.0;
     let lines = bench.painted().iter().filter(|b| b.line.is_some());
@@ -428,6 +429,10 @@ fn the_keyboard_stays_with_an_open_sheet() {
     bench.press("Set up");
     let met = walk(&mut bench);
     let meant = ["Close", "Dismiss", "First", "Kind"];
+    let mut dialogs = bench.parts().iter().filter(|p| p.kind == Kind::Dialog);
+    assert!(dialogs
+        .next()
+        .is_some_and(|d| d.name == "Set up" && d.modal));
     assert!(meant.iter().all(|name| met.contains(*name)), "{met:?}");
     assert_eq!(met.len(), meant.len(), "{met:?}");
     for _ in 0..8 {
@@ -613,4 +618,32 @@ fn frames_come_as_far_apart_as_a_test_says() {
         bench.step_after(1.0 / 30.0);
     }
     assert!((bench.app().state - start - 1.0).abs() < 1e-6);
+}
+
+#[test]
+fn keys_held_within_one_frame_and_the_end_are_told() {
+    struct Keys(
+        Vec<(Key, bool)>,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    );
+    impl App for Keys {
+        fn frame(&mut self, ctx: &Context<'_>) {
+            let moves = ctx.key_moves();
+            let down = moves.iter().filter(|moved| moved.down);
+            self.0.extend(down.map(|moved| (moved.key, moved.shift)));
+        }
+        fn on_exit(&mut self) {
+            self.1.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    let ended = std::sync::Arc::default();
+    let mut bench = Setup::new().start(|_| Keys(Vec::new(), std::sync::Arc::clone(&ended)));
+    assert_eq!(bench.focused(), None);
+    bench.at_once(|bench| {
+        bench.key(Shortcut::Shift, Key::A);
+        bench.key(Shortcut::Plain, Key::B);
+    });
+    assert_eq!(bench.app().0, [(Key::A, true), (Key::B, false)]);
+    bench.exit();
+    assert!(ended.load(std::sync::atomic::Ordering::Relaxed));
 }

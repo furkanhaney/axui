@@ -127,6 +127,8 @@ enum Act {
     Deactivate,
     AskToClose,
     Fullscreen(bool),
+    /// These keys are down from here on in this frame.
+    Hold(Shortcut),
 }
 
 /// What a frame left behind.
@@ -154,6 +156,7 @@ trait Driver<A> {
     /// The host brings the page back to the front.
     fn in_front(&mut self);
     fn wear(&mut self, theme: Theme);
+    fn exit(&mut self);
     fn app(&self) -> &A;
     fn app_mut(&mut self) -> &mut A;
     fn save(&mut self) -> Values;
@@ -433,7 +436,7 @@ impl<A> Bench<A> {
     pub fn has(&self, name: &str) -> bool {
         self.parts().iter().any(|part| part.name == name)
     }
-    /// The part with the keyboard.
+    /// The part with the keyboard. None if the page itself has it.
     pub fn focused(&self) -> Option<&Part> {
         self.parts().iter().find(|part| part.focused)
     }
@@ -604,8 +607,14 @@ impl<A> Bench<A> {
     /// Keeps Shift, Command or Alt down while `act` happens, such as a click.
     pub fn holding(&mut self, held: Shortcut, act: impl FnOnce(&mut Self)) {
         let before = std::mem::replace(&mut self.held, held);
+        if let Some(acts) = &mut self.gathered {
+            acts.push(Act::Hold(held));
+        }
         act(self);
         self.held = before;
+        if let Some(acts) = &mut self.gathered {
+            acts.push(Act::Hold(before));
+        }
     }
     /// Types into whatever has the keyboard.
     pub fn type_text(&mut self, text: &str) {
@@ -686,6 +695,10 @@ impl<A> Bench<A> {
     /// The picture that was copied last, for its pixels.
     pub fn copied_image(&self) -> Option<&Image> {
         self.copied.as_ref()
+    }
+    /// The window ends, and the app with it: what it does last is done.
+    pub fn exit(mut self) {
+        self.driver.exit();
     }
     /// Has the app save, and gives what it saved: see [`Setup::saved`].
     pub fn save(&mut self) -> Values {

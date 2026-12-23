@@ -150,6 +150,10 @@ impl Desktop {
             Act::Key(key, pressed) => return self.strike(key, pressed, input),
             Act::Text(text) => egui::Event::Text(text),
             Act::Paste(text) => egui::Event::Paste(text),
+            Act::Hold(held) => {
+                input.modifiers = self::modifiers(held);
+                return;
+            }
             Act::Pinch(factor) => egui::Event::Zoom(factor),
             Act::Press(own) => ask(Action::Click, own),
             Act::Reveal(own) => ask(Action::ScrollIntoView, own),
@@ -270,6 +274,12 @@ impl<A: 'static> Driver<A> for Desktop {
     }
     fn in_front(&mut self) {
         self.window.page_mut().on_activate(&self.ctx);
+    }
+    fn exit(&mut self) {
+        match &mut self.window {
+            Window::Page(page) => page.on_exit(None),
+            Window::Barred(bar) => eframe::App::on_exit(&mut **bar, None),
+        }
     }
     fn wear(&mut self, theme: Theme) {
         theme.apply(&self.ctx);
@@ -483,7 +493,10 @@ pub(super) fn parts(tree: &TreeUpdate) -> Vec<Part> {
         };
         waiting.extend(node.children().iter().rev());
         if !node.is_hidden() {
-            found.push(part(id, node, &nodes, tree.focus));
+            let mut part = part(id, node, &nodes, tree.focus);
+            // The window has it when nothing on the page does.
+            part.focused &= !matches!(node.role(), Role::Window);
+            found.push(part);
         }
     }
     found
