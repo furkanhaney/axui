@@ -1215,7 +1215,9 @@ impl Parts for egui::Ui {
         logical(self.available_rect_before_wrap())
     }
     fn left(&self) -> (f32, f32) {
-        (self.available_width(), self.available_height())
+        let below = layout::end_below(self).map(|end| end - self.max_rect().top());
+        let height = below.unwrap_or_else(|| self.available_height());
+        (self.available_width(), height.max(0.))
     }
     fn visible(&self) -> Rect {
         logical(self.clip_rect())
@@ -1401,13 +1403,13 @@ impl Parts for egui::Ui {
         use egui::{Align, Layout};
         match how {
             Nest::Row => {
-                self.horizontal(|ui| draw(ui));
+                layout::row(self, false, draw);
             }
             Nest::RowTop => {
                 self.horizontal_top(|ui| draw(ui));
             }
             Nest::Trailing => {
-                self.with_layout(Layout::right_to_left(Align::Center), |ui| draw(ui));
+                layout::row(self, true, draw);
             }
             Nest::Wrapped(gap) => {
                 self.horizontal_wrapped(|ui| {
@@ -1871,7 +1873,17 @@ impl Parts for egui::Ui {
         components::label_value_row(self, label, value);
     }
     fn separator(&mut self) {
-        self.separator();
+        let centred = self.layout().vertical_align() == egui::Align::Center;
+        if !self.layout().is_horizontal() || !centred {
+            self.separator();
+            return;
+        }
+        // As tall as a line of words, not as the row so far: that would hold
+        // the row at the height it once had.
+        let size = Vec2::new(6., self.spacing().interact_size.y);
+        let (rect, _) = self.allocate_exact_size(size, Sense::hover());
+        let line = self.visuals().widgets.noninteractive.bg_stroke;
+        self.painter().vline(rect.center().x, rect.y_range(), line);
     }
     fn group_rule(&mut self) {
         // As far from its neighbours whatever the row's own gap.

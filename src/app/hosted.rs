@@ -543,7 +543,10 @@ impl Ui<'_> {
     pub fn horizontal_wrapped(&mut self, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::Wrapped(None), draw);
     }
-    /// Lays `draw` out in one row that does not wrap.
+    /// Lays `draw` out in one row that does not wrap, each part on the middle
+    /// of the row's height, whichever comes first. What is laid out down the
+    /// page in it ([`Ui::stack`], [`Ui::column`]) starts at the row's top, so
+    /// that its first line stands beside the row's.
     pub fn row(&mut self, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::Row, draw);
     }
@@ -559,6 +562,8 @@ impl Ui<'_> {
     pub fn text(&mut self, style: Token, s: impl Into<String>) {
         self.0.words(Words::Styled(style, None), &s.into());
     }
+    /// A hairline across the page, or upright between a row's parts: there it is
+    /// as tall as a line of words, and in a [`Ui::row_top`] as the row so far.
     pub fn separator(&mut self) {
         self.0.separator();
     }
