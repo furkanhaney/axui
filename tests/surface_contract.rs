@@ -1025,6 +1025,42 @@ mod desktop {
     }
 
     #[test]
+    fn words_painted_between_two_pixels_are_moved_onto_one() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut corners = Vec::new();
+        for _ in 0..2 {
+            let output = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut page = axui::app::hosted::Ui::from(ui);
+                    let passage = axui::app::hosted::Passage::new(
+                        "Two words",
+                        axui::design::typography::Token::Control,
+                        axui::surface::Ink::STRONG,
+                    );
+                    let room = axui::surface::Rect {
+                        x: 20.3,
+                        y: 31.7,
+                        width: 101.0,
+                        height: 40.5,
+                    };
+                    page.passage_at(room, &passage.centred());
+                });
+            });
+            corners = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Mesh(m) => Some(m.vertices[0].pos),
+                    _ => None,
+                })
+                .collect();
+        }
+        assert_eq!(corners.len(), 1);
+        assert_eq!(corners[0], corners[0].round());
+    }
+
+    #[test]
     fn alt_with_the_command_key_is_a_shortcut_of_its_own() {
         let press = |alt| {
             let ctx = egui::Context::default();

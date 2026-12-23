@@ -4,6 +4,7 @@ use crate::{
     design::typography::Token,
     text::unicode::{wipe, Document, Layout, LayoutOptions, Motion, Presentation, TextSystem},
 };
+use egui::emath::GuiRounding as _;
 use egui::{Color32, Event, Key, Pos2, Rect, Response, Sense, TextureHandle, Vec2};
 use std::sync::{Arc, Mutex};
 
@@ -310,9 +311,11 @@ impl TextRun {
             )
             .paint(painter, pos, color);
         }
+        // A picture between two pixels is blurred, and its letters look paler.
+        let on_pixels = pos.round_to_pixels(self.key.density);
         painter.image(
             self.painted.texture.id(),
-            Rect::from_min_size(pos, self.painted.image_size),
+            Rect::from_min_size(on_pixels, self.painted.image_size),
             Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
             Color32::WHITE,
         );
