@@ -23,6 +23,8 @@ mod desktop;
 mod own;
 mod part;
 #[cfg(test)]
+mod alike_tests;
+#[cfg(test)]
 mod tests;
 
 use crate::app::hosted::{App, Context, Host, Image, Key, Registration, Shortcut};

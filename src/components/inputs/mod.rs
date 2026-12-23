@@ -335,7 +335,8 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
                     }
                 });
         });
-    if popup.is_none() {
+    let open = popup.is_some();
+    if !open {
         query.clear();
     }
     ui.data_mut(|data| data.insert_temp(filter_id, query));
@@ -349,5 +350,6 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
         info.current_text_value = Some(selected_text(value).to_owned());
         info
     });
+    crate::components::told::a11y_opens(&response, open);
     crate::components::tooltip(response, name.0)
 }

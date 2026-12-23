@@ -146,11 +146,10 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
     let painter = ui.painter();
     painter.rect_filled(rect, Radius::Surface.pt(), pal.well);
 
-    // `Button` role, exactly like `dial`'s own hover-only cell: the chart itself is not
-    // operable, but the accessible name still needs a role the a11y sweep's INTERACTIVE
-    // set recognises, or it is invisible to `unnamed_controls`/`control_names` — the
-    // silent-pass shape that sweep exists to remove.
-    crate::components::a11y_label(&response, spec.accessible_name);
+    // A picture with a name: there is nothing to press.
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Image, true, spec.accessible_name)
+    });
 
     let (xs, values) = resample(spec.series, SAMPLES);
     if xs.is_empty() {

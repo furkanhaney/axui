@@ -99,16 +99,24 @@ pub fn seg_pick(ui: &mut egui::Ui, options: &[(&str, bool)]) -> Option<usize> {
 
     let pal = crate::design::palette::current();
     let mut clicked = None;
-    ui.horizontal(|ui| {
+    let widths: Vec<f32> = options
+        .iter()
+        .map(|(label, _)| {
+            let words = Token::Control.layout_no_wrap(ui.painter(), *label, Color32::WHITE);
+            words.size().x + H_PAD * 2.0
+        })
+        .collect();
+    // Its own size, not `ui.horizontal`: that takes the least height of a row and grows down
+    // from there, so among other parts the strip stood low and made its row taller. And left
+    // to right in a row that fills from its far end too, or the options read backwards.
+    let whole = Vec2::new(widths.iter().sum(), HEIGHT);
+    let along = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(whole, along, |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         let n = options.len();
         let mut rects: Vec<egui::Rect> = Vec::with_capacity(n);
         for (i, (label, selected)) in options.iter().enumerate() {
-            let galley = Token::Control.layout_no_wrap(ui.painter(), *label, Color32::WHITE);
-            let (rect, resp) = ui.allocate_exact_size(
-                Vec2::new(galley.size().x + H_PAD * 2.0, HEIGHT),
-                Sense::click(),
-            );
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(widths[i], HEIGHT), Sense::click());
             rects.push(rect);
             let t = hover_t(ui, &resp);
             let selected = *selected;
@@ -438,6 +446,7 @@ pub fn switch_line(ui: &mut egui::Ui, label: &str, hint: Option<&str>, on: bool)
     );
     crate::components::focus_ring(p, &resp, crate::design::geometry::Radius::Surface);
     crate::components::a11y_switch(&resp, label, on);
+    crate::components::told::describe_control(&resp, hint.unwrap_or_default());
     resp.clicked()
 }
 
@@ -558,5 +567,6 @@ pub fn radio_line(ui: &mut egui::Ui, label: &str, hint: Option<&str>, selected: 
         crate::design::geometry::Radius::Surface,
     );
     a11y_toggle(&resp, label, selected);
+    crate::components::told::describe_control(&resp, hint.unwrap_or_default());
     resp.clicked() && !selected
 }

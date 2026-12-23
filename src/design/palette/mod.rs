@@ -778,6 +778,9 @@ pub fn visuals(theme: u8) -> egui::Visuals {
     visuals.extreme_bg_color = p.well;
     visuals.popup_shadow = egui::epaint::Shadow::NONE;
     visuals.window_shadow = egui::epaint::Shadow::NONE;
+    // Selected text, found text and what stays pressed, which egui would show in its own blue.
+    visuals.selection.bg_fill = p.accent_soft;
+    visuals.selection.stroke = egui::Stroke::new(1.0, p.accent);
     scene_palette::apply(&mut visuals);
     visuals
 }

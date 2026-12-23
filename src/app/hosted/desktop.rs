@@ -51,9 +51,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod layout;
+mod nests;
 #[cfg(feature = "wgpu")]
 mod scene;
-use layout::{keyed, with_tabs};
+mod target;
+use layout::with_tabs;
 
 /// How far a drawing may reach past its room, for a border around it.
 const BLEED: f32 = 2.;
@@ -683,7 +685,9 @@ impl Page for egui::Context {
             .is_some_and(|&k| self.input_mut(|i| i.consume_key(m, k)))
     }
     fn input(&self) -> Vec<Input> {
-        let focused = self.memory(|m| m.focused().is_some());
+        // Enter belongs to the control that has the focus. A target has no use
+        // for it, and the page does.
+        let focused = self.memory(|m| m.focused().is_some()) && !target::focused(self);
         self.input(|i| {
             i.events
                 .iter()
@@ -729,11 +733,7 @@ impl Page for egui::Context {
     }
     fn set_palette(&self, id: u8) {
         palette::set_current_theme(id);
-        let mut visuals = palette::visuals(id);
-        let pal = palette::current();
-        visuals.selection.bg_fill = pal.accent_soft;
-        visuals.selection.stroke = egui::Stroke::new(1.0, pal.accent);
-        self.set_visuals(visuals);
+        self.set_visuals(palette::visuals(id));
     }
     fn zoom(&self) -> f32 {
         self.zoom_factor()
@@ -969,11 +969,15 @@ impl Page for egui::Context {
         }
     }
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>) {
-        components::sheet::show(self, id, title, open, |ui| draw(ui));
+        components::sheet::show(self, id, title, open, |ui| {
+            layout::of_set_width(ui, |ui| draw(ui));
+        });
     }
     fn dialog(&self, id: &str, title: &str, width: f32, draw: Draw<'_>) -> bool {
         let modal = components::panel::modal(id, width).heard_as(title);
-        modal.show(self, |ui| draw(ui)).dismissed
+        modal
+            .show(self, |ui| layout::of_set_width(ui, |ui| draw(ui)))
+            .dismissed
     }
     fn search_bar(&self, id: &str, query: &mut String, label: &str) {
         ActionBar::new(id).show(self, |bar| {
@@ -1216,7 +1220,9 @@ impl Parts for egui::Ui {
         logical(self.available_rect_before_wrap())
     }
     fn left(&self) -> (f32, f32) {
-        (self.available_width(), self.available_height())
+        let below = layout::end_below(self).map(|end| end - self.max_rect().top());
+        let height = below.unwrap_or_else(|| self.available_height());
+        (self.available_width(), height.max(0.))
     }
     fn visible(&self) -> Rect {
         logical(self.clip_rect())
@@ -1399,207 +1405,17 @@ impl Parts for egui::Ui {
         });
     }
     fn nest(&mut self, how: Nest<'_>, draw: Draw<'_>) {
-        use egui::{Align, Layout};
-        match how {
-            Nest::Row => {
-                self.horizontal(|ui| draw(ui));
-            }
-            Nest::RowTop => {
-                self.horizontal_top(|ui| draw(ui));
-            }
-            Nest::Trailing => {
-                self.with_layout(Layout::right_to_left(Align::Center), |ui| draw(ui));
-            }
-            Nest::Wrapped(gap) => {
-                self.horizontal_wrapped(|ui| {
-                    if let Some(gap) = gap {
-                        ui.spacing_mut().item_spacing = Vec2::splat(gap);
-                    }
-                    draw(ui);
-                });
-            }
-            Nest::Beside => {
-                self.with_layout(Layout::left_to_right(Align::Min), |ui| draw(ui));
-            }
-            Nest::Line(width, height) => {
-                let across = Layout::left_to_right(Align::Center);
-                self.allocate_ui_with_layout(Vec2::new(width, height), across, |ui| draw(ui));
-            }
-            Nest::Region(width, height) => {
-                let down = Layout::top_down(Align::Min);
-                let size = Vec2::new(width, height);
-                self.allocate_ui_with_layout(size, down, |ui| {
-                    ui.set_min_size(size);
-                    draw(ui);
-                });
-            }
-            Nest::Stack => {
-                self.vertical(|ui| draw(ui));
-            }
-            Nest::Column(width) => {
-                // egui learns how wide a nested part is only once it is drawn.
-                let room = self.available_rect_before_wrap();
-                let begun = room.left() > self.max_rect().left() + 0.5;
-                if self.layout().main_wrap() && begun && room.width() + 0.5 < width {
-                    self.end_row();
-                }
-                self.vertical(|ui| {
-                    ui.set_width(width);
-                    draw(ui);
-                });
-            }
-            Nest::Centered => {
-                self.vertical_centered(|ui| draw(ui));
-            }
-            Nest::Enabled(on) => {
-                self.add_enabled_ui(on, |ui| draw(ui));
-            }
-            Nest::Inset { x, y, ground } => {
-                egui::Frame::NONE
-                    .fill(ground.map_or(egui::Color32::TRANSPARENT, color))
-                    .corner_radius(6.)
-                    .inner_margin(margin(x, y))
-                    .show(self, |ui| draw(ui));
-            }
-            Nest::Ruled(x, y) => {
-                let ground = self.painter().add(egui::Shape::Noop);
-                let line = egui::Frame::NONE.inner_margin(margin(x, y));
-                let shown = line.show(self, |ui| {
-                    ui.set_width(ui.available_width());
-                    draw(ui);
-                });
-                let (rect, pal) = (shown.response.rect, palette::current());
-                if self.rect_contains_pointer(rect) {
-                    let radius = Radius::Inset.pt();
-                    let shape = egui::Shape::rect_filled(rect, radius, pal.hover_ground());
-                    self.painter().set(ground, shape);
-                }
-                let edge = egui::Stroke::new(1.0, pal.edge);
-                self.painter().hline(rect.x_range(), rect.bottom(), edge);
-            }
-            Nest::Card => {
-                components::panel::raised_surface(self, |ui| draw(ui));
-            }
-            Nest::Section { icon, title } => {
-                let mut budget = components::PanelBudget::new();
-                components::settings::section_card(self, &mut budget, icon, title, |ui| draw(ui));
-            }
-            Nest::Setting { label, hint } => {
-                components::settings::line(self, label, hint, |ui| draw(ui));
-            }
-            Nest::Themed(theme) => {
-                let outer = palette::current_theme();
-                palette::set_current_theme(theme);
-                self.scope(|ui| {
-                    *ui.visuals_mut() = palette::visuals(theme);
-                    draw(ui);
-                });
-                palette::set_current_theme(outer);
-            }
-            Nest::Framed(frame) => {
-                let edge = frame.edge.map_or(egui::Stroke::NONE, |edge| {
-                    egui::Stroke::new(1., color(edge))
-                });
-                egui::Frame::NONE
-                    .fill(color(frame.ground))
-                    .stroke(edge)
-                    .corner_radius(frame.radius)
-                    .inner_margin(margin(frame.padding, frame.padding))
-                    .show(self, |ui| {
-                        ui.set_width(ui.available_width());
-                        draw(ui);
-                    });
-            }
-            Nest::Popup(padding) => {
-                let pal = palette::current();
-                egui::Frame::new()
-                    .fill(pal.panel)
-                    .stroke(egui::Stroke::new(1., pal.edge))
-                    .corner_radius(10.)
-                    .inner_margin(margin(padding, padding))
-                    .show(self, |ui| draw(ui));
-            }
-            Nest::Tip(tip) => {
-                let shown = self.scope(|ui| draw(ui)).response;
-                // Over the content, or a button in it would keep the pointer to itself.
-                self.interact(shown.rect, shown.id.with("tip"), Sense::hover())
-                    .on_hover_text(tip);
-            }
-            Nest::Sliding { id, bar } => {
-                use egui::scroll_area::ScrollBarVisibility as Bar;
-                let bar = if bar {
-                    Bar::VisibleWhenNeeded
-                } else {
-                    Bar::AlwaysHidden
-                };
-                let area = egui::ScrollArea::horizontal()
-                    .id_salt(id)
-                    .scroll_bar_visibility(bar);
-                scrolled(self, area, |ui| draw(ui));
-            }
-            Nest::Keyed(key) => {
-                keyed(self, key, draw);
-            }
-            Nest::Scroll {
-                id,
-                height,
-                shrink: true,
-            } => {
-                components::scroll::ScrollArea::vertical()
-                    .id_salt(id)
-                    .max_height(height)
-                    .min_scrolled_height(height)
-                    .show(self, |ui| draw(ui));
-            }
-            Nest::Scroll {
-                id,
-                height,
-                shrink: false,
-            } => {
-                let area = egui::ScrollArea::vertical()
-                    .id_salt(id)
-                    .auto_shrink([false, false])
-                    .max_height(height);
-                scrolled(self, area, |ui| draw(ui));
-            }
-            Nest::Log { id, height } => {
-                let area = egui::ScrollArea::vertical()
-                    .id_salt(id)
-                    .auto_shrink([false, false])
-                    .max_height(height)
-                    .stick_to_bottom(true);
-                scrolled(self, area, |ui| draw(ui));
-            }
-            Nest::Pan(id) => {
-                components::scroll::ScrollArea::both()
-                    .id_salt(id)
-                    .auto_shrink([false, false])
-                    .show(self, |ui| draw(ui));
-            }
-            Nest::Grid {
-                id,
-                columns,
-                gap,
-                striped,
-            } => {
-                self.scope(|ui| {
-                    ui.visuals_mut().faint_bg_color = palette::current().panel;
-                    egui::Grid::new(id)
-                        .num_columns(columns)
-                        .spacing(gap)
-                        .striped(striped)
-                        .show(ui, |ui| draw(ui));
-                });
-            }
-        }
+        nests::nest(self, how, draw);
     }
     fn columns(&mut self, count: usize, draw: &mut dyn FnMut(&mut dyn Parts, usize)) {
-        self.columns(count, |columns| {
-            for (i, column) in columns.iter_mut().enumerate() {
-                // A column justifies its content, which spreads a line's words;
-                // `vertical` lays them out plainly.
-                column.vertical(|ui| draw(ui, i));
-            }
+        layout::contained(self, |ui| {
+            ui.columns(count, |columns| {
+                for (i, column) in columns.iter_mut().enumerate() {
+                    // A column justifies its content, which spreads a line's
+                    // words; `vertical` lays them out plainly.
+                    column.vertical(|ui| draw(ui, i));
+                }
+            });
         });
     }
     fn rows(
@@ -1644,10 +1460,10 @@ impl Parts for egui::Ui {
                 self.colored_label(pal.fg_dim, text);
             }
             Words::Heading => {
-                self.label(egui::RichText::new(text).heading().color(pal.fg));
+                self.label(Token::SectionTitle.rich(text, pal));
             }
             Words::GuideTitle => self
-                .label(egui::RichText::new(text).heading().color(pal.fg))
+                .label(Token::SectionTitle.rich(text, pal))
                 .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text)),
             Words::Title => {
                 self.label(
@@ -1813,6 +1629,7 @@ impl Parts for egui::Ui {
         }
         let rect = native(rect);
         let id = self.make_persistent_id(("tip at", rect.min.to_string()));
+        components::told::describe_at(self, rect, tip);
         self.interact(rect, id, Sense::hover()).on_hover_text(tip);
     }
     fn tip_picture(&mut self, rect: Rect, title: &str, image: &Image, side: f32) {
@@ -1872,7 +1689,17 @@ impl Parts for egui::Ui {
         components::label_value_row(self, label, value);
     }
     fn separator(&mut self) {
-        self.separator();
+        let centred = self.layout().vertical_align() == egui::Align::Center;
+        if !self.layout().is_horizontal() || !centred {
+            self.separator();
+            return;
+        }
+        // As tall as a line of words, not as the row so far: that would hold
+        // the row at the height it once had.
+        let size = Vec2::new(6., self.spacing().interact_size.y);
+        let (rect, _) = self.allocate_exact_size(size, Sense::hover());
+        let line = self.visuals().widgets.noninteractive.bg_stroke;
+        self.painter().vline(rect.center().x, rect.y_range(), line);
     }
     fn group_rule(&mut self) {
         // As far from its neighbours whatever the row's own gap.
@@ -1955,6 +1782,8 @@ impl Parts for egui::Ui {
             ),
             Control::Link { label, url } => {
                 let link = self.hyperlink_to(label, url);
+                link.widget_info(|| WidgetInfo::labeled(WidgetType::Link, true, label));
+                components::told::describe_control(&link, url);
                 ringed(self, link)
             }
             Control::Tab { label, selected } => {
@@ -2009,9 +1838,8 @@ impl Parts for egui::Ui {
                 if !note.is_empty() {
                     let end = r.rect.right_center() - Vec2::new(12., 0.);
                     let (side, dim) = (egui::Align2::RIGHT_CENTER, palette::current().fg_dim);
-                    let room = Token::Caption.paint(self.painter(), end, side, note, dim);
-                    self.interact(room, r.id.with("note"), Sense::hover())
-                        .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, note));
+                    Token::Caption.paint(self.painter(), end, side, note, dim);
+                    components::told::describe_control(&r, note);
                 }
                 r
             }
@@ -2040,7 +1868,8 @@ impl Parts for egui::Ui {
             } => {
                 let words = Token::Caption.rich(label, palette::current());
                 let switch = self.toggle_value(&mut on, words);
-                ringed(self, switch).on_hover_text(tooltip)
+                components::a11y_toggle(&switch, label, on);
+                components::tooltip(ringed(self, switch), tooltip)
             }
         };
         answer(&r)
@@ -2269,10 +2098,12 @@ impl Parts for egui::Ui {
             state.store(self.ctx(), id);
         }
         let moved = std::mem::take(&mut caret.moved);
-        if moved {
-            let range = CCursorRange::two(CCursor::new(caret.from), CCursor::new(caret.at));
-            let mut state =
-                egui::text_edit::TextEditState::load(self.ctx(), id).unwrap_or_default();
+        let mut state = egui::text_edit::TextEditState::load(self.ctx(), id).unwrap_or_default();
+        // Who opens a text reads it from the top; the toolkit would start at
+        // its end.
+        let start = state.cursor.is_empty().then(CCursorRange::default);
+        let chosen = CCursorRange::two(CCursor::new(caret.from), CCursor::new(caret.at));
+        if let Some(range) = moved.then_some(chosen).or(start) {
             state.cursor.set_char_range(Some(range));
             state.store(self.ctx(), id);
         }
@@ -2323,13 +2154,6 @@ impl Parts for egui::Ui {
             }
             ui.fonts_mut(|f| f.layout_job(job))
         };
-        // Enough lines that a press anywhere in the room lands in the text.
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the lines of one screen"
-        )]
-        let lines = (self.available_height() / (shown.points * 1.3)).ceil() as usize;
         let scroll = egui::ScrollArea::new([!shown.wrap, true])
             .id_salt(id)
             .auto_shrink([false, false]);
@@ -2339,6 +2163,9 @@ impl Parts for egui::Ui {
             } else {
                 f32::INFINITY
             };
+            // As tall as what is seen of it and no taller, so that a press
+            // anywhere lands in the text and a short one has nothing to scroll.
+            let seen = Vec2::new(0., ui.available_height());
             let mut kept = text.as_str();
             let edit = if shown.read_only {
                 egui::TextEdit::multiline(&mut kept)
@@ -2352,7 +2179,8 @@ impl Parts for egui::Ui {
                 .frame(false)
                 .lock_focus(true)
                 .desired_width(width)
-                .desired_rows(lines)
+                .desired_rows(1)
+                .min_size(seen)
                 .margin(Vec2::new(10., 8.))
                 .show(ui);
             if let Some(range) = edited.cursor_range {
@@ -2366,12 +2194,15 @@ impl Parts for egui::Ui {
                 edited.response.request_focus();
             }
             caret.focused = edited.response.has_focus();
+            let lines = edited.response.clone();
             if shown.read_only {
                 let mut copy = text.clone();
                 components::a11y_text_field(ui, &mut edited.response, shown.label, &mut copy);
+                components::told::a11y_lines(&lines);
                 return false;
             }
             components::a11y_text_field(ui, &mut edited.response, shown.label, text);
+            components::told::a11y_lines(&lines);
             edited.response.changed()
         })
         .inner
@@ -2639,7 +2470,7 @@ impl Parts for egui::Ui {
             .id_salt(id)
             .auto_shrink([false, false])
             .scroll_source(NO_DRAG);
-        scrolled(self, area, |ui| draw(ui));
+        scrolled(self, area, |ui| layout::sliding(ui, |ui| draw(ui)));
     }
     fn explorer_tree(&mut self, explorer: &mut Explorer) -> ExplorerResponse {
         explorer.show_tree(self)
@@ -2668,11 +2499,8 @@ impl Parts for egui::Ui {
                 )
             }
         };
-        if let Spot::Over { tooltip, .. } = spot {
+        if let Spot::Over { .. } = spot {
             r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
-            if !tooltip.is_empty() {
-                r = r.on_hover_text(tooltip);
-            }
         }
         let on = self.is_enabled();
         r.widget_info(|| match said {
@@ -2680,6 +2508,11 @@ impl Parts for egui::Ui {
             Said::Toggle(is) => WidgetInfo::selected(WidgetType::Checkbox, on, is, name),
             Said::Button => WidgetInfo::labeled(WidgetType::Button, on, name),
         });
+        if let Spot::Over { tooltip, .. } = spot {
+            if !tooltip.is_empty() {
+                r = components::tooltip(r, tooltip);
+            }
+        }
         let row = answer(&r);
         let clip = rect.intersect(self.clip_rect());
         let p = self.painter().with_clip_rect(clip);
@@ -2731,6 +2564,7 @@ impl Surface for egui::Ui {
             current_text_value: Some(d.value.into()),
             ..WidgetInfo::new(WidgetType::Other)
         });
+        components::told::a11y_status(&resp);
         let p = self.painter();
         p.rect(
             rect,
@@ -2809,9 +2643,7 @@ impl Pictures for egui::Ui {
             .map(|p| Point::new(p.x, p.y))
     }
     fn target(&mut self, r: Rect, name: &str) -> Pointer {
-        let on = self.is_enabled();
-        let resp = self.allocate_rect(native(r), egui::Sense::click());
-        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        let resp = target::claim(self, r, name, egui::Sense::click());
         let at = |p: egui::Pos2| Point::new(p.x, p.y);
         let pressed = resp.interact_pointer_pos().map(at);
         Pointer {
@@ -2823,8 +2655,7 @@ impl Pictures for egui::Ui {
     }
     fn stroke_target(&mut self, r: Rect, name: &str) -> Stroke {
         let on = self.is_enabled();
-        let resp = self.allocate_rect(native(r), egui::Sense::click_and_drag());
-        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        let resp = target::claim(self, r, name, egui::Sense::click_and_drag());
         let (down, pos, presses) = self.input(|i| {
             let press = |e: &egui::Event| match *e {
                 egui::Event::PointerButton {
@@ -2859,9 +2690,7 @@ impl Pictures for egui::Ui {
         }
     }
     fn grab_target(&mut self, r: Rect, name: &str) -> Grab {
-        let on = self.is_enabled();
-        let resp = self.allocate_rect(native(r), egui::Sense::click_and_drag());
-        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
+        let resp = target::claim(self, r, name, egui::Sense::click_and_drag());
         let point = |p: egui::Pos2| Point::new(p.x, p.y);
         let hover = resp.hover_pos().map(point);
         let (wheel, zoom) = self.input(|i| (i.raw_scroll_delta.y, i.zoom_delta()));
@@ -2983,7 +2812,9 @@ fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response
             match run[0].link {
                 None => _ = ui.label(lay(run)),
                 link => {
+                    let words: String = run.iter().map(|s| s.text).collect();
                     let run = ui.add(egui::Link::new(lay(run)));
+                    run.widget_info(|| WidgetInfo::labeled(WidgetType::Link, true, &words));
                     if ringed(ui, run).clicked() {
                         clicked = link;
                     }

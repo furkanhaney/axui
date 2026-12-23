@@ -455,8 +455,9 @@ impl<'a> Document<'a> {
 /// order, and its ink. Text past the last run is plain.
 pub type Colours<'a> = &'a dyn Fn(&str) -> Vec<(usize, Ink)>;
 
-/// The caret of a [`Ui::document`], counted in characters. The document keeps
-/// it current; [`Self::select`] moves it.
+/// The caret of a [`Ui::document`], counted in characters. It starts at the
+/// beginning of the text, where a person who opens a file reads. The document
+/// keeps it current; [`Self::select`] moves it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Caret {
     /// Where typing goes, and the end of a selection that moves with the arrows.
@@ -728,7 +729,9 @@ impl Context<'_> {
 
 /// Layout.
 impl Ui<'_> {
-    /// The room left on this line.
+    /// The room left on this line. In a row that wraps it is the width of a
+    /// whole line, wherever on one the next part would go: a part of that width
+    /// has a line to itself.
     pub fn width(&self) -> f32 {
         self.0.left().0
     }
@@ -755,9 +758,10 @@ impl Ui<'_> {
     pub fn beside(&mut self, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::Beside, draw);
     }
-    /// A row in a room of this size, its parts centred on its height. It ends
-    /// where its last part does, so what comes after it moves with its content;
-    /// [`Ui::region`] keeps the whole size.
+    /// A row in a room of this size, its parts centred on its height. It takes
+    /// all of that height, even with nothing in it, and more only if a part is
+    /// taller. Across it ends where its last part does, so what comes after it
+    /// moves with its content; [`Ui::region`] keeps the whole size.
     pub fn line(&mut self, width: f32, height: f32, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::Line(width, height), draw);
     }

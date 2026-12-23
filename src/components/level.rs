@@ -110,6 +110,11 @@ pub fn capsule_in(ui: &mut egui::Ui, rect: Rect, level: &Level<'_>) -> LevelResp
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::ProgressIndicator, true, &name)
     });
+    crate::components::told::a11y_progress(
+        &response,
+        f64::from(level.done),
+        f64::from(level.total),
+    );
 
     let y = capsule.center().y;
     let round = HEIGHT / 2.0;
@@ -162,7 +167,7 @@ pub fn capsule_in(ui: &mut egui::Ui, rect: Rect, level: &Level<'_>) -> LevelResp
         if s.open && resp.clicked() {
             step = Some(dir);
         }
-        resp.on_hover_text(s.label);
+        crate::components::tooltip(resp, s.label);
     };
     if let Some([back, _]) = level.steps {
         arrow(ui, x, back, Icon::Back, -1);

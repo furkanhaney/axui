@@ -261,9 +261,14 @@ pub struct Readout<'a> {
 pub trait Surface {
     /// The room the page has this frame.
     fn bounds(&self) -> Rect;
-    /// Draws a value that cannot be activated.
+    /// Draws a value that cannot be activated. It takes its place in the
+    /// layout, as [`Surface::tile`] does. Assistive technology has it as a
+    /// status with a name and a value, so that a change is read out once what
+    /// is being said ends; it is no Tab stop.
     fn readout(&mut self, rect: Rect, display: Readout<'_>);
     /// Draws a button. Returns true once per activation, including keyboard activation.
+    /// What the page lays out next goes below or beside `rect`, as after any
+    /// other part, so a page that places its own claims the room only once.
     fn tile(&mut self, rect: Rect, tile: Tile<'_>) -> bool;
 }
 
@@ -439,8 +444,14 @@ pub trait Pictures: Surface {
     fn hovering(&self, rect: Rect) -> Option<Point>;
     /// A picture that takes clicks, such as a game board. This claims its
     /// place and name and draws nothing, so the page can act on a click and
-    /// then [`Pictures::paint`] the outcome in the same frame. The page must
-    /// offer the same moves on the keyboard.
+    /// then [`Pictures::paint`] the outcome in the same frame. What is laid out
+    /// next goes below or beside `rect`, as after any other part.
+    ///
+    /// It is a Tab stop while it can be pressed, and not while it is disabled.
+    /// The host draws a ring inside it, over what the page paints there. A key
+    /// points at no place in a picture, so none of them clicks: the page hears
+    /// them all, Enter and the arrows too, and must offer the same moves on the
+    /// keyboard.
     fn target(&mut self, rect: Rect, name: &str) -> Pointer;
     /// A [`Pictures::target`] for strokes that begin on the press and follow
     /// the pointer, such as filling squares in a grid.

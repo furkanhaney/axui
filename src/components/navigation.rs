@@ -265,6 +265,7 @@ fn row(
 /// on/off/selected state (nav rows, tool/type pickers, layer visibility eyes).
 pub fn a11y_label(resp: &egui::Response, label: &str) {
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, resp.enabled(), label));
+    crate::components::told::named(resp);
 }
 
 /// Like [`a11y_label`] but for a toggle/selectable control, carrying its selected state so a
@@ -278,6 +279,7 @@ pub fn a11y_toggle(resp: &egui::Response, label: &str, selected: bool) {
             label,
         )
     });
+    crate::components::told::named(resp);
 }
 
 /// Like [`a11y_toggle`] but with CHECKBOX semantics: a settings switch whose on/off state is
@@ -373,6 +375,7 @@ pub fn a11y_slider(resp: &egui::Response, label: &str, value: f64) {
 /// tooltip repeating a visible word is noise. It is owed where the control is icon-only or
 /// ambiguous, and above all where the control is refusing: see [`gate`].
 pub fn tooltip(resp: egui::Response, text: &str) -> egui::Response {
+    crate::components::told::describe_control(&resp, text);
     resp.on_hover_text(text)
 }
 

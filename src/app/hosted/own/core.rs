@@ -69,6 +69,9 @@ pub enum Kind {
     Tree,
     /// What everything the person does goes to once it is pressed.
     Capture,
+    /// A picture that takes the pointer. The keyboard points at no place in it,
+    /// so the page hears every key while it has the focus.
+    Target,
     Picture,
     Value,
     Label,
@@ -90,7 +93,7 @@ impl Kind {
         self.types()
             || matches!(
                 self,
-                Self::Button | Self::Bar | Self::Slider | Self::Tree | Self::Capture
+                Self::Button | Self::Bar | Self::Slider | Self::Tree | Self::Capture | Self::Target
             )
     }
 }
@@ -119,6 +122,12 @@ pub struct Region {
 }
 
 impl Region {
+    /// Its tip as its description, where that is more than its name.
+    fn describe(&mut self, words: &str) {
+        if self.name != words && !words.is_empty() {
+            self.said.about.get_or_insert_with(|| words.to_owned());
+        }
+    }
     /// Whether the pointer at `at` is on it. One scrolled out of sight has no
     /// size and is nowhere.
     fn holds(&self, at: Point) -> bool {
@@ -275,6 +284,8 @@ pub struct State {
     pub out: Output,
     pub shot: Shot,
     pub tip: Option<(Rect, String)>,
+    /// Where the target is that has the keyboard, and its layer.
+    pub ring: Option<(u8, Rect)>,
     /// The picture under the words of the tip at a place, and its size.
     pub tip_shows: Option<(Rect, Arc<super::raster::Picture>, (f32, f32))>,
 
@@ -413,6 +424,7 @@ impl State {
             out: Output::default(),
             shot: Shot::None,
             tip: None,
+            ring: None,
             tip_shows: None,
             wheel: (0.0, 0.0),
             zoom: 1.0,
@@ -925,9 +937,24 @@ impl State {
     /// Says of the part put on the page last what its tooltip does, where that
     /// is more than its name.
     pub fn about(&mut self, rect: Rect, words: &str) {
-        let last = self.regions.last_mut().filter(|r| r.whole == rect);
-        if let Some(region) = last.filter(|r| r.name != words && !words.is_empty()) {
-            region.said.about.get_or_insert_with(|| words.to_owned());
+        if let Some(region) = self.regions.last_mut().filter(|r| r.whole == rect) {
+            region.describe(words);
+        }
+    }
+    /// Says a tip of the part that came after the first `met`, when it is the
+    /// only one: of several, none is what the tip is about.
+    pub fn about_only(&mut self, met: usize, words: &str) {
+        let since = self.regions.iter_mut().skip(met);
+        let mut named = since.filter(|r| !r.name.is_empty());
+        if let (Some(only), None) = (named.next(), named.next()) {
+            only.describe(words);
+        }
+    }
+    /// Says a tip of the last part put at exactly `rect`.
+    pub fn about_at(&mut self, rect: Rect, words: &str) {
+        let there = |r: &&mut Region| r.whole == rect && !r.name.is_empty();
+        if let Some(last) = self.regions.iter_mut().rev().find(there) {
+            last.describe(words);
         }
     }
     /// The part the keyboard is at.
@@ -967,7 +994,7 @@ impl State {
             _ => None,
         };
         let (primary, other) = (click(Button::Primary), click(Button::Secondary));
-        let hears = region_kind.types() || region_kind == Kind::Tree;
+        let hears = region_kind.types() || matches!(region_kind, Kind::Tree | Kind::Target);
         let key = focused && !hears && self.activating();
         let mut response = Response {
             hover: over,
@@ -1049,8 +1076,9 @@ impl State {
     }
     /// What was typed and nothing has taken yet.
     pub fn typed(&self) -> Vec<Input> {
-        // Enter belongs to the control that has the focus.
-        let enter = self.focus.is_none();
+        // Enter belongs to the control that has the focus. A target has no use
+        // for it, and the page does.
+        let enter = self.focus.is_none() || self.focus_is(Kind::Target);
         let input = |heard: &Heard| match heard {
             Heard::Text(c) => Some(Input::Character(*c)),
             Heard::Key(press) => match press.key {

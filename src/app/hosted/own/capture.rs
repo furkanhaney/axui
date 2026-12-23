@@ -8,7 +8,8 @@ use crate::surface::Rect;
 pub fn capture(pane: &mut Pane<'_>, rect: Rect, name: &str) -> Captured {
     let (own, response) = pane.stand(rect, Kind::Capture, name, false);
     pane.core.with(|s| {
-        if s.menu_open() && s.captures(own) {
+        // Switched off it lets go, and does not have it back when switched on.
+        if (s.menu_open() || !pane.enabled) && s.captures(own) {
             s.drop_focus();
         }
         if !response.focused || !s.captures(own) {

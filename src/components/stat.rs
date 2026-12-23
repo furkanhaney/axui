@@ -184,7 +184,8 @@ pub fn strip(ui: &mut egui::Ui, stats: &[Stat<'_>]) -> egui::Response {
         );
         strip_in(ui.painter(), band, row);
     }
-    crate::components::a11y_label(&response, &spoken(stats));
+    let words = spoken(stats);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &words));
     response
 }
 

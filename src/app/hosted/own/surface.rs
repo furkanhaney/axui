@@ -1,7 +1,7 @@
 //! The portable drawing contract, `crate::surface`, over the brush.
 use super::brush::{overlap, Anchor, Brush, END, MIDDLE, START};
 use super::colors;
-use super::core::Kind;
+use super::core::{Core, Kind, Response};
 use super::facets::{Corner, Facets};
 use super::input::Button;
 use super::pane::Pane;
@@ -26,6 +26,7 @@ impl Surface for Pane<'_> {
         let (own, _) = self.stand(rect, Kind::Value, display.name, true);
         self.tell(own, |said| {
             said.role = Some(Role::Status);
+            said.live = true;
             said.value = Some(display.value.to_owned());
         });
         let pal = palette::current();
@@ -86,7 +87,8 @@ impl Pictures for Pane<'_> {
         self.paint(rect, paint);
     }
     fn target(&mut self, rect: Rect, name: &str) -> Pointer {
-        let (own, response) = self.stand(rect, Kind::Picture, name, false);
+        let (own, response) = self.stand(rect, Kind::Target, name, false);
+        self.ring_over(rect, &response);
         self.tell(own, |said| said.presses = true);
         Pointer {
             hover: response.hover,
@@ -96,7 +98,8 @@ impl Pictures for Pane<'_> {
         }
     }
     fn stroke_target(&mut self, rect: Rect, name: &str) -> Stroke {
-        let (_, response) = self.stand(rect, Kind::Picture, name, false);
+        let (_, response) = self.stand(rect, Kind::Target, name, false);
+        self.ring_over(rect, &response);
         if !self.enabled {
             return Stroke::default();
         }
@@ -118,7 +121,8 @@ impl Pictures for Pane<'_> {
     fn grab_target(&mut self, rect: Rect, name: &str) -> Grab {
         /// How far a press may go and still be a click.
         const STRAY: f32 = 6.0;
-        let (id, response) = self.stand(rect, Kind::Picture, name, false);
+        let (id, response) = self.stand(rect, Kind::Target, name, false);
+        self.ring_over(rect, &response);
         self.tell(id, |said| said.presses = true);
         // A button on the picture, such as a pin on a map, has the press but
         // leaves the wheel to what it stands on.
@@ -158,6 +162,14 @@ impl Pictures for Pane<'_> {
 }
 
 impl Pane<'_> {
+    /// A ring inside what is seen of a target that has the keyboard. It is
+    /// drawn once the page is, since the page paints the target after this.
+    fn ring_over(&self, rect: Rect, response: &Response) {
+        if response.focused {
+            let seen = overlap(rect, self.clip);
+            self.core.with(|s| s.ring = Some((s.layer, seen)));
+        }
+    }
     /// How far the wheel turned over a part, which then has it to itself.
     fn wheel(&self, hover: Option<Point>) -> f32 {
         if hover.is_none() {
@@ -165,6 +177,18 @@ impl Pane<'_> {
         }
         self.core.with(|s| std::mem::take(&mut s.wheel.1))
     }
+}
+
+/// Draws the ring of the target that has the keyboard, over the page and under
+/// what is over that.
+pub fn ring(core: &Core) {
+    let Some((layer, seen)) = core.with(|s| s.ring.take()) else {
+        return;
+    };
+    core.on_layer(layer, || {
+        let accent = palette::current().accent;
+        Brush::new(core, seen).outline(seen, 0.0, 2.0, accent);
+    });
 }
 
 fn token(style: Style) -> Token {

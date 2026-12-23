@@ -113,7 +113,9 @@ impl Pane<'_> {
             Flow::down(room)
         };
         let used = self.inner(id, flow.spaced(self.flow.gap), draw).used();
-        self.flow.place(width.max(used.0), height.max(used.1));
+        // A line ends where its last part does, a region where it was told to.
+        let wide = if across { used.0 } else { width.max(used.0) };
+        self.flow.place(wide, height.max(used.1));
     }
 
     /// A part on a ground of its own, which `paint` draws under it.
@@ -294,8 +296,10 @@ impl Pane<'_> {
                 let along =
                     &|room: Rect, rows: &[f32]| Flow::new(room, way, wraps, rows).spaced(gap);
                 let shape: Shape<'_> = if way == Way::Down { down } else { along };
+                let met = self.core.with(|s| s.regions.len());
                 let rect = self.part(NONE, shape, draw);
                 self.core.with(|s| {
+                    s.about_only(met, tip);
                     if s.over(rect).is_some() {
                         s.tip(rect, tip);
                     }

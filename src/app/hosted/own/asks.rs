@@ -29,7 +29,8 @@ pub fn actions(region: &Region) -> Vec<Action> {
     if said.off {
         return can;
     }
-    if region.kind == Kind::Button || region.kind.types() || said.presses {
+    let pressed = matches!(region.kind, Kind::Button | Kind::Capture);
+    if pressed || region.kind.types() || said.presses {
         can.push(Action::Click);
     }
     match said.open {
@@ -100,9 +101,15 @@ impl State {
             return;
         };
         let (id, types) = (region.id, region.kind.types());
+        let captures = region.kind == Kind::Capture;
         match ask.action {
             Action::Focus => self.bring_focus(id),
             Action::Click if types => self.bring_focus(id),
+            // A press on what takes everything gives it the keyboard as well.
+            Action::Click if captures => {
+                self.bring_focus(id);
+                self.asking = Some(ask);
+            }
             Action::Collapse if self.context.is_some_and(|(on, _)| on == id) => {
                 self.context = None;
             }

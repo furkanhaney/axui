@@ -231,6 +231,7 @@ impl<'a> Pane<'a> {
             ));
         }
         crate::components::a11y_label(&handle, &format!("Resize {}", self.spec.role));
+        crate::components::told::a11y_splitter(&handle);
         let handle = if mode == PaneMode::Hidden {
             crate::components::tooltip(
                 handle,

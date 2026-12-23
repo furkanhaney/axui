@@ -6,9 +6,6 @@ use accesskit::{NodeId, Role, TreeUpdate};
 
 /// Where ours is not the desktop's, and why.
 const KNOWN: &[&str] = &[
-    // A link says that it is one.
-    r#"words: "the guide" role: Label -> Link"#,
-    r#"buttons: "A link" role: Label -> Link"#,
     // What belongs together is one part.
     r#"words: - Label "Size""#,
     r#"words: - Label "4 KB""#,
@@ -16,30 +13,12 @@ const KNOWN: &[&str] = &[
     r#"words: - Label "New""#,
     r#"words: + Label "Size: 4 KB""#,
     r#"words: + Label "Ctrl+N: New""#,
-    // The slider has the name already, and the row says its note itself.
+    // The slider has the name already.
     r#"numbers: - Label "Slider""#,
-    r#"rows: - Label "12""#,
-    // Nothing to press.
-    r#"words: "games: 5, won: 2" role: Button -> Label"#,
-    r#"pictures: "Chart" role: Button -> Image"#,
-    // More is known of it.
-    r#"settings: "Switch" on: None -> Some(true)"#,
-    r#"settings: "Slider line" value: None -> Some("On")"#,
-    r#"numbers: "Amount" value: None -> Some("30 %")"#,
-    r#"numbers: "Position" value: None -> Some("20 s")"#,
-    r#"numbers: "Stops" value: None -> Some("Fast")"#,
-    r#"pictures: "Level 3, 5 of 24" number: None -> Some((5.0, 0.0, 24.0))"#,
-    r#"fields: "Document" role: TextInput -> MultilineTextInput"#,
-    r#"pictures: "Target" role: Unknown -> Image"#,
-    r#"pictures: "Readout" role: Unknown -> Status"#,
-    r#"window: "Resize sidebar" role: Button -> Splitter"#,
-    r#"nested: + ScrollBar "Vertical scrollbar""#,
-    r#"nested: + ScrollBar "Vertical scrollbar""#,
-    // They open something, and are not on or off.
-    r#"numbers: "Color" on: Some(false) -> None"#,
-    r#"numbers: "Clear color" on: Some(false) -> None"#,
     // Its words are its name.
     r#"numbers: "Spoken" value: Some("Spoken") -> None"#,
+    r#"nested: + ScrollBar "Vertical scrollbar""#,
+    r#"nested: + ScrollBar "Vertical scrollbar""#,
     // The desktop lays out two rows more than are in sight.
     r#"nested: - Label "line 3""#,
     r#"nested: - Label "line 4""#,
@@ -81,6 +60,8 @@ struct Heard {
     on: Option<bool>,
     number: Option<(f64, f64, f64)>,
     off: bool,
+    about: Option<String>,
+    open: Option<bool>,
 }
 
 /// Every part with something to say, in reading order. What only holds others
@@ -111,6 +92,8 @@ fn heard(tree: &TreeUpdate) -> Vec<Heard> {
                     .zip(ends())
                     .map(|(n, (a, b))| (n, a, b)),
                 off: node.is_disabled(),
+                about: node.description().map(str::to_owned),
+                open: node.is_expanded(),
             });
         }
         for &child in node.children() {
@@ -153,6 +136,8 @@ fn differences(theirs: &[Heard], ours: &[Heard]) -> Vec<String> {
             format!("{:?}", b.number),
         );
         differs("off", a.off.to_string(), b.off.to_string());
+        differs("about", format!("{:?}", a.about), format!("{:?}", b.about));
+        differs("open", format!("{:?}", a.open), format!("{:?}", b.open));
     }
     out.extend(rest.iter().map(|b| format!("+ {:?} {:?}", b.role, b.name)));
     out
