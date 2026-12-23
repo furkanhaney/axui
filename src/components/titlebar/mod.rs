@@ -676,7 +676,7 @@ pub fn show(ctx: &egui::Context, spec: Titlebar<'_>) -> TitlebarResponse {
                 Mark::Icon(icon) => draw_icon(ui.painter(), mark_rect, icon, palette.accent),
                 Mark::Custom(paint) => paint(ui.painter(), mark_rect, palette),
                 Mark::Drawn(paint) => {
-                    crate::app::hosted::draw_mark(ui.painter(), mark_rect, paint);
+                    crate::components::painting::draw_mark(ui.painter(), mark_rect, paint);
                 }
             }
             let mut last = mark_rect;

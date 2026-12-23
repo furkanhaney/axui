@@ -68,6 +68,7 @@ pub fn color_field(
 
 /// [`color_field`] for a colour that cannot be seen through, with a picture to
 /// pick from as well as the channels.
+#[cfg(feature = "app")]
 pub(crate) fn opaque_color_field(
     ui: &mut egui::Ui,
     rgb: &mut [u8; 3],

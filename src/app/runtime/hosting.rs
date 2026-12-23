@@ -217,6 +217,9 @@ impl eframe::App for HostedApp {
 }
 
 impl KitApp for HostedApp {
+    fn neutral(&mut self) -> Option<&mut dyn crate::app::hosted::App> {
+        self.inner.neutral()
+    }
     fn before_titlebar(&mut self, ctx: &egui::Context) {
         self.inner.before_titlebar(ctx);
     }

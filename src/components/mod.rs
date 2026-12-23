@@ -1013,7 +1013,7 @@ pub fn band_chip_named(
 }
 
 /// The gap between a counted chip's name and its tally, shared by paint and measurement.
-const BAND_CHIP_COUNT_GAP: f32 = 7.0;
+pub(crate) const BAND_CHIP_COUNT_GAP: f32 = 7.0;
 
 /// The width [`band_chip`] (and [`band_chip_named`]) will claim for this painted label.
 /// Band tenants measure BEFORE painting: the band cannot wrap, so a chip that cannot fit
@@ -1223,6 +1223,7 @@ pub mod settings;
 pub mod sheet;
 pub mod shell;
 pub mod sidebar;
+pub(crate) mod painting;
 pub mod splitter;
 pub mod stat;
 pub mod table;

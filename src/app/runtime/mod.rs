@@ -1006,6 +1006,13 @@ pub trait KitApp: eframe::App {
     /// Host chrome above the shared title bar (for example application tabs).
     fn before_titlebar(&mut self, _ctx: &egui::Context) {}
 
+    /// The app itself where it is written to [`crate::app::hosted`], so that a
+    /// window without egui can show it. Only that module answers it.
+    #[doc(hidden)]
+    fn neutral(&mut self) -> Option<&mut dyn crate::app::hosted::App> {
+        None
+    }
+
     /// Work tabs integrated into the window strip. Some (including an empty
     /// list) replaces the app-name/menu row with tabs, catalogue and controls.
     fn work_tabs(&self) -> Option<Vec<crate::components::tabs::HorizontalTab<'_>>> {
@@ -1241,7 +1248,7 @@ impl ShotWatch {
 /// The runner's shell: the family's title bar, then the app. Every app the kit
 /// runs is wrapped in one, on every host.
 #[path = "switcher.rs"]
-mod app_switcher;
+pub(in crate::app) mod app_switcher;
 
 struct Shelled {
     inner: Box<dyn KitApp>,
@@ -1340,7 +1347,7 @@ pub fn shell(
 
 /// The rows every app has, whatever it is: leave, look, and what this build is.
 /// Ids are namespaced `kit.` so an app's own ids can never collide with them.
-fn kit_menus() -> Vec<crate::components::menu::Menu<'static>> {
+pub(in crate::app) fn kit_menus() -> Vec<crate::components::menu::Menu<'static>> {
     use crate::components::menu::{Item, Menu};
     use crate::text::strings::{word, Word};
     vec![
@@ -1366,7 +1373,7 @@ fn kit_menus() -> Vec<crate::components::menu::Menu<'static>> {
 /// The kit's menus with the app's rows folded in: matching labels merge (the
 /// app's rows first, then a rule, then the kit's), and a menu the kit has no
 /// name for lands before Help.
-fn merge_menus<'a>(
+pub(in crate::app) fn merge_menus<'a>(
     kit: Vec<crate::components::menu::Menu<'static>>,
     app: Vec<crate::components::menu::Menu<'a>>,
 ) -> Vec<crate::components::menu::Menu<'a>> {

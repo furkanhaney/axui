@@ -12,14 +12,14 @@ use crate::design::typography::Token;
 /// The work-tab rail's height; the selected tab joins the content below at this edge.
 pub const HORIZONTAL_TAB_RAIL_HEIGHT: f32 = 40.0;
 const TAB_HEIGHT: f32 = HORIZONTAL_TAB_RAIL_HEIGHT;
-const TAB_MIN_WIDTH: f32 = 104.0;
-const TAB_MAX_WIDTH: f32 = 240.0;
-const TAB_PAD: f32 = crate::design::geometry::Pad::Panel.pt() as f32;
-const DIRTY_SLOT: f32 = 11.0;
-const MARK_SLOT: f32 = 22.0;
-const MARK_SIZE: f32 = 16.0;
-const CLOSE_SLOT: f32 = 28.0;
-const TOP_ACCENT: f32 = 3.0;
+pub(crate) const TAB_MIN_WIDTH: f32 = 104.0;
+pub(crate) const TAB_MAX_WIDTH: f32 = 240.0;
+pub(crate) const TAB_PAD: f32 = crate::design::geometry::Pad::Panel.pt() as f32;
+pub(crate) const DIRTY_SLOT: f32 = 11.0;
+pub(crate) const MARK_SLOT: f32 = 22.0;
+pub(crate) const MARK_SIZE: f32 = 16.0;
+pub(crate) const CLOSE_SLOT: f32 = 28.0;
+pub(crate) const TOP_ACCENT: f32 = 3.0;
 /// The add button's square, right after the last tab.
 const ADD_SLOT: f32 = HORIZONTAL_TAB_RAIL_HEIGHT;
 const CORNERS: CornerRadius = CornerRadius::ZERO;
@@ -146,6 +146,12 @@ impl TabCommand {
             Self::CloseSaved => "kit.tab.close-saved",
             Self::CloseAll => "kit.tab.close-all",
         }
+    }
+
+    /// The command of a menu row with this id.
+    #[cfg_attr(not(feature = "own-backend"), allow(dead_code))]
+    pub(crate) fn named(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|command| command.id() == id)
     }
 
     const ALL: [Self; 6] = [

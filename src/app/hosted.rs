@@ -18,7 +18,6 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub(crate) use desktop::color;
 mod backend;
 mod desktop;
 #[cfg(feature = "wgpu")]
@@ -27,9 +26,13 @@ mod guests;
 mod image;
 mod listing;
 mod mesh;
+#[cfg(all(
+    feature = "own-backend",
+    not(any(target_os = "android", target_arch = "wasm32"))
+))]
+mod own;
 mod parts;
 use backend::{Control, Field, Keep, Nest, Page, Panel, Parts, Start, Window, Words};
-pub(crate) use desktop::draw_mark;
 #[cfg(target_os = "android")]
 pub use desktop::run_android;
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};

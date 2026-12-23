@@ -48,16 +48,16 @@ pub const HEIGHT: f32 = 46.0;
 pub const CONTROL_H: f32 = Height::Control.pt();
 /// The most hits the overlay shows.
 pub const MAX_HITS: usize = 8;
-const WELL_MIN_W: f32 = 240.0;
+pub(crate) const WELL_MIN_W: f32 = 240.0;
 /// The well on a tight band: room for the first word, which is the bet.
-const WELL_TIGHT_MIN_W: f32 = 110.0;
+pub(crate) const WELL_TIGHT_MIN_W: f32 = 110.0;
 /// Under this band width the band is tight (a phone upright is 412 pt).
 pub const TIGHT_W: f32 = 560.0;
 /// The facet sheet's width: wide enough that ten language chips make two
 /// rows, not ten.
-const SHEET_MIN_W: f32 = 360.0;
-const SHEET_MAX_W: f32 = 520.0;
-const WELL_MAX_W: f32 = 560.0;
+pub(crate) const SHEET_MIN_W: f32 = 360.0;
+pub(crate) const SHEET_MAX_W: f32 = 520.0;
+pub(crate) const WELL_MAX_W: f32 = 560.0;
 const TAB: f32 = 34.0;
 
 /// One filter the app offers: a name, its options with the first meaning
@@ -221,11 +221,11 @@ pub struct ShellState {
     asked: String,
     asked_context: Option<Context>,
     /// Set by Ctrl/Cmd+K; the next frame moves the caret into the well.
-    focus_well: bool,
+    pub(crate) focus_well: bool,
     /// Whether the well held the caret last frame. Escape takes focus away
     /// before the band runs, so last frame's answer is the one that says
     /// whose Escape it was.
-    focused: bool,
+    pub(crate) focused: bool,
 }
 
 impl ShellState {

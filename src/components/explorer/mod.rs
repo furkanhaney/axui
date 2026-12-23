@@ -55,16 +55,16 @@ pub const EXPLORER: PaneSpec = PaneSpec {
 // 2026-12-12, which made it 20%), but at 20% it looked large beside the rest
 // of the desktop (owner, 2026-12-22: 10% smaller). Row, indent and icons
 // shrink with the text.
-const SCALE: f32 = 1.08;
+pub(crate) const SCALE: f32 = 1.08;
 pub const ROW_HEIGHT: f32 = 31.0;
-const INDENT: f32 = 17.0;
-const PAD: f32 = 8.0;
-const CHEVRON: f32 = 17.0;
-const ICON_SLOT: f32 = 26.0;
-const ICON: f32 = 20.0;
+pub(crate) const INDENT: f32 = 17.0;
+pub(crate) const PAD: f32 = 8.0;
+pub(crate) const CHEVRON: f32 = 17.0;
+pub(crate) const ICON_SLOT: f32 = 26.0;
+pub(crate) const ICON: f32 = 20.0;
 const TYPE_AHEAD_RESET: f64 = 0.8;
 const HOVER_OPENS: f64 = 0.7;
-const EDGE_SCROLL: f32 = 28.0;
+pub(crate) const EDGE_SCROLL: f32 = 28.0;
 const RELIST_EVERY: f64 = 1.0;
 const ERROR_SHOWS: f64 = 6.0;
 /// The filter looks at no more entries than this, so a filter over `/`
@@ -157,13 +157,14 @@ enum Naming {
     New { dir: PathBuf, kind: NewKind },
 }
 
-struct Rename {
+/// A name being typed.
+pub(crate) struct Rename {
     naming: Naming,
-    text: String,
+    pub(crate) text: String,
     /// Kept after what is typed: the extension, when names are shown without one.
     suffix: String,
     /// Focus the field and select the name's stem on the next draw.
-    fresh: bool,
+    pub(crate) fresh: bool,
 }
 
 impl Rename {
@@ -174,7 +175,27 @@ impl Rename {
         }
     }
 
-    fn problem(&self) -> Option<String> {
+    /// Why it can't be the name, once there is something to say about it.
+    pub(crate) fn complaint(&self) -> Option<String> {
+        let speaks = !self.text.is_empty() || matches!(self.naming, Naming::Existing(_));
+        self.problem().filter(|_| speaks)
+    }
+
+    /// How many letters come before the extension, which are chosen at first.
+    pub(crate) fn stem(&self) -> usize {
+        match self.text.rfind('.') {
+            Some(dot)
+                if dot > 0
+                    && self.suffix.is_empty()
+                    && matches!(self.naming, Naming::Existing(_)) =>
+            {
+                self.text[..dot].chars().count()
+            }
+            _ => self.text.chars().count(),
+        }
+    }
+
+    pub(crate) fn problem(&self) -> Option<String> {
         let current = match &self.naming {
             Naming::Existing(path) => Some(path.as_path()),
             Naming::New { .. } => None,
@@ -187,30 +208,57 @@ impl Rename {
     }
 }
 
-struct Drag {
+/// A row being dragged.
+pub(crate) struct Drag {
     from: PathBuf,
     /// The folder it would land in, when that is allowed.
-    target: Option<PathBuf>,
+    pub(crate) target: Option<PathBuf>,
     /// A closed folder under the pointer, and since when.
     hover: Option<(PathBuf, f64)>,
 }
 
 #[derive(Clone, Debug)]
-struct Row {
-    path: PathBuf,
-    name: String,
-    is_dir: bool,
-    depth: usize,
+pub(crate) struct Row {
+    pub(crate) path: PathBuf,
+    pub(crate) name: String,
+    pub(crate) is_dir: bool,
+    pub(crate) depth: usize,
     show: Show,
-    open: bool,
+    pub(crate) open: bool,
     header: bool,
     /// A line of text in place of entries: a folder that can't be read.
-    note: bool,
+    pub(crate) note: bool,
     naming: Option<NewKind>,
 }
 
+/// What the person pressed in the tree, for [`Explorer::press`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TreeKey {
+    Down,
+    Up,
+    Home,
+    End,
+    Right,
+    Left,
+    Enter,
+    Rename,
+    Trash,
+    Undo,
+    Copy,
+    Cut,
+    Paste,
+}
+
+/// What an [`Act`] asks of whoever draws the tree.
+#[derive(Debug, Default)]
+pub(crate) struct Asked {
+    /// Give the tree the keyboard.
+    pub(crate) focus: bool,
+    pub(crate) copy: Option<String>,
+}
+
 /// Something a row or key asked for, applied after drawing.
-enum Act {
+pub(crate) enum Act {
     Select(PathBuf),
     Toggle(PathBuf),
     Open(PathBuf),
@@ -222,7 +270,7 @@ enum Act {
 
 /// A folder tree the app keeps and draws every frame.
 pub struct Explorer {
-    key: String,
+    pub(crate) key: String,
     root: PathBuf,
     open: BTreeSet<PathBuf>,
     selected: Option<PathBuf>,
@@ -236,13 +284,13 @@ pub struct Explorer {
     new_file: (&'static str, Option<&'static str>),
     actions: Vec<(&'static str, &'static str)>,
     ops: Ops,
-    pane_file: Option<PathBuf>,
+    pub(crate) pane_file: Option<PathBuf>,
     memory: Option<PathBuf>,
     listings: HashMap<PathBuf, Listing>,
     filtered: Option<(String, BTreeSet<PathBuf>)>,
-    rename: Option<Rename>,
+    pub(crate) rename: Option<Rename>,
     undo: Vec<Change>,
-    drag: Option<Drag>,
+    pub(crate) drag: Option<Drag>,
     typed: (String, f64),
     reveal: bool,
     error: Option<(String, f64)>,
@@ -523,14 +571,7 @@ impl Explorer {
         if background.clicked() || background.secondary_clicked() {
             background.request_focus();
         }
-        let spoken = match &self.selected {
-            Some(path) => format!(
-                "Explorer: {}, {}",
-                ops::display_name(&self.root),
-                ops::display_name(path)
-            ),
-            None => format!("Explorer: {}", ops::display_name(&self.root)),
-        };
+        let spoken = self.spoken();
         background
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, &spoken));
         let focused = background.has_focus();
@@ -548,25 +589,7 @@ impl Explorer {
             });
         }
 
-        // A new entry's folder opens to show the name being typed.
-        if let Some(Rename {
-            naming: Naming::New { dir, .. },
-            ..
-        }) = &self.rename
-        {
-            let dir = dir.clone();
-            let mut changed = false;
-            for folder in dir.ancestors() {
-                if !folder.starts_with(&self.root) || folder == self.root {
-                    break;
-                }
-                changed |= self.open.insert(folder.to_path_buf());
-            }
-            if changed {
-                self.remember();
-            }
-        }
-        self.refresh_listings();
+        self.prepare();
         let mut rows = self.rows();
         let mut acts = Vec::new();
         if self.drag.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
@@ -576,23 +599,17 @@ impl Explorer {
             self.keys(ui, &rows, &mut acts);
         }
 
-        let root_menu = self.menu_items(&self.root.clone(), true, true);
-        if let Some(chosen) = menu::context(&background, &root_menu) {
-            acts.push(Act::Menu(self.root.clone(), true, chosen));
+        if let Some(chosen) = menu::context(&background, &self.root_menu()) {
+            acts.push(self.chosen_for_root(chosen));
         }
 
         // Rows that changed with this frame's keys come in before drawing.
         if !acts.is_empty() {
-            self.apply(ui, std::mem::take(&mut acts), response);
+            self.apply(std::mem::take(&mut acts), response).give(ui, id);
             rows = self.rows();
         }
 
-        let scroll_to = self
-            .reveal
-            .then_some(self.selected.as_ref())
-            .flatten()
-            .and_then(|path| rows.iter().position(|row| &row.path == path));
-        self.reveal = false;
+        let scroll_to = self.scroll_to(&rows);
 
         ui.style_mut().spacing.scroll = egui::style::ScrollStyle::floating();
         let mut area = egui::ScrollArea::vertical()
@@ -641,16 +658,11 @@ impl Explorer {
             .data_mut(|d| d.insert_temp(id.with("offset"), output.state.offset.y));
 
         // Below the last row the root is the target.
-        if let (Some(drag), Some(pointer)) = (&mut self.drag, pointer) {
-            if !over_row && output.inner_rect.contains(pointer) {
-                drag.target = allowed_target(&drag.from, &self.root);
-                drag.hover = None;
-            } else if !output.inner_rect.contains(pointer) {
-                drag.target = None;
-            }
+        if let Some(pointer) = pointer {
+            self.dragged_past(over_row, output.inner_rect.contains(pointer));
         }
 
-        self.apply(ui, acts, response);
+        self.apply(acts, response).give(ui, id);
         self.dragging(ui, response);
         self.paint_error(ui);
     }
@@ -668,7 +680,7 @@ impl Explorer {
         } else {
             row.name.clone()
         };
-        let selected = !row.header && self.selected.as_ref() == Some(&row.path);
+        let selected = self.is_selected(row);
         response.widget_info(|| {
             egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &label)
         });
@@ -677,11 +689,7 @@ impl Explorer {
             .is_some_and(|p| rect.contains(p) && ui.clip_rect().contains(p));
 
         // Ground: drop target, selection, hover.
-        let target = self
-            .drag
-            .as_ref()
-            .and_then(|d| d.target.as_ref())
-            .is_some_and(|t| t == &row.path && (row.is_dir || row.header));
+        let target = self.lands_on(row);
         let ground = rect.shrink2(Vec2::new(4.0, 1.0));
         if target {
             ui.painter()
@@ -747,21 +755,11 @@ impl Explorer {
                 paint_chevron(ui, chevron, row.open, pal.fg_dim);
             }
             x += CHEVRON;
-            let entry = Entry {
-                path: row.path.clone(),
-                name: row.name.clone(),
-                is_dir: row.is_dir,
-            };
-            let icon = self
-                .icon
-                .as_ref()
-                .and_then(|rule| rule(&entry))
-                .unwrap_or_else(|| FileIcon::for_path(&row.path, row.is_dir));
+            let (icon, pale) = self.picture(row);
             let slot =
                 Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(ICON_SLOT, ROW_HEIGHT));
             let mut color = icon.color(pal);
-            let cut = clip().is_some_and(|(path, cut)| cut && path == row.path);
-            if row.show == Show::Dimmed || cut {
+            if pale {
                 color = color.gamma_multiply(0.45);
             }
             icon.paint_in(
@@ -771,12 +769,7 @@ impl Explorer {
             );
             x += ICON_SLOT + 4.0;
 
-            let naming_here = match self.rename.as_ref().map(|r| &r.naming) {
-                Some(Naming::Existing(path)) => path == &row.path && row.naming.is_none(),
-                Some(Naming::New { .. }) => row.naming.is_some(),
-                None => false,
-            };
-            if naming_here {
+            if self.names(row) {
                 self.name_field(
                     ui,
                     Rect::from_min_max(
@@ -786,7 +779,7 @@ impl Explorer {
                     acts,
                 );
             } else {
-                let text = if row.show == Show::Dimmed || cut {
+                let text = if pale {
                     pal.fg_faint
                 } else if selected {
                     pal.fg
@@ -812,27 +805,15 @@ impl Explorer {
             ui.memory_mut(|m| m.request_focus(self.id()));
         }
         if response.clicked() && entry_row {
-            acts.push(Act::Select(row.path.clone()));
             let on_chevron = ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| {
                 p.x < rect.left() + PAD + (row.depth - 1) as f32 * INDENT + CHEVRON
             });
-            if row.is_dir {
-                acts.push(Act::Toggle(row.path.clone()));
-            } else if self.open_on == OpenOn::Click && !on_chevron {
-                acts.push(Act::Open(row.path.clone()));
-            }
-        }
-        if response.double_clicked()
-            && entry_row
-            && !row.is_dir
-            && self.open_on == OpenOn::DoubleClick
-        {
-            acts.push(Act::Open(row.path.clone()));
+            self.clicked(row, on_chevron, response.double_clicked(), acts);
         }
         if response.secondary_clicked() && entry_row {
             acts.push(Act::Select(row.path.clone()));
         }
-        let items = self.menu_items(&row.path, row.is_dir, row.header);
+        let items = self.row_menu(row);
         if let Some(chosen) = menu::context(&response, &items) {
             acts.push(Act::Menu(
                 row.path.clone(),
@@ -846,29 +827,8 @@ impl Explorer {
 
         // While dragging, this row says where a drop would land.
         if pointer_here {
-            if let Some(drag) = &mut self.drag {
-                let folder = if row.header || row.is_dir {
-                    row.path.clone()
-                } else {
-                    row.path.parent().map(Path::to_path_buf).unwrap_or_default()
-                };
-                drag.target = allowed_target(&drag.from, &folder);
-                if row.is_dir && !row.open && !row.header && drag.target.is_some() {
-                    match &drag.hover {
-                        Some((path, since)) if path == &row.path => {
-                            if self.now - since > HOVER_OPENS {
-                                self.open.insert(row.path.clone());
-                                drag.hover = None;
-                                self.remember();
-                            } else {
-                                ui.ctx().request_repaint();
-                            }
-                        }
-                        _ => drag.hover = Some((row.path.clone(), self.now)),
-                    }
-                } else {
-                    drag.hover = None;
-                }
+            if self.dragged_over(row) {
+                ui.ctx().request_repaint();
             }
         }
         pointer_here
@@ -880,7 +840,7 @@ impl Explorer {
         let Some(rename) = &mut self.rename else {
             return;
         };
-        let problem = rename.problem();
+        let (problem, complaint) = (rename.problem(), rename.complaint());
         let fresh = std::mem::take(&mut rename.fresh);
         let mut font = Token::Body.font_id();
         font.size *= SCALE;
@@ -892,16 +852,7 @@ impl Explorer {
         let response = ui.put(rect, edit);
         if fresh {
             response.request_focus();
-            let stem = match rename.text.rfind('.') {
-                Some(dot)
-                    if dot > 0
-                        && rename.suffix.is_empty()
-                        && matches!(rename.naming, Naming::Existing(_)) =>
-                {
-                    rename.text[..dot].chars().count()
-                }
-                _ => rename.text.chars().count(),
-            };
+            let stem = rename.stem();
             if let Some(mut state) = egui::text_edit::TextEditState::load(ui.ctx(), field_id) {
                 state
                     .cursor
@@ -922,23 +873,21 @@ impl Explorer {
             }
             return;
         }
-        if let Some(problem) = &problem {
-            if !rename.text.is_empty() || matches!(rename.naming, Naming::Existing(_)) {
-                ui.painter().rect_stroke(
-                    rect,
-                    Radius::Inset.pt(),
-                    Stroke::new(1.0, pal.danger),
-                    egui::StrokeKind::Outside,
-                );
-                egui::Area::new(field_id.with("problem"))
-                    .order(egui::Order::Tooltip)
-                    .fixed_pos(rect.left_bottom() + Vec2::new(0.0, 4.0))
-                    .show(ui.ctx(), |ui| {
-                        egui::Frame::popup(ui.style()).show(ui, |ui| {
-                            ui.label(Token::Metadata.rich(problem, pal).color(pal.danger));
-                        });
+        if let Some(problem) = &complaint {
+            ui.painter().rect_stroke(
+                rect,
+                Radius::Inset.pt(),
+                Stroke::new(1.0, pal.danger),
+                egui::StrokeKind::Outside,
+            );
+            egui::Area::new(field_id.with("problem"))
+                .order(egui::Order::Tooltip)
+                .fixed_pos(rect.left_bottom() + Vec2::new(0.0, 4.0))
+                .show(ui.ctx(), |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.label(Token::Metadata.rich(problem, pal).color(pal.danger));
                     });
-            }
+                });
         }
         if ui.input(|i| i.key_pressed(Key::Escape)) {
             acts.push(Act::Cancel);
@@ -957,79 +906,24 @@ impl Explorer {
         }
     }
 
+    /// Takes from the toolkit what is typed for the tree.
     fn keys(&mut self, ui: &mut Ui, rows: &[Row], acts: &mut Vec<Act>) {
-        let entries: Vec<&Row> = rows.iter().filter(|r| !r.header && !r.note).collect();
-        let at = self
-            .selected
-            .as_ref()
-            .and_then(|s| entries.iter().position(|r| &r.path == s));
-        let current = at.map(|i| entries[i]);
-        let pressed = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
-        let select = |index: usize, acts: &mut Vec<Act>| {
-            if let Some(row) = entries.get(index) {
-                acts.push(Act::Select(row.path.clone()));
-            }
-        };
-        if pressed(Key::ArrowDown) {
-            select(
-                at.map_or(0, |i| (i + 1).min(entries.len().saturating_sub(1))),
-                acts,
-            );
-        } else if pressed(Key::ArrowUp) {
-            select(at.map_or(0, |i| i.saturating_sub(1)), acts);
-        } else if pressed(Key::Home) {
-            select(0, acts);
-        } else if pressed(Key::End) {
-            select(entries.len().saturating_sub(1), acts);
-        } else if pressed(Key::ArrowRight) {
-            if let (Some(row), Some(i)) = (current, at) {
-                if row.is_dir && !row.open {
-                    acts.push(Act::Toggle(row.path.clone()));
-                } else if row.is_dir && entries.get(i + 1).is_some_and(|n| n.depth > row.depth) {
-                    select(i + 1, acts);
-                }
-            }
-        } else if pressed(Key::ArrowLeft) {
-            if let Some(row) = current {
-                if row.is_dir && row.open {
-                    acts.push(Act::Toggle(row.path.clone()));
-                } else if let Some(parent) = row.path.parent() {
-                    if parent != self.root {
-                        acts.push(Act::Select(parent.to_path_buf()));
-                    }
-                }
-            }
-        } else if pressed(Key::Enter) {
-            if let Some(row) = current {
-                acts.push(if row.is_dir {
-                    Act::Toggle(row.path.clone())
-                } else {
-                    Act::Open(row.path.clone())
-                });
-            }
-        } else if pressed(Key::F2) {
-            if let Some(row) = current {
-                acts.push(Act::Menu(
-                    row.path.clone(),
-                    row.is_dir,
-                    "kit.explorer.rename".into(),
-                ));
-            }
-        } else if pressed(Key::Delete) {
-            if let Some(row) = current {
-                acts.push(Act::Menu(
-                    row.path.clone(),
-                    row.is_dir,
-                    "kit.explorer.trash".into(),
-                ));
-            }
-        }
+        let keys = [
+            (Key::ArrowDown, TreeKey::Down),
+            (Key::ArrowUp, TreeKey::Up),
+            (Key::Home, TreeKey::Home),
+            (Key::End, TreeKey::End),
+            (Key::ArrowRight, TreeKey::Right),
+            (Key::ArrowLeft, TreeKey::Left),
+            (Key::Enter, TreeKey::Enter),
+            (Key::F2, TreeKey::Rename),
+            (Key::Delete, TreeKey::Trash),
+        ];
+        let took = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+        let pressed = keys.into_iter().find(|(key, _)| took(*key));
+        let mut heard: Vec<TreeKey> = pressed.map(|(_, key)| key).into_iter().collect();
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
-            acts.push(Act::Menu(
-                self.root.clone(),
-                true,
-                "kit.explorer.undo".into(),
-            ));
+            heard.push(TreeKey::Undo);
         }
 
         // Ctrl+C/X/V reach egui as clipboard events, sometimes as keys too.
@@ -1058,28 +952,245 @@ impl Explorer {
                 _ => {}
             }
         }
-        let (target, target_dir) = match current {
-            Some(row) => (row.path.clone(), row.is_dir),
-            None => (self.root.clone(), true),
-        };
-        if copy && current.is_some() {
-            acts.push(Act::Menu(
-                target.clone(),
-                target_dir,
-                "kit.explorer.copy".into(),
-            ));
-        } else if cut && current.is_some() {
-            acts.push(Act::Menu(
-                target.clone(),
-                target_dir,
-                "kit.explorer.cut".into(),
-            ));
+        if copy {
+            heard.push(TreeKey::Copy);
+        } else if cut {
+            heard.push(TreeKey::Cut);
         } else if paste {
-            acts.push(Act::Menu(
-                target.clone(),
-                target_dir,
-                "kit.explorer.paste".into(),
-            ));
+            heard.push(TreeKey::Paste);
+        }
+        self.press(&heard, &text, rows, acts);
+    }
+
+    /// Whether the name of this row is being typed.
+    pub(crate) fn names(&self, row: &Row) -> bool {
+        match self.rename.as_ref().map(|r| &r.naming) {
+            Some(Naming::Existing(path)) => path == &row.path && row.naming.is_none(),
+            Some(Naming::New { .. }) => row.naming.is_some(),
+            None => false,
+        }
+    }
+
+    /// Whether the row stands for an entry that is there.
+    #[cfg_attr(not(feature = "own-backend"), allow(dead_code))]
+    pub(crate) fn is_entry(row: &Row) -> bool {
+        !row.note && row.naming.is_none()
+    }
+
+    pub(crate) fn is_selected(&self, row: &Row) -> bool {
+        !row.header && self.selected.as_ref() == Some(&row.path)
+    }
+
+    /// Whether what is dragged would land in this row's folder.
+    pub(crate) fn lands_on(&self, row: &Row) -> bool {
+        let target = self.drag.as_ref().and_then(|d| d.target.as_ref());
+        target.is_some_and(|t| t == &row.path && (row.is_dir || row.header))
+    }
+
+    /// A row's picture, and whether it is paler than the others.
+    pub(crate) fn picture(&self, row: &Row) -> (FileIcon, bool) {
+        let entry = Entry {
+            path: row.path.clone(),
+            name: row.name.clone(),
+            is_dir: row.is_dir,
+        };
+        let own = self.icon.as_ref().and_then(|rule| rule(&entry));
+        let icon = own.unwrap_or_else(|| FileIcon::for_path(&row.path, row.is_dir));
+        let cut = clip().is_some_and(|(path, cut)| cut && path == row.path);
+        (icon, row.show == Show::Dimmed || cut)
+    }
+
+    /// What a click on a row asks for. `twice` is whether it was the second.
+    pub(crate) fn clicked(&self, row: &Row, on_chevron: bool, twice: bool, acts: &mut Vec<Act>) {
+        acts.push(Act::Select(row.path.clone()));
+        if row.is_dir {
+            acts.push(Act::Toggle(row.path.clone()));
+        } else if self.open_on == OpenOn::Click && !on_chevron
+            || self.open_on == OpenOn::DoubleClick && twice
+        {
+            acts.push(Act::Open(row.path.clone()));
+        }
+    }
+
+    /// What is dragged is over this row, which says where it would land.
+    /// Answers whether to look again soon: a closed folder opens after a while.
+    pub(crate) fn dragged_over(&mut self, row: &Row) -> bool {
+        let Some(drag) = &mut self.drag else {
+            return false;
+        };
+        let folder = if row.header || row.is_dir {
+            row.path.clone()
+        } else {
+            row.path.parent().map(Path::to_path_buf).unwrap_or_default()
+        };
+        drag.target = allowed_target(&drag.from, &folder);
+        if !row.is_dir || row.open || row.header || drag.target.is_none() {
+            drag.hover = None;
+            return false;
+        }
+        match &drag.hover {
+            Some((path, since)) if path == &row.path => {
+                if self.now - since <= HOVER_OPENS {
+                    return true;
+                }
+                self.open.insert(row.path.clone());
+                drag.hover = None;
+                self.remember();
+            }
+            _ => drag.hover = Some((row.path.clone(), self.now)),
+        }
+        false
+    }
+
+    /// What is dragged is over none of the rows, or not over the tree at all.
+    /// Below the last row the root is the target.
+    pub(crate) fn dragged_past(&mut self, over_row: bool, inside: bool) {
+        let Some(drag) = &mut self.drag else { return };
+        if !over_row && inside {
+            drag.target = allowed_target(&drag.from, &self.root);
+            drag.hover = None;
+        } else if !inside {
+            drag.target = None;
+        }
+    }
+
+    /// What is dragged was let go.
+    pub(crate) fn drop_here(&mut self, copy: bool, response: &mut ExplorerResponse) {
+        let Some(drag) = self.drag.take() else { return };
+        if let Some(target) = drag.target {
+            self.place(&drag.from, &target, copy, response);
+        }
+    }
+
+    /// What is said beside the pointer while a row is dragged.
+    pub(crate) fn dragging_words(&self, copy: bool) -> Option<String> {
+        let name = ops::display_name(&self.drag.as_ref()?.from);
+        let verb = if copy { "Copy" } else { "Move" };
+        Some(format!("{verb} {name}"))
+    }
+
+    /// What went wrong, for as long as it is shown.
+    pub(crate) fn failure(&mut self) -> Option<&str> {
+        let now = self.now;
+        self.error.take_if(|(_, at)| now - *at > ERROR_SHOWS);
+        self.error.as_ref().map(|(message, _)| message.as_str())
+    }
+
+    /// The tree's name for a screen reader.
+    pub(crate) fn spoken(&self) -> String {
+        let root = ops::display_name(&self.root);
+        match &self.selected {
+            Some(path) => format!("Explorer: {root}, {}", ops::display_name(path)),
+            None => format!("Explorer: {root}"),
+        }
+    }
+
+    /// Reads what is on the disk now, ahead of [`Explorer::rows`].
+    pub(crate) fn prepare(&mut self) {
+        // A new entry's folder opens to show the name being typed.
+        if let Some(Rename {
+            naming: Naming::New { dir, .. },
+            ..
+        }) = &self.rename
+        {
+            let dir = dir.clone();
+            let mut changed = false;
+            for folder in dir.ancestors() {
+                if !folder.starts_with(&self.root) || folder == self.root {
+                    break;
+                }
+                changed |= self.open.insert(folder.to_path_buf());
+            }
+            if changed {
+                self.remember();
+            }
+        }
+        self.refresh_listings();
+    }
+
+    /// The row to bring into sight, once.
+    pub(crate) fn scroll_to(&mut self, rows: &[Row]) -> Option<usize> {
+        if !std::mem::take(&mut self.reveal) {
+            return None;
+        }
+        let selected = self.selected.as_ref()?;
+        rows.iter().position(|row| &row.path == selected)
+    }
+
+    /// The time of the frame being drawn, in seconds.
+    #[cfg_attr(not(feature = "own-backend"), allow(dead_code))]
+    pub(crate) fn at_time(&mut self, now: f64) {
+        self.now = now;
+    }
+
+    /// The menu of the folder itself, on the empty space below the rows.
+    pub(crate) fn root_menu(&self) -> Vec<Item<'static>> {
+        self.menu_items(&self.root, true, true)
+    }
+    pub(crate) fn chosen_for_root(&self, id: String) -> Act {
+        Act::Menu(self.root.clone(), true, id)
+    }
+
+    /// What the keys pressed on the tree ask for, and what was typed there.
+    pub(crate) fn press(
+        &mut self,
+        keys: &[TreeKey],
+        text: &str,
+        rows: &[Row],
+        acts: &mut Vec<Act>,
+    ) {
+        let entries: Vec<&Row> = rows.iter().filter(|r| !r.header && !r.note).collect();
+        let at = self
+            .selected
+            .as_ref()
+            .and_then(|s| entries.iter().position(|r| &r.path == s));
+        let current = at.map(|i| entries[i]);
+        let select = |index: usize, acts: &mut Vec<Act>| {
+            if let Some(row) = entries.get(index) {
+                acts.push(Act::Select(row.path.clone()));
+            }
+        };
+        let last = entries.len().saturating_sub(1);
+        let menu = |row: &Row, id: &str| Act::Menu(row.path.clone(), row.is_dir, id.into());
+        for key in keys {
+            match (key, current) {
+                (TreeKey::Down, _) => select(at.map_or(0, |i| (i + 1).min(last)), acts),
+                (TreeKey::Up, _) => select(at.map_or(0, |i| i.saturating_sub(1)), acts),
+                (TreeKey::Home, _) => select(0, acts),
+                (TreeKey::End, _) => select(last, acts),
+                (TreeKey::Right, Some(row)) if row.is_dir => {
+                    let next = at.map_or(0, |i| i + 1);
+                    if !row.open {
+                        acts.push(Act::Toggle(row.path.clone()));
+                    } else if entries.get(next).is_some_and(|n| n.depth > row.depth) {
+                        select(next, acts);
+                    }
+                }
+                (TreeKey::Left, Some(row)) => {
+                    if row.is_dir && row.open {
+                        acts.push(Act::Toggle(row.path.clone()));
+                    } else if let Some(parent) = row.path.parent() {
+                        if parent != self.root {
+                            acts.push(Act::Select(parent.to_path_buf()));
+                        }
+                    }
+                }
+                (TreeKey::Enter, Some(row)) => acts.push(if row.is_dir {
+                    Act::Toggle(row.path.clone())
+                } else {
+                    Act::Open(row.path.clone())
+                }),
+                (TreeKey::Rename, Some(row)) => acts.push(menu(row, "kit.explorer.rename")),
+                (TreeKey::Trash, Some(row)) => acts.push(menu(row, "kit.explorer.trash")),
+                (TreeKey::Copy, Some(row)) => acts.push(menu(row, "kit.explorer.copy")),
+                (TreeKey::Cut, Some(row)) => acts.push(menu(row, "kit.explorer.cut")),
+                (TreeKey::Paste, Some(row)) => acts.push(menu(row, "kit.explorer.paste")),
+                (TreeKey::Paste, None) => {
+                    acts.push(self.chosen_for_root("kit.explorer.paste".into()));
+                }
+                (TreeKey::Undo, _) => acts.push(self.chosen_for_root("kit.explorer.undo".into())),
+                _ => {}
+            }
         }
 
         // Type-ahead: jump to the next name starting with what was typed.
@@ -1104,6 +1215,11 @@ impl Explorer {
                 select(found, acts);
             }
         }
+    }
+
+    /// A row's menu.
+    pub(crate) fn row_menu(&self, row: &Row) -> Vec<Item<'static>> {
+        self.menu_items(&row.path, row.is_dir, row.header)
     }
 
     fn menu_items(&self, path: &Path, is_dir: bool, root: bool) -> Vec<Item<'static>> {
@@ -1154,7 +1270,9 @@ impl Explorer {
         items
     }
 
-    fn apply(&mut self, ui: &mut Ui, acts: Vec<Act>, response: &mut ExplorerResponse) {
+    /// Does what was asked for, and answers what is left for the host to do.
+    pub(crate) fn apply(&mut self, acts: Vec<Act>, response: &mut ExplorerResponse) -> Asked {
+        let mut asked = Asked::default();
         for act in acts {
             match act {
                 Act::Select(path) => {
@@ -1173,19 +1291,22 @@ impl Explorer {
                         hover: None,
                     });
                 }
-                Act::Commit => self.commit(ui, response),
+                Act::Commit => self.commit(&mut asked, response),
                 Act::Cancel => {
                     self.rename = None;
-                    ui.memory_mut(|m| m.request_focus(self.id()));
+                    asked.focus = true;
                 }
-                Act::Menu(path, is_dir, id) => self.command(ui, &path, is_dir, &id, response),
+                Act::Menu(path, is_dir, id) => {
+                    self.command(&mut asked, &path, is_dir, &id, response);
+                }
             }
         }
+        asked
     }
 
     fn command(
         &mut self,
-        ui: &mut Ui,
+        asked: &mut Asked,
         path: &Path,
         is_dir: bool,
         id: &str,
@@ -1244,7 +1365,7 @@ impl Explorer {
                     path: path.to_path_buf(),
                     cut: id == "kit.explorer.cut",
                 }));
-                ui.ctx().copy_text(path.display().to_string());
+                asked.copy = Some(path.display().to_string());
             }
             "kit.explorer.paste" => {
                 if let Some((from, cut)) = clip() {
@@ -1280,7 +1401,7 @@ impl Explorer {
                     Err(error) => self.fail(error.to_string()),
                 }
             }
-            "kit.explorer.copy_path" => ui.ctx().copy_text(path.display().to_string()),
+            "kit.explorer.copy_path" => asked.copy = Some(path.display().to_string()),
             "kit.explorer.show_in_files" => response.show_in_files = Some(path.to_path_buf()),
             "kit.explorer.undo" => self.undo_last(response),
             other if !other.starts_with("kit.explorer.") => {
@@ -1340,11 +1461,11 @@ impl Explorer {
         }
     }
 
-    fn commit(&mut self, ui: &mut Ui, response: &mut ExplorerResponse) {
+    fn commit(&mut self, asked: &mut Asked, response: &mut ExplorerResponse) {
         let Some(rename) = self.rename.take() else {
             return;
         };
-        ui.memory_mut(|m| m.request_focus(self.id()));
+        asked.focus = true;
         if rename.problem().is_some() {
             return;
         }
@@ -1434,9 +1555,9 @@ impl Explorer {
 
     /// The drag ghost, and the drop when the button comes up.
     fn dragging(&mut self, ui: &mut Ui, response: &mut ExplorerResponse) {
-        let Some(drag) = &self.drag else {
+        if self.drag.is_none() {
             return;
-        };
+        }
         let (released, down, copy, pointer) = ui.input(|i| {
             (
                 i.pointer.any_released(),
@@ -1446,25 +1567,19 @@ impl Explorer {
             )
         });
         if released {
-            let drag = self.drag.take().expect("checked above");
-            if let Some(target) = drag.target {
-                self.place(&drag.from, &target, copy, response);
-            }
+            self.drop_here(copy, response);
             return;
         }
         if !down {
             self.drag = None;
             return;
         }
-        if let Some(pointer) = pointer {
+        if let (Some(pointer), Some(text)) = (pointer, self.dragging_words(copy)) {
             let pal = palette::current();
             let painter = ui.ctx().layer_painter(egui::LayerId::new(
                 egui::Order::Tooltip,
                 self.id().with("ghost"),
             ));
-            let name = ops::display_name(&drag.from);
-            let verb = if copy { "Copy" } else { "Move" };
-            let text = format!("{verb} {name}");
             let galley = painter.layout_no_wrap(text, egui::FontId::proportional(13.0), pal.fg);
             let rect = Rect::from_min_size(
                 pointer + Vec2::new(14.0, 10.0),
@@ -1483,13 +1598,9 @@ impl Explorer {
     }
 
     fn paint_error(&mut self, ui: &mut Ui) {
-        let Some((message, at)) = &self.error else {
+        let Some(message) = self.failure() else {
             return;
         };
-        if self.now - at > ERROR_SHOWS {
-            self.error = None;
-            return;
-        }
         let pal = palette::current();
         let area = ui.max_rect();
         let strip = Rect::from_min_max(
@@ -1616,7 +1727,8 @@ impl Explorer {
         Some(keep)
     }
 
-    fn rows(&mut self) -> Vec<Row> {
+    /// The lines of the tree as it is now.
+    pub(crate) fn rows(&mut self) -> Vec<Row> {
         let keep = self.filter_keep();
         // No line for the root itself: the app's own title says where the tree is,
         // and the root's menu and drops live on the empty space (owner, 2026-12-12).
@@ -1759,6 +1871,18 @@ impl Explorer {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::write(&path, memory_text(&all));
+    }
+}
+
+impl Asked {
+    /// Does it here: `tree` is the id of the tree.
+    fn give(self, ui: &Ui, tree: Id) {
+        if self.focus {
+            ui.memory_mut(|m| m.request_focus(tree));
+        }
+        if let Some(text) = self.copy {
+            ui.ctx().copy_text(text);
+        }
     }
 }
 

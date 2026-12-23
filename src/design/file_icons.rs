@@ -202,6 +202,16 @@ impl FileIcon {
         self.paint_in(painter, rect, self.color(palette));
     }
 
+    /// How large a badge's letters are in a slot of size 1. Three letters need
+    /// a smaller face to stay inside it.
+    pub(crate) fn badge_scale(text: &str) -> f32 {
+        if text.chars().count() > 2 {
+            0.42
+        } else {
+            0.55
+        }
+    }
+
     /// Draw in a given color: greyed for a dimmed row, say.
     pub fn paint_in(self, painter: &Painter, rect: Rect, color: Color32) {
         let side = rect.width().min(rect.height());
@@ -212,8 +222,7 @@ impl FileIcon {
                 if no_icons() {
                     return;
                 }
-                // Three letters need a smaller face to stay inside the slot.
-                let scale = if text.chars().count() > 2 { 0.42 } else { 0.55 };
+                let scale = Self::badge_scale(text);
                 painter.text(
                     square.center(),
                     Align2::CENTER_CENTER,

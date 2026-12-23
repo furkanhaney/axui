@@ -13,8 +13,8 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::text::backend::fallback::FontFallbackIter;
 use crate::text::backend::{
-    math, Align, AttrsList, CacheKeyFlags, Color, Font, FontSystem, LayoutGlyph, LayoutLine,
-    Metrics, Wrap,
+    math, Align, AttrsList, CacheKeyFlags, Color, Font, FontFeatures, FontSystem, LayoutGlyph,
+    LayoutLine, Metrics, Wrap,
 };
 
 /// The shaping strategy of some text.
@@ -81,6 +81,10 @@ pub struct ShapeBuffer {
     /// Buffer for holding unicode text.
     rustybuzz_buffer: Option<rustybuzz::UnicodeBuffer>,
 
+    /// What it takes to shape with a font, made once: making it costs far
+    /// more than shaping a word does. (Axui's addition.)
+    plans: Vec<(PlanKey, rustybuzz::ShapePlan)>,
+
     /// Temporary buffers for scripts.
     scripts: Vec<Script>,
 
@@ -96,6 +100,15 @@ pub struct ShapeBuffer {
 
     /// Buffer for sets of layout glyphs.
     glyph_sets: Vec<Vec<LayoutGlyph>>,
+}
+
+#[derive(PartialEq)]
+struct PlanKey {
+    font: fontdb::ID,
+    rtl: bool,
+    script: rustybuzz::Script,
+    language: Option<rustybuzz::Language>,
+    features: FontFeatures,
 }
 
 impl fmt::Debug for ShapeBuffer {
@@ -141,25 +154,40 @@ fn shape_fallback(
     assert_eq!(rtl, span_rtl);
 
     let attrs = attrs_list.get_span(start_run);
-    let mut rb_font_features = Vec::new();
-
-    // Convert attrs::Feature to rustybuzz::Feature
-    for feature in attrs.font_features.features {
-        rb_font_features.push(rustybuzz::Feature::new(
-            rustybuzz::ttf_parser::Tag::from_bytes(feature.tag.as_bytes()),
-            feature.value,
-            0..usize::MAX,
-        ));
-    }
-
-    let shape_plan = rustybuzz::ShapePlan::new(
-        font.rustybuzz(),
-        buffer.direction(),
-        Some(buffer.script()),
-        buffer.language().as_ref(),
-        &rb_font_features,
-    );
-    let glyph_buffer = rustybuzz::shape_with_plan(font.rustybuzz(), &shape_plan, buffer);
+    let key = PlanKey {
+        font: font.id(),
+        rtl,
+        script: buffer.script(),
+        language: buffer.language(),
+        features: attrs.font_features,
+    };
+    let known = scratch.plans.iter().position(|(plan, _)| *plan == key);
+    let plan = known.unwrap_or_else(|| {
+        // Convert attrs::Feature to rustybuzz::Feature
+        let mut rb_font_features = Vec::new();
+        for feature in &key.features.features {
+            rb_font_features.push(rustybuzz::Feature::new(
+                rustybuzz::ttf_parser::Tag::from_bytes(feature.tag.as_bytes()),
+                feature.value,
+                0..usize::MAX,
+            ));
+        }
+        let shape_plan = rustybuzz::ShapePlan::new(
+            font.rustybuzz(),
+            buffer.direction(),
+            Some(key.script),
+            key.language.as_ref(),
+            &rb_font_features,
+        );
+        // Fonts and scripts are few, but a text can name many of both.
+        if scratch.plans.len() >= 64 {
+            scratch.plans.clear();
+        }
+        scratch.plans.push((key, shape_plan));
+        scratch.plans.len() - 1
+    });
+    let plan = &scratch.plans[plan].1;
+    let glyph_buffer = rustybuzz::shape_with_plan(font.rustybuzz(), plan, buffer);
     let glyph_infos = glyph_buffer.glyph_infos();
     let glyph_positions = glyph_buffer.glyph_positions();
 

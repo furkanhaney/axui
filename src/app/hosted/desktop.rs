@@ -19,6 +19,7 @@ use crate::components::labels::{
     A11y, ClearLabel, Desc, Id, Placeholder, Primary, Secondary, Tooltip,
 };
 use crate::components::level::{self, Level};
+use crate::components::painting::{at, color, native, Painting};
 use crate::components::search;
 use crate::components::selection::Marquee;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
@@ -37,18 +38,19 @@ use crate::components::{
 use crate::components::{ActionBar, DialogFooter, Sidebar, ToolbarActionKind};
 use crate::design::file_icons::FileMark;
 use crate::design::geometry::Pad;
-use crate::design::icons::{self, Icon};
+use crate::design::icons::{self, logical, Icon};
 use crate::design::{palette, theme::Theme, typography, typography::Token};
-use crate::surface::{
-    Canvas, Grab, Ink, Letters, Pictures, Point, Pointer, Press, Readout, Rect, Role,
-};
-use crate::surface::{Side, Stroke, Style, Surface, Tile, Tone};
+use crate::surface::{Canvas, Grab, Ink, Pictures, Point, Pointer, Press, Readout, Rect};
+use crate::surface::{Side, Stroke, Surface, Tile, Tone};
 use crate::text::strings::Lang;
 use egui::{Margin, Sense, Vec2, WidgetInfo, WidgetType};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+
+mod layout;
+use layout::{keyed, with_tabs};
 
 /// How far a drawing may reach past its room, for a border around it.
 const BLEED: f32 = 2.;
@@ -169,7 +171,7 @@ impl Resident for Lodger {
     }
 }
 /// A guest's storage inside its host's.
-struct Through<'a, 'b>(&'a mut Saved<'b>);
+pub(super) struct Through<'a, 'b>(pub(super) &'a mut Saved<'b>);
 impl eframe::Storage for Through<'_, '_> {
     fn get_string(&self, key: &str) -> Option<String> {
         self.0 .0.get(key)
@@ -255,6 +257,9 @@ impl<A: App> Hosted<A> {
     }
 }
 impl<A: App> KitApp for Hosted<A> {
+    fn neutral(&mut self) -> Option<&mut dyn App> {
+        Some(&mut self.0)
+    }
     fn menus(&self) -> Vec<Menu<'_>> {
         self.0.menus()
     }
@@ -354,6 +359,13 @@ pub fn run_with_args<A: App + 'static>(
     spec: runtime::AppSpec,
     build: impl FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A + 'static,
 ) -> Result<(), String> {
+    #[cfg(all(
+        feature = "own-backend",
+        not(any(target_os = "android", target_arch = "wasm32"))
+    ))]
+    if super::own::chosen(&spec) {
+        return super::own::run(spec, build);
+    }
     runtime::run(spec, move |creation, harness, args| {
         let context = HostContext {
             creation,
@@ -1001,12 +1013,6 @@ fn on_rail<'a>(tabs: &[OpenTab<'a>]) -> Vec<HorizontalTab<'a>> {
     tabs.iter().map(shown).collect()
 }
 
-/// Paints an app's own mark in the title bar.
-pub(crate) fn draw_mark(p: &egui::Painter, rect: egui::Rect, paint: fn(&mut dyn Canvas, Rect)) {
-    let p = p.with_clip_rect(rect.intersect(p.clip_rect()));
-    paint(&mut Painting(p), logical(rect));
-}
-
 /// The toolkit's own copy of an image, made or renewed if need be.
 fn color_image(image: &Image) -> egui::ColorImage {
     let (width, height) = image.size();
@@ -1067,17 +1073,6 @@ fn sidebar_of<'a>(ctx: &egui::Context, app_id: &'a str) -> Sidebar<'a> {
 impl<'a> From<&'a mut egui::Ui> for Ui<'a> {
     fn from(ui: &'a mut egui::Ui) -> Self {
         Self(ui)
-    }
-}
-fn native(r: Rect) -> egui::Rect {
-    egui::Rect::from_min_size(egui::pos2(r.x, r.y), egui::vec2(r.width, r.height))
-}
-fn logical(r: egui::Rect) -> Rect {
-    Rect {
-        x: r.left(),
-        y: r.top(),
-        width: r.width(),
-        height: r.height(),
     }
 }
 /// Paints a drawing in `rect`, which it may pass by [`BLEED`].
@@ -1476,7 +1471,7 @@ impl Parts for egui::Ui {
                 scrolled(self, area, |ui| draw(ui));
             }
             Nest::Keyed(key) => {
-                self.push_id(key, |ui| draw(ui));
+                keyed(self, key, draw);
             }
             Nest::Scroll {
                 id,
@@ -1551,8 +1546,14 @@ impl Parts for egui::Ui {
             ui.spacing_mut().item_spacing.y = gap;
             let view = ui.clip_rect();
             components::page::rows_in_view(ui, view, height, count, |ui, range| {
-                for row in range {
-                    draw(ui, row);
+                // Each at its own place and height, whatever is in it.
+                let top = ui.cursor().left_top();
+                let size = Vec2::new(ui.available_width(), height);
+                for (place, row) in range.enumerate() {
+                    let down = place as f32 * (height + gap);
+                    let room = egui::Rect::from_min_size(top + Vec2::new(0., down), size);
+                    let room = egui::UiBuilder::new().id_salt(row).max_rect(room);
+                    draw(&mut ui.new_child(room), row);
                 }
             });
         });
@@ -2150,7 +2151,9 @@ impl Parts for egui::Ui {
                 ..plain.clone()
             };
             let mut job = egui::text::LayoutJob::default();
-            job.wrap.max_width = wrap;
+            // The room given is no wider than what is seen of the page.
+            job.wrap.max_width = if shown.wrap { wrap } else { f32::INFINITY };
+            let mut column = 0;
             let runs = colours.map_or_else(Vec::new, |colours| colours(text));
             let rest = (text.len(), Ink::STRONG);
             let mut done = 0;
@@ -2166,7 +2169,7 @@ impl Parts for egui::Ui {
                             color: color(ink),
                             ..format.clone()
                         };
-                        job.append(&text[from..to], 0., format);
+                        with_tabs(&mut job, &text[from..to], &format, &mut column);
                     }
                 }
                 done = last;
@@ -2731,7 +2734,6 @@ impl Pictures for egui::Ui {
     }
 }
 
-struct Painting(egui::Painter);
 /// A passage shaped to a width, and its ink.
 fn shaped(
     painter: &egui::Painter,
@@ -2820,225 +2822,4 @@ fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response
         }
     });
     (line.response, clicked)
-}
-
-pub(crate) fn color(ink: Ink) -> egui::Color32 {
-    let pal = palette::current();
-    let full = match ink.role {
-        Role::Page => pal.bg,
-        Role::Well => pal.well,
-        Role::Panel => pal.panel,
-        Role::Edge => pal.edge,
-        Role::Strong => pal.fg,
-        Role::Dim => pal.fg_dim,
-        Role::Faint => pal.fg_faint,
-        Role::Accent => pal.accent,
-        Role::AccentSoft => pal.accent_soft,
-        Role::OnAccent => pal.on_accent,
-        Role::Warn => pal.warn,
-        Role::Good => pal.ok,
-        Role::Danger => pal.danger,
-        Role::DangerSoft => pal.danger_wash,
-        Role::Gold => pal.star,
-        Role::HoverGround => pal.hover_ground(),
-        Role::ChosenGround => pal.selected_ground(),
-        Role::Own(r, g, b) => egui::Color32::from_rgb(r, g, b),
-        Role::Series(place) => crate::components::chart::categorical(place.into()),
-    };
-    if ink.alpha == u8::MAX {
-        full
-    } else {
-        palette::at_alpha(full, ink.alpha)
-    }
-}
-fn token(style: Style) -> Token {
-    match style {
-        Style::Display => Token::Display,
-        Style::Title => Token::ScreenTitle,
-        Style::Heading => Token::CardTitle,
-        Style::Overline => Token::Overline,
-        Style::Control => Token::Control,
-        Style::Body => Token::Body,
-        Style::Code => Token::Mono,
-        Style::Note => Token::Metadata,
-        Style::Caption => Token::Caption,
-    }
-}
-fn at(p: Point) -> egui::Pos2 {
-    egui::pos2(p.x, p.y)
-}
-/// A line of [`Letters`], ready to paint.
-enum Lettered {
-    /// A script whose letters join or stack.
-    #[cfg(feature = "shaped-text")]
-    Shaped(Arc<crate::design::typography::shaped::ShapedRun>),
-    Plain(Arc<egui::Galley>),
-}
-impl Lettered {
-    fn new(painter: &egui::Painter, letters: Letters<'_>, text: &str) -> Self {
-        #[cfg(feature = "shaped-text")]
-        if let Some(run) =
-            crate::design::typography::shaped::layout(painter.ctx(), text, letters.size)
-        {
-            return Self::Shaped(run);
-        }
-        let own = egui::FontFamily::Name(letters.face.into());
-        // Laying text out in a family the toolkit does not have panics.
-        let there = !letters.face.is_empty()
-            && painter
-                .ctx()
-                .fonts(|f| f.definitions().families.contains_key(&own));
-        let family = if there {
-            own
-        } else {
-            Token::Body.font_id().family
-        };
-        let font = egui::FontId::new(letters.size, family);
-        let ink = egui::Color32::PLACEHOLDER;
-        Self::Plain(painter.layout_no_wrap(text.to_owned(), font, ink))
-    }
-    fn size(&self) -> Vec2 {
-        match self {
-            #[cfg(feature = "shaped-text")]
-            Self::Shaped(run) => run.size(),
-            Self::Plain(galley) => galley.size(),
-        }
-    }
-}
-fn anchor((across, down): (Side, Side)) -> egui::Align2 {
-    let align = |side| match side {
-        Side::Start => egui::Align::Min,
-        Side::Middle => egui::Align::Center,
-        Side::End => egui::Align::Max,
-    };
-    egui::Align2([align(across), align(down)])
-}
-impl Canvas for Painting {
-    fn bounds(&self) -> Rect {
-        logical(self.0.clip_rect())
-    }
-    fn within(&mut self, rect: Rect, paint: &mut dyn FnMut(&mut dyn Canvas)) {
-        let part = self.0.clip_rect().intersect(native(rect));
-        paint(&mut Painting(self.0.with_clip_rect(part)));
-    }
-    fn blend(&mut self, corners: &[(Point, Ink)], triangles: &[[u32; 3]]) {
-        let mut mesh = egui::Mesh::default();
-        for &(corner, ink) in corners {
-            mesh.colored_vertex(at(corner), color(ink));
-        }
-        let there = |t: &&[u32; 3]| t.iter().all(|&i| (i as usize) < corners.len());
-        for &[a, b, c] in triangles.iter().filter(there) {
-            mesh.add_triangle(a, b, c);
-        }
-        self.0.add(egui::Shape::mesh(mesh));
-    }
-    fn letter(
-        &mut self,
-        point: Point,
-        sides: (Side, Side),
-        letters: Letters<'_>,
-        text: &str,
-        ink: Ink,
-    ) -> Rect {
-        let line = Lettered::new(&self.0, letters, text);
-        let rect = anchor(sides).anchor_size(at(point), line.size());
-        match line {
-            #[cfg(feature = "shaped-text")]
-            Lettered::Shaped(run) => run.paint(&self.0, rect.min, color(ink)),
-            Lettered::Plain(galley) => _ = self.0.galley(rect.min, galley, color(ink)),
-        }
-        logical(rect)
-    }
-    fn measure_letters(&mut self, letters: Letters<'_>, text: &str) -> (f32, f32) {
-        Lettered::new(&self.0, letters, text).size().into()
-    }
-    fn fill(&mut self, rect: Rect, radius: f32, ink: Ink) {
-        self.0.rect_filled(native(rect), radius, color(ink));
-    }
-    fn outline(&mut self, rect: Rect, radius: f32, width: f32, ink: Ink) {
-        self.0.rect_stroke(
-            native(rect),
-            radius,
-            egui::Stroke::new(width, color(ink)),
-            egui::StrokeKind::Inside,
-        );
-    }
-    fn disc(&mut self, center: Point, radius: f32, ink: Ink) {
-        self.0.circle_filled(at(center), radius, color(ink));
-    }
-    fn ring(&mut self, center: Point, radius: f32, width: f32, ink: Ink) {
-        let stroke = egui::Stroke::new(width, color(ink));
-        self.0.circle_stroke(at(center), radius, stroke);
-    }
-    fn line(&mut self, from: Point, to: Point, width: f32, ink: Ink) {
-        let stroke = egui::Stroke::new(width, color(ink));
-        self.0.line_segment([at(from), at(to)], stroke);
-    }
-    fn shape(&mut self, corners: &[Point], ink: Ink) {
-        let corners = corners.iter().map(|&p| at(p)).collect();
-        let fill = egui::Shape::convex_polygon(corners, color(ink), egui::Stroke::NONE);
-        self.0.add(fill);
-    }
-    fn shape_edge(&mut self, corners: &[Point], width: f32, ink: Ink) {
-        let corners = corners.iter().map(|&p| at(p)).collect();
-        let stroke = egui::Stroke::new(width, color(ink));
-        self.0.add(egui::Shape::closed_line(corners, stroke));
-    }
-    fn text(&mut self, center: Point, size: f32, text: &str, ink: Ink) {
-        let font = egui::FontId::proportional(size);
-        let middle = egui::Align2::CENTER_CENTER;
-        self.0.text(at(center), middle, text, font, color(ink));
-    }
-    fn text_before(&mut self, end: Point, size: f32, text: &str, ink: Ink) {
-        let font = egui::FontId::proportional(size);
-        let before = egui::Align2::RIGHT_CENTER;
-        self.0.text(at(end), before, text, font, color(ink));
-    }
-    fn text_after(&mut self, start: Point, size: f32, text: &str, ink: Ink) {
-        let font = egui::FontId::proportional(size);
-        let after = egui::Align2::LEFT_CENTER;
-        self.0.text(at(start), after, text, font, color(ink));
-    }
-    fn styled(&mut self, center: Point, style: Style, scale: f32, text: &str, ink: Ink) {
-        let middle = (Side::Middle, Side::Middle);
-        self.write(center, middle, style, scale, text, ink);
-    }
-    fn write(
-        &mut self,
-        point: Point,
-        sides: (Side, Side),
-        style: Style,
-        scale: f32,
-        text: &str,
-        ink: Ink,
-    ) {
-        token(style).paint_scaled(&self.0, at(point), anchor(sides), text, color(ink), scale);
-    }
-    fn measure_scaled(&mut self, style: Style, scale: f32, text: &str) -> (f32, f32) {
-        let ink = egui::Color32::PLACEHOLDER;
-        let line = token(style).scaled_galley(&self.0, text, ink, scale);
-        line.size().into()
-    }
-    fn path(&mut self, points: &[Point], width: f32, ink: Ink) {
-        let points = points.iter().map(|&p| at(p)).collect();
-        let stroke = egui::Stroke::new(width, color(ink));
-        self.0.add(egui::Shape::line(points, stroke));
-    }
-    fn triangles(&mut self, corners: &[[Point; 3]], ink: Ink) {
-        let mut mesh = egui::Mesh::default();
-        mesh.reserve_vertices(3 * corners.len());
-        mesh.reserve_triangles(corners.len());
-        let ink = color(ink);
-        for corners in corners {
-            let first = mesh.vertices.len() as u32;
-            for &corner in corners {
-                mesh.colored_vertex(at(corner), ink);
-            }
-            mesh.add_triangle(first, first + 1, first + 2);
-        }
-        self.0.add(egui::Shape::mesh(mesh));
-    }
-    fn title(&mut self, center: Point, text: &str, ink: Ink) {
-        self.styled(center, Style::Title, 1.0, text, ink);
-    }
 }

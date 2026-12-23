@@ -191,12 +191,14 @@ pub fn monospace_field(
 enum Secrecy {
     None,
     /// Shown, but no copy of it is kept.
+    #[cfg_attr(not(feature = "app"), allow(dead_code))]
     Revealed,
     Masked,
 }
 
 /// [`monospace_field`] for a secret shown as it is, such as a password being
 /// edited: like [`password_field`] it keeps no copy of the text to undo with.
+#[cfg(feature = "app")]
 pub(crate) fn revealed_field(
     ui: &mut egui::Ui,
     text: &mut String,

@@ -127,7 +127,7 @@ const MUTE_VALUE_TOWARD_GROUND: f32 = 0.2;
 /// How far the hovered band's own boundary hairline blends from the plot background toward
 /// full foreground ink — a small brighten, not a new vertical edge: the hairline stays the
 /// same horizontal boundary every band already carries.
-const HOVERED_HAIRLINE_BRIGHTEN: f32 = 0.4;
+pub(crate) const HOVERED_HAIRLINE_BRIGHTEN: f32 = 0.4;
 
 /// Paint a stacked-area chart: opaque bands, cumulative sum, in `spec.series` order.
 pub fn stacked_area(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>) -> ChartResponse {
@@ -299,7 +299,8 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
                 // place (hue unchanged — see `muted`'s own doc for why a blend toward one
                 // shared ground colour was wrong).
                 let full = color_of(s, k);
-                let color = if hovered_series.is_some_and(|h| h == k) {
+                // With none pointed at there is nothing to set apart, and all keep theirs.
+                let color = if hovered_series.is_none_or(|h| h == k) {
                     full
                 } else {
                     muted(full, pal.well)
@@ -430,17 +431,17 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
 }
 
 /// Space between the caption and a legend sharing its line.
-const LEGEND_GAP: f32 = 24.0;
+pub(crate) const LEGEND_GAP: f32 = 24.0;
 /// A legend line's height, when it needs one of its own.
-const LEGEND_LINE: f32 = 18.0;
+pub(crate) const LEGEND_LINE: f32 = 18.0;
 /// The swatch beside each legend and tooltip name.
-const SWATCH: f32 = 9.0;
+pub(crate) const SWATCH: f32 = 9.0;
 /// The most series a tooltip lists by name; the rest are summed into one "+N more" row.
 const TOOLTIP_ROWS: usize = 10;
 
 /// The legend's names and colours, in the order a reader meets the series: top band first
 /// for a stack, given order for lines. Empty below two series — one needs no key.
-fn legend_entries<'s>(spec: &'s ChartSpec<'_>, mode: Mode) -> Vec<(&'s str, Color32)> {
+pub(crate) fn legend_entries<'s>(spec: &'s ChartSpec<'_>, mode: Mode) -> Vec<(&'s str, Color32)> {
     if spec.series.len() < 2 {
         return Vec::new();
     }
@@ -491,17 +492,17 @@ fn paint_legend(painter: &egui::Painter, entries: &[(&str, Color32)], at: Pos2) 
 }
 
 /// One tooltip row: the series' index (`None` for a summary row), its name and its value.
-struct TooltipRow {
-    series: Option<usize>,
+pub(crate) struct TooltipRow {
+    pub series: Option<usize>,
     /// The swatch; `None` for a summary row.
-    color: Option<Color32>,
-    name: String,
-    value: f64,
+    pub color: Option<Color32>,
+    pub name: String,
+    pub value: f64,
 }
 
 /// The tooltip's rows at `sample`, in legend order: every series with a value there (a
 /// stack skips the empty ones), the tail past [`TOOLTIP_ROWS`] summed, and a stack's total.
-fn tooltip_rows(
+pub(crate) fn tooltip_rows(
     spec: &ChartSpec<'_>,
     mode: Mode,
     values: &[Vec<f64>],
@@ -667,9 +668,9 @@ pub fn categorical(slot: usize) -> Color32 {
 }
 
 /// Series `k`'s colour: its own, or slot `k`.
-fn color_of(series: &Series<'_>, k: usize) -> Color32 {
+pub(crate) fn color_of(series: &Series<'_>, k: usize) -> Color32 {
     match series.color {
-        Some(ink) => crate::app::hosted::color(ink),
+        Some(ink) => crate::components::painting::color(ink),
         None => categorical(k),
     }
 }
@@ -692,7 +693,7 @@ fn muted_hsva(color: Color32, ground: Color32) -> egui::ecolor::Hsva {
 /// [`band_mesh`] exists for: a translucent fill is what caused the original overlap seams,
 /// and muting through alpha would reopen exactly that door.
 #[must_use]
-fn muted(color: Color32, ground: Color32) -> Color32 {
+pub(crate) fn muted(color: Color32, ground: Color32) -> Color32 {
     Color32::from(muted_hsva(color, ground))
 }
 
@@ -724,7 +725,7 @@ fn band_mesh(top: &[Pos2], bottom: &[Pos2], color: Color32) -> egui::Mesh {
 /// all — the caller (`paint`) treats that as "nothing to plot" and stops after the
 /// background and caption.
 #[must_use]
-fn resample(series: &[Series<'_>], n: usize) -> (Vec<f64>, Vec<Vec<f64>>) {
+pub(crate) fn resample(series: &[Series<'_>], n: usize) -> (Vec<f64>, Vec<Vec<f64>>) {
     let n = n.max(1);
     let mut lo = f64::INFINITY;
     let mut hi = f64::NEG_INFINITY;
@@ -782,7 +783,7 @@ fn resample(series: &[Series<'_>], n: usize) -> (Vec<f64>, Vec<Vec<f64>>) {
 /// `k + 1`'s bottom edge (row `k`) are read off this SAME array, never two independently
 /// computed sums that could drift apart.
 #[must_use]
-fn cumulative(values: &[Vec<f64>]) -> Vec<Vec<f64>> {
+pub(crate) fn cumulative(values: &[Vec<f64>]) -> Vec<Vec<f64>> {
     let n = values.first().map_or(0, Vec::len);
     let mut running = vec![0.0; n];
     values
@@ -800,7 +801,7 @@ fn cumulative(values: &[Vec<f64>]) -> Vec<Vec<f64>> {
 /// uses) as a screen-space pointer position, for a screenshot with no real pointer to read.
 /// Malformed or absent: `None`, the ordinary "use the real pointer" path.
 #[must_use]
-fn forced_pointer() -> Option<Pos2> {
+pub(crate) fn forced_pointer() -> Option<Pos2> {
     forced_pointer_from(&std::env::var("RASAT_CHART_HOVER").ok()?)
 }
 
@@ -824,7 +825,7 @@ fn forced_pointer_from(spec: &str) -> Option<Pos2> {
 /// exceeds `y` is necessarily the one whose bottom (the PREVIOUS `k`'s top, or zero) does
 /// not.
 #[must_use]
-fn band_at(cum: &[Vec<f64>], sample: usize, y: f64) -> Option<usize> {
+pub(crate) fn band_at(cum: &[Vec<f64>], sample: usize, y: f64) -> Option<usize> {
     if y < 0.0 {
         return None;
     }
@@ -835,7 +836,7 @@ fn band_at(cum: &[Vec<f64>], sample: usize, y: f64) -> Option<usize> {
 /// The grid index whose x is closest to `x`, breaking a tie toward the earlier sample.
 /// `xs` must be sorted ascending (every grid [`resample`] returns is).
 #[must_use]
-fn nearest_index(xs: &[f64], x: f64) -> usize {
+pub(crate) fn nearest_index(xs: &[f64], x: f64) -> usize {
     let idx = xs.partition_point(|&v| v < x);
     if idx == 0 {
         0
@@ -888,7 +889,7 @@ fn nice_ticks(max: f64, target: usize) -> Vec<f64> {
 
 /// The y axis's top and its ticks: the top is the last nice tick, so every tick sits
 /// inside the plot at its own height.
-fn y_scale(peak: f64, target: usize) -> (f64, Vec<f64>) {
+pub(crate) fn y_scale(peak: f64, target: usize) -> (f64, Vec<f64>) {
     let ticks = nice_ticks(peak, target);
     let top = ticks.last().copied().unwrap_or(peak).max(peak);
     (top, ticks)
@@ -896,7 +897,7 @@ fn y_scale(peak: f64, target: usize) -> (f64, Vec<f64>) {
 
 /// `n` evenly spaced values from `x0` to `x1` inclusive.
 #[must_use]
-fn linspace_ticks(x0: f64, x1: f64, n: usize) -> Vec<f64> {
+pub(crate) fn linspace_ticks(x0: f64, x1: f64, n: usize) -> Vec<f64> {
     if n <= 1 || x1 <= x0 {
         return vec![x0];
     }

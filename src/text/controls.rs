@@ -2,13 +2,16 @@
 use crate::{
     components::labels::A11y,
     design::typography::Token,
-    text::unicode::{wipe, Document, Layout, LayoutOptions, Motion, Presentation, TextSystem},
+    text::unicode::{
+        press, wipe, Did, Document, EditKey, EditMods, Layout, LayoutOptions, Presentation,
+        TextSystem,
+    },
 };
 use egui::emath::GuiRounding as _;
 use egui::{Color32, Event, Key, Pos2, Rect, Response, Sense, TextureHandle, Vec2};
 use std::sync::{Arc, Mutex};
 
-fn bundled_fonts() -> Vec<Vec<u8>> {
+pub(crate) fn bundled_fonts() -> Vec<Vec<u8>> {
     let fonts: Vec<Vec<u8>> = [
         include_bytes!(concat!(env!("OUT_DIR"), "/inter-regular")).as_slice(),
         include_bytes!(concat!(env!("OUT_DIR"), "/inter-medium")).as_slice(),
@@ -442,6 +445,7 @@ pub(crate) fn text_run(
 }
 
 /// Whether `id` is a text field, this module's or egui's own.
+#[cfg(feature = "app")]
 pub(crate) fn edits(ctx: &egui::Context, id: egui::Id) -> bool {
     let key = id.with("unicode-editor");
     ctx.data(|d| d.get_temp::<Arc<Mutex<EditorState>>>(key).is_some())
@@ -778,20 +782,13 @@ fn editor_with_style(
                             document.cancel_preedit();
                         }
                         true
-                    } else if capture_tab && *key == Key::Tab {
-                        if modifiers.shift {
-                            document.unindent();
-                        } else {
-                            document.insert("\t");
-                        }
-                        true
                     } else {
                         key_action(
                             document,
                             surface,
                             &mut system,
                             opts,
-                            *key,
+                            (*key, capture_tab),
                             *modifiers,
                             &response,
                         )
@@ -893,95 +890,64 @@ fn editor_with_style(
     response
 }
 
+/// The key as `text::unicode` knows it, if it edits anything.
+fn edit_key(key: Key) -> Option<EditKey> {
+    Some(match key {
+        Key::A => EditKey::A,
+        Key::Y => EditKey::Y,
+        Key::Z => EditKey::Z,
+        Key::Enter => EditKey::Enter,
+        Key::Tab => EditKey::Tab,
+        Key::Escape => EditKey::Escape,
+        Key::Backspace => EditKey::Backspace,
+        Key::Delete => EditKey::Delete,
+        Key::ArrowLeft => EditKey::Left,
+        Key::ArrowRight => EditKey::Right,
+        Key::ArrowUp => EditKey::Up,
+        Key::ArrowDown => EditKey::Down,
+        Key::Home => EditKey::Home,
+        Key::End => EditKey::End,
+        Key::PageUp => EditKey::PageUp,
+        Key::PageDown => EditKey::PageDown,
+        _ => return None,
+    })
+}
+
+/// Gives a key to the document. Answers whether it was used up.
 fn key_action(
     document: &mut Document,
     surface: &mut Surface,
     system: &mut TextSystem,
     opts: LayoutOptions,
-    key: Key,
+    (key, tabs): (Key, bool),
     modifiers: egui::Modifiers,
     response: &Response,
 ) -> bool {
-    if modifiers.command {
-        match key {
-            Key::A => {
-                document.select_all();
-                return true;
-            }
-            Key::Z => {
-                if modifiers.shift {
-                    document.redo();
-                } else {
-                    document.undo();
-                }
-                return true;
-            }
-            Key::Y => {
-                document.redo();
-                return true;
-            }
-            Key::Home => {
-                document.set_caret(0, modifiers.shift);
-                return true;
-            }
-            Key::End => {
-                document.set_caret(document.text().len(), modifiers.shift);
-                return true;
-            }
-            _ => (),
-        }
-    }
-    let single_line = opts.presentation != Presentation::Paragraphs;
-    if single_line && key == Key::Enter {
-        response.surrender_focus();
-        return false; // The host's submit handler must still see Enter.
-    }
-    if single_line
-        && matches!(
-            key,
-            Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown
-        )
-    {
+    let Some(key) = edit_key(key) else {
         return false;
-    }
-    let word = modifiers.ctrl || modifiers.alt;
-    let motion = match key {
-        Key::ArrowLeft => Some(if word { Motion::LeftWord } else { Motion::Left }),
-        Key::ArrowRight => Some(if word {
-            Motion::RightWord
-        } else {
-            Motion::Right
-        }),
-        Key::ArrowUp => Some(Motion::Up),
-        Key::ArrowDown => Some(Motion::Down),
-        Key::Home => Some(Motion::Home),
-        Key::End => Some(Motion::End),
-        Key::PageUp => Some(Motion::PageUp),
-        Key::PageDown => Some(Motion::PageDown),
-        _ => None,
     };
-    if let Some(motion) = motion {
-        if opts.presentation == Presentation::Password
-            && word
-            && matches!(key, Key::ArrowLeft | Key::ArrowRight)
-        {
-            document.move_word(key == Key::ArrowRight, modifiers.shift);
-            return true;
-        }
-        let layout = surface.layout(system, document.text(), opts);
-        document.navigate(layout, system, motion, modifiers.shift);
-        return true;
+    let mods = EditMods {
+        command: modifiers.command,
+        shift: modifiers.shift,
+        word: modifiers.ctrl || modifiers.alt,
+    };
+    let how = opts.presentation;
+    let did = press(
+        document,
+        key,
+        mods,
+        how,
+        tabs,
+        |document, motion, extend| {
+            let layout = surface.layout(system, document.text(), opts);
+            document.navigate(layout, system, motion, extend);
+        },
+    );
+    if matches!(did, Did::Submit | Did::Leave) {
+        response.surrender_focus();
     }
-    match key {
-        Key::Backspace if word => document.delete_word(false),
-        Key::Delete if word => document.delete_word(true),
-        Key::Backspace => document.delete(false),
-        Key::Delete => document.delete(true),
-        Key::Enter => document.insert("\n"),
-        Key::Escape => response.surrender_focus(),
-        _ => return false,
-    }
-    true
+    // The host's submit handler must still see Enter.
+    matches!(did, Did::Edit | Did::Leave)
 }
 
 #[cfg(feature = "accesskit")]

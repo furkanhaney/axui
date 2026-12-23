@@ -194,6 +194,16 @@ impl Document {
         self.state.caret = pos;
         self.state.anchor = pos;
     }
+    /// Has other words, as one step that can be undone.
+    #[cfg_attr(
+        not(feature = "own-backend"),
+        allow(dead_code, reason = "the desktop's toolkit has its own documents")
+    )]
+    pub(crate) fn become_words(&mut self, words: &str) {
+        self.record();
+        words.clone_into(&mut self.state.text);
+        self.set_caret(self.state.caret, false);
+    }
     pub fn delete(&mut self, forward: bool) {
         let before = self.state.clone();
         if self.selection().is_empty() {
