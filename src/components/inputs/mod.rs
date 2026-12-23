@@ -38,7 +38,11 @@ pub struct NumberField<'a, T: egui::emath::Numeric> {
     unit: &'a str,
     speed: f64,
     range: std::ops::RangeInclusive<f64>,
+    worded: Option<Worded<'a>>,
 }
+
+/// How a number is shown, and how what was typed is read.
+type Worded<'a> = (&'a dyn Fn(f64) -> String, &'a dyn Fn(&str) -> Option<f64>);
 
 /// Start a numeric field. Integers step by one; fractional values by 0.01.
 pub fn number_field<'a, T: egui::emath::Numeric>(
@@ -51,6 +55,7 @@ pub fn number_field<'a, T: egui::emath::Numeric>(
         unit: "",
         speed: if T::INTEGRAL { 1.0 } else { 0.01 },
         range: T::MIN.to_f64()..=T::MAX.to_f64(),
+        worded: None,
     }
 }
 
@@ -76,6 +81,16 @@ impl<'a, T: egui::emath::Numeric> NumberField<'a, T> {
         self
     }
 
+    /// Show it, and read it back, in the caller's own words.
+    pub(crate) fn worded(
+        mut self,
+        show: &'a dyn Fn(f64) -> String,
+        read: &'a dyn Fn(&str) -> Option<f64>,
+    ) -> Self {
+        self.worded = Some((show, read));
+        self
+    }
+
     /// Draw the named field. Non-finite input and disabled edits are rejected.
     pub fn show(self, ui: &mut egui::Ui) -> egui::Response {
         // No id from the visible name: it is localised and two fields may share one. The
@@ -90,30 +105,33 @@ impl<'a, T: egui::emath::Numeric> NumberField<'a, T> {
                 } else {
                     format!(" {}", self.unit)
                 };
-                let mut response = ui.add(
-                    egui::DragValue::from_get_set(|incoming| {
-                        if let Some(value) = incoming.filter(|value| value.is_finite()) {
-                            edited =
-                                T::from_f64(value.clamp(*self.range.start(), *self.range.end()));
-                        }
-                        edited.to_f64()
-                    })
-                    .speed(self.speed)
-                    .range(self.range.clone())
-                    .clamp_existing_to_range(false)
-                    .max_decimals(if T::INTEGRAL { 0 } else { 12 })
-                    .custom_parser(|text| {
-                        // Match the formatter's minus sign and grouping spaces.
-                        text.chars()
-                            .filter(|c| !c.is_whitespace())
-                            .map(|c| if c == '−' { '-' } else { c })
-                            .collect::<String>()
-                            .parse::<f64>()
-                            .ok()
-                            .filter(|v| v.is_finite())
-                    })
-                    .suffix(suffix),
-                );
+                let mut field = egui::DragValue::from_get_set(|incoming| {
+                    if let Some(value) = incoming.filter(|value| value.is_finite()) {
+                        edited = T::from_f64(value.clamp(*self.range.start(), *self.range.end()));
+                    }
+                    edited.to_f64()
+                })
+                .speed(self.speed)
+                .range(self.range.clone())
+                .clamp_existing_to_range(false)
+                .max_decimals(if T::INTEGRAL { 0 } else { 12 })
+                .custom_parser(|text| {
+                    // Match the formatter's minus sign and grouping spaces.
+                    text.chars()
+                        .filter(|c| !c.is_whitespace())
+                        .map(|c| if c == '−' { '-' } else { c })
+                        .collect::<String>()
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite())
+                })
+                .suffix(suffix);
+                if let Some((show, read)) = self.worded {
+                    field = field
+                        .custom_formatter(move |value, _| show(value))
+                        .custom_parser(move |text| read(text).filter(|v| v.is_finite()));
+                }
+                let mut response = ui.add(field);
                 // Accessibility actions also enter through the numeric backend;
                 // validate here as well as in the text parser.
                 let accepted = ui.is_enabled() && edited.to_f64().is_finite() && edited != previous;

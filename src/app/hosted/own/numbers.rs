@@ -54,6 +54,7 @@ pub fn number(
         most: f64::from(ends.1),
         step: 1.0,
         unit,
+        wording: None,
     };
     let mut exact = f64::from(*value);
     quantity(pane, &shown, &mut exact);
@@ -69,6 +70,14 @@ fn read(words: &str) -> Option<f64> {
     let words: String = words.chars().filter(|c| !c.is_whitespace()).collect();
     let number: f64 = words.chars().map(plain).collect::<String>().parse().ok()?;
     number.is_finite().then_some(number)
+}
+
+/// The number as its field shows it, without the unit.
+fn worded(value: f64, shown: &Quantity<'_>) -> String {
+    match shown.wording {
+        Some(wording) => (wording.show)(value),
+        None => written(value, shown.step),
+    }
 }
 
 /// The number nearest to `value` that the field takes.
@@ -105,7 +114,7 @@ impl Pane<'_> {
         let before = *value;
         let own = self.next_id();
         let words = |value: f64| {
-            let number = written(value, shown.step);
+            let number = worded(value, shown);
             if shown.unit.is_empty() {
                 number
             } else {
@@ -125,7 +134,7 @@ impl Pane<'_> {
             if let Some(to) = s.asked_number(own, *value, shown.step) {
                 *value = within(rounded(to, shown.step), shown);
                 if let Some(editor) = s.fields.get_mut(&own) {
-                    editor.agree(&written(*value, shown.step));
+                    editor.agree(&worded(*value, shown));
                 }
             }
         });
@@ -205,7 +214,7 @@ impl Pane<'_> {
         });
         let mut words = self.core.with(|s| {
             let editor = s.fields.entry(own).or_insert_with(|| {
-                let words = written(*value, shown.step);
+                let words = worded(*value, shown);
                 let mut editor = Editor::new(&words);
                 editor.select(0, words.chars().count());
                 editor
@@ -213,7 +222,7 @@ impl Pane<'_> {
             if up != down {
                 let next = *value + (up - down) * shown.step;
                 *value = within(rounded(next, shown.step), shown);
-                let words = written(*value, shown.step);
+                let words = worded(*value, shown);
                 editor.agree(&words);
                 editor.select(0, words.chars().count());
             }
@@ -231,7 +240,11 @@ impl Pane<'_> {
         let edited = edit(self, own, &response, lane, &style, &mut words);
         focus_ring(&brush, rect, Radius::Inset.pt(), &response);
         if edited.changed {
-            if let Some(number) = read(&words) {
+            let number = match shown.wording {
+                Some(wording) => (wording.read)(&words).filter(|number| number.is_finite()),
+                None => read(&words),
+            };
+            if let Some(number) = number {
                 *value = within(number, shown);
             }
         }
@@ -259,6 +272,7 @@ mod tests {
             most: 255.0,
             step,
             unit: "",
+            wording: None,
         };
         assert_eq!(within(300.0, &shown(1.0)), 255.0);
         assert_eq!((places(1.0), places(0.5), places(0.01)), (0, 1, 2));

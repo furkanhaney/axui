@@ -2,7 +2,7 @@
 //! [`super`] to a toolkit is in this file.
 use super::backend::{
     Amount, Control, Draw, Field, Keep, Nest, Page, Panel, Parts, Quantity, Reading, Resident,
-    Spot, Start, Window, Words,
+    Said, Spot, Start, Window, Words,
 };
 use super::{
     App, Button, By, Captured, Caret, Charted, Colours, Context, Cursor, Divider, Document, Edge,
@@ -945,6 +945,7 @@ impl Page for egui::Context {
                     Place::BottomRight(x, y) => area.anchor(egui::Align2::RIGHT_BOTTOM, [-x, -y]),
                     Place::TopLeft(x, y) => area.anchor(egui::Align2::LEFT_TOP, [x, y]),
                     Place::BottomLeft(x, y) => area.anchor(egui::Align2::LEFT_BOTTOM, [x, -y]),
+                    Place::TopRight(x, y) => area.anchor(egui::Align2::RIGHT_TOP, [-x, y]),
                     Place::Centred(p) => area
                         .pivot(egui::Align2::CENTER_CENTER)
                         .fixed_pos([p.x, p.y]),
@@ -2085,7 +2086,12 @@ impl Parts for egui::Ui {
         components::color::color_field(self, rgba, A11y(label)).changed()
     }
     fn quantity(&mut self, quantity: Quantity<'_>, value: &mut f64) -> bool {
-        components::inputs::number_field(value, A11y(quantity.label))
+        let wording = quantity.wording;
+        let mut field = components::inputs::number_field(value, A11y(quantity.label));
+        if let Some(wording) = wording {
+            field = field.worded(wording.show, wording.read);
+        }
+        field
             .unit(quantity.unit)
             .speed(quantity.step)
             .range(quantity.least..=quantity.most)
@@ -2528,7 +2534,7 @@ impl Parts for egui::Ui {
         &mut self,
         spot: Spot<'_>,
         name: &str,
-        chosen: Option<bool>,
+        said: Said,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
     ) -> Row {
         let radius = crate::design::geometry::Radius::Inset;
@@ -2555,9 +2561,10 @@ impl Parts for egui::Ui {
             }
         }
         let on = self.is_enabled();
-        r.widget_info(|| match chosen {
-            Some(chosen) => WidgetInfo::selected(WidgetType::RadioButton, on, chosen, name),
-            None => WidgetInfo::labeled(WidgetType::Button, on, name),
+        r.widget_info(|| match said {
+            Said::Choice(is) => WidgetInfo::selected(WidgetType::RadioButton, on, is, name),
+            Said::Toggle(is) => WidgetInfo::selected(WidgetType::Checkbox, on, is, name),
+            Said::Button => WidgetInfo::labeled(WidgetType::Button, on, name),
         });
         let row = answer(&r);
         let clip = rect.intersect(self.clip_rect());
@@ -2571,7 +2578,7 @@ impl Parts for egui::Ui {
     }
     fn thumbnail(&mut self, rect: Rect, name: &str, image: Option<&Image>, initial: char) -> bool {
         let spot = Spot::Over { rect, tooltip: "" };
-        let row = self.painted(spot, name, None, &mut |_, _, _| {});
+        let row = self.painted(spot, name, Said::Button, &mut |_, _, _| {});
         let texture = image.map(|image| texture_of(self.ctx(), image).id());
         let ring = if row.pointed { 1. } else { 0. };
         components::thumb_tile(self.painter(), native(rect), texture, initial, ring);

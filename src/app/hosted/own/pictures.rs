@@ -5,7 +5,7 @@ use super::colors;
 use super::facets::{Corner, Facets};
 use super::pane::Pane;
 use super::raster::{around, Picture};
-use crate::app::hosted::backend::Spot;
+use crate::app::hosted::backend::{Said, Spot};
 use crate::app::hosted::{Image, Mesh};
 use crate::components::no_thumbnails;
 use crate::design::geometry::Radius;
@@ -50,7 +50,7 @@ pub fn thumbnail(
     initial: char,
 ) -> bool {
     let spot = Spot::Over { rect, tooltip: "" };
-    let row = cards::painted(pane, &spot, name, None, &mut |_, _, _| {});
+    let row = cards::painted(pane, &spot, name, Said::Button, &mut |_, _, _| {});
     let pal = palette::current();
     let brush = pane.brush();
     let radius = Radius::Surface.pt();

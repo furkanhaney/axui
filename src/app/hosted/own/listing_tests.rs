@@ -3,7 +3,7 @@
 use super::input::{Button as Side, Event, Mods, Press};
 use super::tests::{at, key, over, Bench, DOWN, ENTER, TAB, UP};
 use crate::app::hosted::{
-    By, Context, Divider, Given, Key, Landing, Load, OpenTab, Piece, Sweep, Touched, Ui,
+    By, Context, Divider, Given, Key, Landing, Load, OpenTab, Piece, Sweep, Touched, Ui, Wording,
 };
 use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::tabs::{HorizontalTabAction as Action, TabCommand, TabMenu};
@@ -424,6 +424,31 @@ fn a_quantity_is_typed_with_its_fraction_and_kept_in_its_range() {
     };
     assert_eq!(typed("71.25"), 71.25);
     assert_eq!(typed("9000"), 300.0);
+}
+
+#[test]
+fn a_quantity_in_the_pages_words_is_read_back_in_them() {
+    let mut bench = Bench::new();
+    let mut length = 0.2;
+    let mut give = |events: &[Event]| {
+        page(&mut bench, events, |ui| {
+            let wording = Wording {
+                show: &|m| format!("{:.0} cm", m * 100.0),
+                read: &|words| {
+                    Some(words.trim_end_matches("cm").trim().parse::<f64>().ok()? / 100.0)
+                },
+            };
+            ui.quantity_as("Long", &mut length, 0.0..=9.0, 0.01, wording);
+        });
+        length
+    };
+    give(&[]);
+    give(&[key(TAB)]);
+    // It is all chosen, so typing replaces it. Half a word changes nothing.
+    for letter in "35 cm".chars() {
+        give(&[Event::Text(letter)]);
+    }
+    assert!((give(&[key(ENTER)]) - 0.35).abs() < 1e-9);
 }
 
 #[test]

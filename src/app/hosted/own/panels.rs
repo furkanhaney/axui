@@ -247,6 +247,7 @@ impl Core {
             Place::BottomRight(x, y) => (page.right() - x - width, page.bottom() - y - height),
             Place::BottomLeft(x, y) => (page.x + x, page.bottom() - y - height),
             Place::TopLeft(x, y) => (page.x + x, page.y + y),
+            Place::TopRight(x, y) => (page.right() - x - width, page.y + y),
             Place::Centred(p) => (p.x - width / 2.0, p.y - height / 2.0),
         };
         let rect = Rect {

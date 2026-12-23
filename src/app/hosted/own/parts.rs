@@ -30,7 +30,7 @@ use super::swatch;
 use super::table;
 use super::text::Face;
 use crate::app::hosted::backend::{
-    Amount, Control, Draw, Field, Nest, Parts, Quantity, Reading, Spot, Words,
+    Amount, Control, Draw, Field, Nest, Parts, Quantity, Reading, Said, Spot, Words,
 };
 use crate::app::hosted::{
     Captured, Caret, Charted, Colours, Cursor, Divider, Document, Embedded, FieldResponse, Ground,
@@ -570,10 +570,10 @@ impl Parts for Pane<'_> {
         &mut self,
         spot: Spot<'_>,
         name: &str,
-        chosen: Option<bool>,
+        said: Said,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
     ) -> Row {
-        cards::painted(self, &spot, name, chosen, paint)
+        cards::painted(self, &spot, name, said, paint)
     }
     fn picture_card(
         &mut self,

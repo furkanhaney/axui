@@ -1840,6 +1840,18 @@ mod desktop {
             |ui| {
                 ui.handle_choice(30., "First song", true, &[], |_| {});
                 ui.handle(30., "Second song", &[], |_| {});
+                ui.painted_toggle(30., 20., "Rigid", true, |_, _, _| {});
+                ui.painted_toggle(30., 20., "Lock", false, |_, _, _| {});
+                ui.quantity_as(
+                    "Long",
+                    &mut 0.2,
+                    0.0..=9.0,
+                    0.01,
+                    axui::app::hosted::Wording {
+                        show: &|m| format!("{:.0} cm", m * 100.),
+                        read: &|_| None,
+                    },
+                );
                 ui.spinner("Rendering");
                 let kind = axui::components::ToolbarActionKind::Danger;
                 ui.icon_action(
@@ -1854,6 +1866,10 @@ mod desktop {
         let chosen = |label| node(&out, label).toggled();
         assert_eq!(chosen("First song"), Some(egui::accesskit::Toggled::True));
         assert_eq!(chosen("Second song"), None);
+        assert_eq!(chosen("Rigid"), Some(egui::accesskit::Toggled::True));
+        assert_eq!(chosen("Lock"), Some(egui::accesskit::Toggled::False));
+        let long = node(&out, "Long");
+        assert_eq!(long.value(), Some("20 cm"));
         node(&out, "Rendering");
         node(&out, "Clear answers");
     }
@@ -2532,6 +2548,7 @@ mod desktop {
                     Place::BottomRight(10., 20.),
                     Place::BottomLeft(10., 20.),
                     Place::TopLeft(10., 20.),
+                    Place::TopRight(10., 20.),
                 ] {
                     page.floating(&format!("{place:?}"), place, |ui| {
                         at.push(ui.claim(40., 30.));
@@ -2539,14 +2556,16 @@ mod desktop {
                 }
             });
         }
-        let [right, left, over] = at[at.len() - 3..] else {
-            panic!("three parts")
+        let [right, left, over, across] = at[at.len() - 4..] else {
+            panic!("four parts")
         };
         assert!((230. - right.right()).abs() < 20., "{right:?}");
         assert!((left.x - 10.).abs() < 1., "{left:?}");
         assert!((right.bottom() - 280.).abs() < 1., "{right:?}");
         assert!((over.x - 10.).abs() < 1., "{over:?}");
         assert!((over.y - top - 20.).abs() < 10., "{over:?} under {top}");
+        assert!((across.y - over.y).abs() < 1., "{across:?}");
+        assert!((across.right() - right.right()).abs() < 1., "{across:?}");
         assert!((density - ctx.pixels_per_point()).abs() < f32::EPSILON);
     }
 
