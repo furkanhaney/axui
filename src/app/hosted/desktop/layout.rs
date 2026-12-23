@@ -72,16 +72,18 @@ struct Level {
 /// taller part is left standing high. This row starts out as tall as it was
 /// the last time, and has the page drawn again at once when it was wrong.
 pub fn row(ui: &mut egui::Ui, from_the_end: bool, draw: &mut dyn FnMut(&mut dyn Parts)) {
-    let mut least = ui.spacing().interact_size.y;
-    if ui.layout().is_horizontal() {
-        // In a row it has no more than that row's height, which may be a low one.
-        least = least.min(ui.available_rect_before_wrap().height());
-    }
+    let least = ui.spacing().interact_size.y;
     let id = ui.id().with(("axui.row", ui.next_auto_id()));
-    let known = ui.data(|d| d.get_temp::<Level>(id)).unwrap_or(Level {
-        height: least,
-        tried: None,
-    });
+    let known = match strip(ui) {
+        Some(height) => Level {
+            height,
+            tried: None,
+        },
+        None => ui.data(|d| d.get_temp::<Level>(id)).unwrap_or(Level {
+            height: least,
+            tried: None,
+        }),
+    };
     let layout = if from_the_end || ui.layout().prefer_right_to_left() {
         Layout::right_to_left(Align::Center)
     } else {
@@ -97,6 +99,9 @@ pub fn row(ui: &mut egui::Ui, from_the_end: bool, draw: &mut dyn FnMut(&mut dyn 
             draw(ui);
         })
         .response;
+    if strip(ui).is_some() {
+        return;
+    }
     let height = row.rect.height();
     let tallest = tallest_since(ui, met, &row).max(least);
     let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
@@ -116,8 +121,17 @@ pub fn row(ui: &mut egui::Ui, from_the_end: bool, draw: &mut dyn FnMut(&mut dyn 
     };
     ui.data_mut(|d| d.insert_temp(id, now));
     if (now.height - known.height).abs() > 0.5 {
-        ui.ctx().request_discard("a row found its height");
+        crate::components::draw_again(ui.ctx(), "a row found its height");
     }
+}
+
+/// The height of the strip a row is put in, when that is given: all of it is the
+/// row's, whose parts stand on the middle of the strip from the first. Rows in
+/// one of these rows have to find theirs.
+fn strip(ui: &egui::Ui) -> Option<f32> {
+    let centred = ui.layout().is_horizontal() && ui.layout().vertical_align() == Align::Center;
+    let given = centred && !ui.layout().main_wrap() && end_below(ui).is_none();
+    given.then(|| ui.available_rect_before_wrap().height())
 }
 
 /// Where the page around a row ends, for a part of that row. The row's own room
@@ -197,5 +211,42 @@ pub fn with_tabs(
     }
     if from < text.len() {
         job.append(&text[from..], 0., format.clone());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::hosted::Ui;
+    use crate::design::icons::Icon;
+    use crate::design::typography::Token;
+
+    /// A page that is part egui still puts a row in a strip of its own.
+    #[test]
+    fn a_row_keeps_to_a_low_strip_of_the_page() {
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        ctx.options_mut(|options| options.max_passes = 1.try_into().expect("not zero"));
+        let mut heights = Vec::new();
+        for pass in 0..8 {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    // The least height of a row, lower than the strip and higher.
+                    ui.spacing_mut().interact_size.y = if pass < 4 { 18.0 } else { 36.0 };
+                    let strip =
+                        egui::Rect::from_min_size(ui.min_rect().min, Vec2::new(600.0, 30.0));
+                    let across = Layout::left_to_right(Align::Center);
+                    let whole = egui::UiBuilder::new().max_rect(strip).layout(across);
+                    let mut strip = ui.new_child(whole);
+                    Ui::from(&mut strip).trailing(|ui| {
+                        ui.text_in(Token::Metadata, "4 entities", crate::surface::Ink::DIM);
+                        ui.group_rule();
+                        ui.icon_button(Icon::Close, "Close", "Close");
+                    });
+                    heights.push(strip.min_rect().height());
+                });
+            });
+        }
+        assert!(heights.iter().all(|&height| height <= 30.5), "{heights:?}");
     }
 }

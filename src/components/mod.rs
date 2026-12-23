@@ -1271,3 +1271,14 @@ pub mod tabs;
 pub mod theme_thumbnail;
 pub mod titlebar;
 pub(crate) mod told;
+
+/// Has the page drawn again at once, for a part that now knows its size. Not on
+/// a window's first frame, which nobody sees yet: its scale may just have been
+/// chosen, and egui takes that up on the next pass. The next frame does there.
+pub(crate) fn draw_again(ctx: &egui::Context, why: &'static str) {
+    if ctx.cumulative_frame_nr() == 0 {
+        ctx.request_repaint();
+    } else {
+        ctx.request_discard(why);
+    }
+}
