@@ -281,9 +281,15 @@ impl<A: Holds> Hosted<A> {
         closing
     }
 }
-impl<A: Holds> KitApp for Hosted<A> {
+impl<A: Holds + 'static> KitApp for Hosted<A> {
     fn neutral(&mut self) -> Option<&mut dyn App> {
         Some(self.0.app_mut())
+    }
+    fn held(&self) -> Option<&dyn std::any::Any> {
+        Some(&self.0)
+    }
+    fn held_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(&mut self.0)
     }
     fn menus(&self) -> Vec<Menu<'_>> {
         self.0.app().menus()

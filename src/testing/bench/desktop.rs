@@ -1,0 +1,388 @@
+//! The bench on the desktop's toolkit, and how any backend's description of
+//! the page becomes [`Part`]s.
+use super::{rect_of, Act, Did, Drawn, Driver, Guest, Kind, Mouse, Part, Seen, Values};
+use crate::app::hosted::{App, Host, Hosted, Key, Registration, Shortcut};
+use crate::app::runtime::hosting::{HostContext, HostedApp};
+use crate::app::runtime::{AppSpec, Harness, KitApp, Shelled};
+use crate::components::menu::Item;
+use egui::accesskit::{Action, ActionRequest, Node, NodeId, Role, Toggled, TreeUpdate};
+use std::any::Any;
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+
+struct Kept(Values);
+impl eframe::Storage for Kept {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+    fn set_string(&mut self, key: &str, value: String) {
+        self.0.insert(key.to_owned(), value);
+    }
+    fn flush(&mut self) {}
+}
+
+enum Window {
+    Page(Box<dyn KitApp>),
+    Barred(Box<Shelled>),
+}
+impl Window {
+    fn page(&self) -> &dyn KitApp {
+        match self {
+            Self::Page(page) => &**page,
+            Self::Barred(bar) => bar.page(),
+        }
+    }
+    fn page_mut(&mut self) -> &mut dyn KitApp {
+        match self {
+            Self::Page(page) => &mut **page,
+            Self::Barred(bar) => bar.page_mut(),
+        }
+    }
+}
+
+pub(super) struct Desktop {
+    ctx: egui::Context,
+    frame: eframe::Frame,
+    window: Window,
+    kept: Kept,
+    guest: Guest,
+    pointer: egui::Pos2,
+    focused: bool,
+}
+
+fn context() -> egui::Context {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::design::typography::install_fonts(&ctx);
+    ctx
+}
+
+fn desktop(ctx: egui::Context, window: Window, kept: Kept) -> Desktop {
+    Desktop {
+        ctx,
+        frame: eframe::Frame::_new_kittest(),
+        window,
+        kept,
+        guest: Guest(()),
+        pointer: egui::Pos2::ZERO,
+        focused: true,
+    }
+}
+
+pub(super) fn start<A: App + 'static>(
+    saved: Values,
+    window: Option<AppSpec>,
+    make: impl FnOnce(&Host<'_>) -> A,
+) -> Desktop {
+    let (ctx, kept) = (context(), Kept(saved));
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let app = make(&Host::from(&HostContext {
+        creation: &creation,
+        storage: Some(&kept),
+    }));
+    let page: Box<dyn KitApp> = Box::new(Hosted(app));
+    let window = match window {
+        Some(spec) => Window::Barred(Box::new(Shelled::on_a_bench(&spec, page))),
+        None => Window::Page(page),
+    };
+    desktop(ctx, window, kept)
+}
+
+pub(super) fn open(
+    saved: Values,
+    registration: Registration,
+    harness: Harness,
+    args: Vec<OsString>,
+) -> Result<Desktop, String> {
+    let (ctx, kept) = (context(), Kept(saved));
+    let mut creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    creation.storage = Some(&kept);
+    let guest = HostedApp::create(registration, &creation, harness, args)?;
+    Ok(desktop(ctx, Window::Page(Box::new(guest)), kept))
+}
+
+impl Desktop {
+    fn give(&mut self, act: Act, input: &mut egui::RawInput) {
+        let modifiers = input.modifiers;
+        let ask = |action, own| {
+            egui::Event::AccessKitActionRequest(ActionRequest {
+                action,
+                target: NodeId(own),
+                data: None,
+            })
+        };
+        let event = match act {
+            Act::Point(at) => {
+                self.pointer = egui::pos2(at.x, at.y);
+                egui::Event::PointerMoved(self.pointer)
+            }
+            Act::Leave => egui::Event::PointerGone,
+            Act::Button(button, pressed) => egui::Event::PointerButton {
+                pos: self.pointer,
+                button: match button {
+                    Mouse::Main => egui::PointerButton::Primary,
+                    Mouse::Other => egui::PointerButton::Secondary,
+                    Mouse::Middle => egui::PointerButton::Middle,
+                },
+                pressed,
+                modifiers,
+            },
+            Act::Wheel(x, y) => egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(x, y),
+                modifiers,
+            },
+            Act::Key(key, pressed) => return self.strike(key, pressed, input),
+            Act::Text(text) => egui::Event::Text(text),
+            Act::Paste(text) => egui::Event::Paste(text),
+            Act::Reveal(own) => ask(Action::ScrollIntoView, own),
+            Act::Focus(own) => ask(Action::Focus, own),
+            Act::Drop(files) => {
+                let dropped = files.into_iter().map(|path| egui::DroppedFile {
+                    path: Some(path),
+                    ..Default::default()
+                });
+                input.dropped_files = dropped.collect();
+                return;
+            }
+            Act::Activate => egui::Event::WindowFocused(true),
+            Act::AskToClose => {
+                let root = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+                root.events.push(egui::ViewportEvent::Close);
+                return;
+            }
+        };
+        input.events.push(event);
+    }
+
+    /// A window gives copying and cutting as events of their own.
+    fn strike(&self, key: Key, pressed: bool, input: &mut egui::RawInput) {
+        let modifiers = input.modifiers;
+        let whole = match key {
+            Key::C if modifiers.command_only() => Some(egui::Event::Copy),
+            Key::X if modifiers.command_only() => Some(egui::Event::Cut),
+            _ => None,
+        };
+        if let Some(event) = whole {
+            if pressed {
+                input.events.push(event);
+            }
+            return;
+        }
+        let found = egui::Key::ALL.iter().find(|&&k| Key::from(k) == key);
+        let key = *found.unwrap_or_else(|| panic!("no keyboard has {key:?}"));
+        input.events.push(egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers,
+        });
+    }
+}
+
+fn modifiers(held: Shortcut) -> egui::Modifiers {
+    use egui::Modifiers as M;
+    match held {
+        Shortcut::Plain => M::NONE,
+        Shortcut::Shift => M::SHIFT,
+        Shortcut::Alt => M::ALT,
+        Shortcut::Command => M::COMMAND | M::CTRL,
+        Shortcut::CommandShift => M::COMMAND | M::CTRL | M::SHIFT,
+        Shortcut::CommandAlt => M::COMMAND | M::CTRL | M::ALT,
+    }
+}
+
+impl<A: 'static> Driver<A> for Desktop {
+    fn frame(&mut self, act: Option<Act>, held: Shortcut, size: (f32, f32), now: f64) -> Seen {
+        let screen = egui::vec2(size.0, size.1);
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
+            time: Some(now),
+            predicted_dt: 1.0 / 60.0,
+            modifiers: modifiers(held),
+            focused: self.focused,
+            ..Default::default()
+        };
+        let asked = matches!(act, Some(Act::AskToClose));
+        if let Some(act) = act {
+            self.give(act, &mut input);
+        }
+        let (window, frame) = (&mut self.window, &mut self.frame);
+        let out = self.ctx.run(input, |ctx| match window {
+            Window::Page(page) => page.update(ctx, frame),
+            Window::Barred(bar) => eframe::App::update(&mut **bar, ctx, frame),
+        });
+        seen(out, asked)
+    }
+    fn app(&self) -> &A {
+        let guest: &dyn Any = &self.guest;
+        let held = self.window.page().held().unwrap_or(guest);
+        held.downcast_ref().expect("the app it was started with")
+    }
+    fn app_mut(&mut self) -> &mut A {
+        let guest: &mut dyn Any = &mut self.guest;
+        let held = self.window.page_mut().held_mut().unwrap_or(guest);
+        held.downcast_mut().expect("the app it was started with")
+    }
+    fn save(&mut self) -> Values {
+        let mut kept = Kept(std::mem::take(&mut self.kept.0));
+        self.window.page_mut().save(&mut kept);
+        self.kept = kept;
+        self.kept.0.clone()
+    }
+    fn menu(&mut self, id: &str) {
+        self.window.page_mut().on_menu(id);
+    }
+    fn menus(&self) -> Vec<String> {
+        let menus = self.window.page().menus();
+        let items = menus.iter().flat_map(|menu| &menu.items);
+        let named = items.filter_map(|item| match item {
+            Item::Action { id, .. } | Item::Toggle { id, .. } => Some(id.to_string()),
+            Item::Separator => None,
+        });
+        named.collect()
+    }
+}
+
+fn seen(out: egui::FullOutput, asked: bool) -> Seen {
+    let mut did = Vec::new();
+    for command in out.platform_output.commands {
+        did.push(match command {
+            egui::OutputCommand::CopyText(text) => Did::Copied(text),
+            egui::OutputCommand::CopyImage(image) => {
+                Did::CopiedImage(image.width(), image.height())
+            }
+            egui::OutputCommand::OpenUrl(open) => Did::Opened(open.url),
+        });
+    }
+    let root = out.viewport_output.get(&egui::ViewportId::ROOT);
+    let mut stays = false;
+    let mut closes = asked;
+    for command in root.map_or(&[][..], |root| &root.commands) {
+        match command {
+            egui::ViewportCommand::Close => closes = true,
+            egui::ViewportCommand::CancelClose => stays = true,
+            egui::ViewportCommand::Fullscreen(on) => did.push(Did::Fullscreen(*on)),
+            egui::ViewportCommand::Title(title) => did.push(Did::Titled(title.clone())),
+            _ => {}
+        }
+    }
+    if stays {
+        did.push(Did::StayedOpen);
+    } else if closes {
+        did.push(Did::Closed);
+    }
+    let mut drawn = Vec::new();
+    for egui::epaint::ClippedShape { clip_rect, shape } in &out.shapes {
+        words(shape, *clip_rect, &mut drawn);
+    }
+    let tree = out.platform_output.accesskit_update;
+    Seen {
+        parts: tree.map(|tree| parts(&tree)).unwrap_or_default(),
+        drawn,
+        did,
+        again: root.is_some_and(|root| root.repaint_delay.is_zero()),
+    }
+}
+
+fn words(shape: &egui::Shape, clip: egui::Rect, drawn: &mut Vec<Drawn>) {
+    let place = |r: egui::Rect| rect_of(r.min.x, r.min.y, r.width(), r.height());
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| words(shape, clip, drawn)),
+        egui::Shape::Text(text) => drawn.push(Drawn {
+            words: text.galley.text().to_owned(),
+            rect: place(text.visual_bounding_rect()),
+            clip: place(clip),
+        }),
+        _ => {}
+    }
+}
+
+/// What a screen reader hears, in the page's order.
+pub(super) fn parts(tree: &TreeUpdate) -> Vec<Part> {
+    let nodes: BTreeMap<NodeId, &Node> = tree.nodes.iter().map(|(id, node)| (*id, node)).collect();
+    let mut found = Vec::new();
+    let mut waiting = Vec::new();
+    waiting.extend(tree.tree.as_ref().map(|tree| tree.root));
+    let mut met = std::collections::BTreeSet::new();
+    while let Some(id) = waiting.pop() {
+        let Some(node) = nodes.get(&id).filter(|_| met.insert(id)) else {
+            continue;
+        };
+        waiting.extend(node.children().iter().rev());
+        if !node.is_hidden() {
+            found.push(part(id, node, &nodes, tree.focus));
+        }
+    }
+    found
+}
+
+fn part(id: NodeId, node: &Node, nodes: &BTreeMap<NodeId, &Node>, focus: NodeId) -> Part {
+    let kind = kind(node.role());
+    let written = matches!(kind, Kind::Words | Kind::Heading);
+    let owned = |words: Option<&str>| words.map(str::to_owned);
+    let labels = || {
+        let labels = node.labelled_by().iter().filter_map(|id| nodes.get(id));
+        let words = labels.filter_map(|label| label.value().or(label.label()));
+        words.collect::<Vec<_>>().join(" ")
+    };
+    let name = match node.label() {
+        Some(name) => name.to_owned(),
+        None if written => node.value().unwrap_or_default().to_owned(),
+        None => labels(),
+    };
+    let on = match node.toggled() {
+        Some(is) => Some(is == Toggled::True),
+        None => node.is_selected(),
+    };
+    let rect = node.bounds().map_or(rect_of(0.0, 0.0, 0.0, 0.0), |b| {
+        let (width, height) = (b.x1 - b.x0, b.y1 - b.y0);
+        rect_of(b.x0 as f32, b.y0 as f32, width as f32, height as f32)
+    });
+    Part {
+        own: id.0,
+        kind,
+        name,
+        value: owned(node.value()).filter(|_| !written),
+        number: node.numeric_value(),
+        about: owned(node.description()),
+        keys: owned(node.keyboard_shortcut()),
+        rect,
+        on,
+        open: node.is_expanded(),
+        focused: id == focus,
+        off: node.is_disabled(),
+        modal: node.is_modal(),
+        level: node.level(),
+    }
+}
+
+fn kind(role: Role) -> Kind {
+    match role {
+        Role::Button | Role::DefaultButton | Role::DisclosureTriangle => Kind::Button,
+        Role::RadioButton | Role::MenuItemRadio => Kind::Choice,
+        Role::CheckBox | Role::Switch | Role::MenuItemCheckBox => Kind::Check,
+        Role::Link => Kind::Link,
+        Role::TextInput
+        | Role::MultilineTextInput
+        | Role::PasswordInput
+        | Role::SearchInput
+        | Role::Document => Kind::Field,
+        Role::ComboBox | Role::EditableComboBox => Kind::Picker,
+        Role::Slider | Role::ScrollBar | Role::Splitter => Kind::Slider,
+        Role::SpinButton => Kind::Number,
+        Role::Tab => Kind::Tab,
+        Role::ListItem | Role::ListBoxOption | Role::TreeItem => Kind::Entry,
+        Role::MenuItem => Kind::MenuItem,
+        Role::Label | Role::Paragraph | Role::Status | Role::Alert => Kind::Words,
+        Role::Heading => Kind::Heading,
+        Role::Image => Kind::Image,
+        Role::ProgressIndicator | Role::Meter => Kind::Meter,
+        Role::Row => Kind::Row,
+        Role::Cell | Role::ColumnHeader | Role::RowHeader => Kind::Cell,
+        Role::Table | Role::Grid | Role::TreeGrid => Kind::Table,
+        Role::Dialog | Role::AlertDialog => Kind::Dialog,
+        _ => Kind::Other,
+    }
+}

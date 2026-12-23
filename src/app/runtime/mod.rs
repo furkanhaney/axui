@@ -1055,6 +1055,16 @@ pub trait KitApp: eframe::App {
         None
     }
 
+    /// The app itself, for a bench that is to give it back as what it is.
+    #[doc(hidden)]
+    fn held(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
+    #[doc(hidden)]
+    fn held_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        None
+    }
+
     /// Work tabs integrated into the window strip. Some (including an empty
     /// list) replaces the app-name/menu row with tabs, catalogue and controls.
     fn work_tabs(&self) -> Option<Vec<crate::components::tabs::HorizontalTab<'_>>> {
@@ -1292,7 +1302,7 @@ impl ShotWatch {
 #[path = "switcher.rs"]
 pub(in crate::app) mod app_switcher;
 
-struct Shelled {
+pub(crate) struct Shelled {
     inner: Box<dyn KitApp>,
     name: &'static str,
     version: &'static str,
@@ -1355,7 +1365,30 @@ impl Shelled {
         }
     }
 
+    /// For [`crate::testing::bench`]: it reads none of the person's settings.
+    #[cfg(feature = "accesskit")]
+    pub(crate) fn on_a_bench(spec: &AppSpec, inner: Box<dyn KitApp>) -> Self {
+        let fleet = crate::app::prefs::Store::ephemeral(crate::design::theme::fleet_schema());
+        Self::with_fleet(spec, inner, None, fleet)
+    }
+    #[cfg(feature = "accesskit")]
+    pub(crate) fn page(&self) -> &dyn KitApp {
+        &*self.inner
+    }
+    #[cfg(feature = "accesskit")]
+    pub(crate) fn page_mut(&mut self) -> &mut dyn KitApp {
+        &mut *self.inner
+    }
+
     fn new(spec: &AppSpec, inner: Box<dyn KitApp>, shot: Option<&PathBuf>) -> Self {
+        Self::with_fleet(spec, inner, shot, titlebar_fleet_store())
+    }
+    fn with_fleet(
+        spec: &AppSpec,
+        inner: Box<dyn KitApp>,
+        shot: Option<&PathBuf>,
+        fleet: crate::app::prefs::Store,
+    ) -> Self {
         Self {
             inner,
             name: spec.name,
@@ -1365,7 +1398,7 @@ impl Shelled {
             about_open: false,
             switcher: app_switcher::Switcher::default(),
             mark_open: false,
-            fleet: titlebar_fleet_store(),
+            fleet,
             shot_watch: ShotWatch::new(shot),
         }
     }

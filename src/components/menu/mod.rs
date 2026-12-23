@@ -419,6 +419,16 @@ fn keyboard_rows(
                 // `Item::Action` carries only a flag, no reason, so `gate` (which owes the
                 // user one) cannot apply; a menu row that is off is genuinely inert.
                 let response = ui.add_enabled(*enabled, button);
+                // Heard as its label, with its keys beside it and not in it.
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, *enabled, *label)
+                });
+                #[cfg(feature = "accesskit")]
+                if let Some(keys) = shortcut {
+                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                        node.set_keyboard_shortcut(*keys);
+                    });
+                }
                 if let Some(keyboard) = keyboard {
                     keyboard.focus(&response, keyboard.row == Some(index) && *enabled);
                 }

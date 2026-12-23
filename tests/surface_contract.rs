@@ -34,6 +34,8 @@ fn the_hosted_interface_names_no_toolkit() {
         ("hosted.rs", include_str!("../src/app/hosted.rs")),
         ("backend.rs", include_str!("../src/app/hosted/backend.rs")),
         ("parts.rs", include_str!("../src/app/hosted/parts.rs")),
+        ("bench", include_str!("../src/testing/bench/mod.rs")),
+        ("part.rs", include_str!("../src/testing/bench/part.rs")),
         ("image.rs", include_str!("../src/app/hosted/image.rs")),
         ("mesh.rs", include_str!("../src/app/hosted/mesh.rs")),
         ("drawing.rs", include_str!("../src/design/icons/drawing.rs")),
