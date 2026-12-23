@@ -46,6 +46,10 @@ impl App for Inner {
     fn on_activate(&mut self, _: &Context<'_>) {
         WOKEN.set(WOKEN.get() + 1);
     }
+    /// A guest would keep the window, were it asked.
+    fn may_close(&mut self) -> bool {
+        false
+    }
     fn on_exit(&mut self) {
         ENDED.set(ENDED.get() + 1);
     }
@@ -300,6 +304,21 @@ fn an_app_puts_a_panel_of_its_own_behind_the_mark() {
     let beside = Event::Moved(Point::new(330.0, 250.0));
     played.go(&[beside, DOWN, UP]);
     assert!(!played.bench.regions().iter().any(ground));
+}
+
+#[test]
+fn a_guest_is_not_asked_whether_the_window_may_close() {
+    let mut played = housed(&BTreeMap::new());
+    let quit = Press {
+        key: Key::Q,
+        mods: Mods {
+            command: true,
+            ..Mods::default()
+        },
+        repeat: false,
+    };
+    played.once(&[Event::Key(quit)]);
+    assert!(played.bench.out.close && played.bench.out.agreed);
 }
 
 #[test]

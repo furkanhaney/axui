@@ -2917,6 +2917,73 @@ mod desktop {
         assert_eq!(ENDED.get(), 1);
     }
 
+    /// The window belongs to its own app, so only that one may keep it open.
+    #[test]
+    fn a_window_asks_its_own_app_before_it_closes_and_no_guest() {
+        use axui::app::hosted::{App, Guest, Host, Hosted, Registration};
+        use axui::app::runtime::{hosting::HostContext, AppSpec, Harness};
+        use eframe::App as _;
+        use std::cell::Cell;
+        thread_local!(static GUEST: Cell<usize> = const { Cell::new(0) });
+
+        struct Inner;
+        impl App for Inner {
+            fn frame(&mut self, _: &Context<'_>) {}
+            fn may_close(&mut self) -> bool {
+                GUEST.set(GUEST.get() + 1);
+                false
+            }
+        }
+        struct Outer {
+            guest: Guest,
+            asked: usize,
+            stays: bool,
+        }
+        impl App for Outer {
+            fn frame(&mut self, ctx: &Context<'_>) {
+                self.guest.show(ctx);
+            }
+            fn may_close(&mut self) -> bool {
+                self.asked += 1;
+                !self.stays
+            }
+        }
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let context = HostContext {
+            creation: &creation,
+            storage: None,
+        };
+        let spec = AppSpec {
+            app_id: "test.closing",
+            ..AppSpec::default()
+        };
+        let guest = Host::from(&context)
+            .admit(
+                Registration::new(spec, |_, _, _| Ok(Box::new(Inner))),
+                Harness::default(),
+                Vec::new(),
+            )
+            .expect("a guest");
+        let mut outer = Hosted(Outer {
+            guest,
+            asked: 0,
+            stays: false,
+        });
+        for (stays, asked) in [(false, 1), (true, 2)] {
+            outer.0.stays = stays;
+            let mut input = egui::RawInput::default();
+            let window = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            window.events.push(egui::ViewportEvent::Close);
+            let mut frame = eframe::Frame::_new_kittest();
+            let out = ctx.run(input, |ctx| outer.update(ctx, &mut frame));
+            let kept = out.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::CancelClose);
+            assert_eq!((outer.0.asked, GUEST.get(), kept), (asked, 0, stays));
+        }
+    }
+
     /// The registration that names no toolkit keeps the same things.
     #[test]
     fn a_neutral_registration_makes_a_guest_that_keeps_its_own_values() {

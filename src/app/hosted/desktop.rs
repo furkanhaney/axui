@@ -11,7 +11,7 @@ use super::{
     Taken, Thing, Touched, Trace, Typed, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
-use crate::app::runtime::hosting::{HostContext, HostedApp};
+use crate::app::runtime::hosting::{is_guest, HostContext, HostedApp};
 use crate::app::runtime::{self, Harness, KitApp};
 use crate::components::chart::ChartSpec;
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -268,8 +268,11 @@ impl<A: Holds> eframe::App for Hosted<A> {
 }
 impl<A: Holds> Hosted<A> {
     /// Put a request to close the window to the app, and stay open if it says
-    /// no. True when there was a request.
+    /// no. True when there was a request. The window is not a guest's to keep.
     fn hear_close(&mut self, ctx: &egui::Context) -> bool {
+        if is_guest(ctx) {
+            return false;
+        }
         let closing = ctx.input(|i| i.viewport().close_requested())
             || ctx.viewport(|v| v.commands.contains(&egui::ViewportCommand::Close));
         if closing && !self.0.app_mut().may_close() {

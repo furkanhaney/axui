@@ -215,13 +215,25 @@ pub(in crate::app) fn create_unseen(
     create(host, harness, args)
 }
 
+/// Whether the page being drawn is a guest in another app's window.
+pub(in crate::app) fn is_guest(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp(egui::Id::new(GUEST)))
+        .unwrap_or(false)
+}
+const GUEST: &str = "axui.hosted.guest";
+
 impl eframe::App for HostedApp {
     #[cfg(target_arch = "wasm32")]
     fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
         self.inner.as_any_mut()
     }
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        // Put back after, as the window's own app goes on around its guest.
+        let key = egui::Id::new(GUEST);
+        let outer = is_guest(ctx);
+        ctx.data_mut(|d| d.insert_temp(key, true));
         self.inner.update(ctx, frame);
+        ctx.data_mut(|d| d.insert_temp(key, outer));
     }
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         let mut namespace = NamespacedStorage::new(self.spec.app_id, storage);

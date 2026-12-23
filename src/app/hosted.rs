@@ -110,7 +110,8 @@ pub trait App {
         None
     }
     /// The window was asked to close. Answer false to keep it open, and show
-    /// why, as with [`Context::close_question`]. Only a window of the app's own asks; a host uses [`App::dirty`].
+    /// why, as with [`Context::close_question`]. Only a window of the app's own
+    /// asks; a host uses [`App::dirty`].
     fn may_close(&mut self) -> bool {
         true
     }
