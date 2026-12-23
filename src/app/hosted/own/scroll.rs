@@ -5,6 +5,7 @@ use super::controls::focus_ring;
 use super::core::{id, Id, Kind, ShownAt, State};
 use super::flow::Flow;
 use super::pane::Pane;
+use super::said::{Number, Role, Scroll};
 use crate::app::hosted::{Key, Shortcut};
 use crate::components::lerp_color;
 use crate::components::scroll::BAR_WIDTH;
@@ -125,7 +126,11 @@ pub fn show(
     let flow = Flow::down(content).spaced(pane.flow.gap);
     let mut inside = Pane::new(core, id(own, "content"), flow, pane.enabled);
     inside.clip = super::brush::overlap(inner, pane.clip);
-    draw(&mut inside);
+    let group = id(own, "seen");
+    core.group(group, Role::ScrollView, "", inner, || {
+        pane.tell(group, |said| said.scroll = Some(Scroll { at, most }));
+        draw(&mut inside);
+    });
     core.with(|s| s.port = ends);
     let size = inside.flow.used();
 
@@ -166,6 +171,9 @@ pub fn show(
             None => s.reveal = earlier,
         }
         wheel(s, super::brush::overlap(room, pane.clip), most, &mut next);
+        let (across, down) = s.asked_scroll(group);
+        next.0 += across * inner.width;
+        next.1 += down * inner.height;
     });
     if bar > 0.0 {
         let corner = if across { bar } else { 0.0 };
@@ -338,6 +346,15 @@ pub fn rails(
     let floats = bar == Bar::Floating;
     let kind = if floats { Kind::Label } else { Kind::Bar };
     let response = pane.sense_as(bar_id, slot(ends, track), kind, name, false);
+    pane.tell(bar_id, |said| {
+        said.role = Some(Role::ScrollBar);
+        said.number = Some(Number {
+            now: f64::from(at),
+            least: 0.0,
+            most: f64::from(most),
+            step: f64::from(STEP),
+        });
+    });
     let before = if down { rail.y } else { rail.x } + ends;
     let top = before + play * at / most.max(0.001);
     if let Some(pointer) = response.drag {
@@ -353,6 +370,12 @@ pub fn rails(
             s.kept.get(&bar_id).copied().unwrap_or(hold)
         });
         to = (along - hold - before) / play * most;
+    }
+    if let Some(asked) = pane
+        .core
+        .with(|s| s.asked_number(bar_id, f64::from(at), f64::from(STEP)))
+    {
+        to = asked as f32;
     }
     if response.focused {
         to = keys(pane, down, to, most, view);

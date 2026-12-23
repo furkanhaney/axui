@@ -4,6 +4,7 @@ use super::controls::{focus_ring, say, warmth};
 use super::core::Kind;
 use super::icons;
 use super::pane::Pane;
+use super::said::{Number, Role};
 use crate::components::level::{
     count_text, Level, Step, ARROW, ARROW_GAP, BAR_MAX, BAR_MIN, BAR_THICK, HEIGHT, PAD,
 };
@@ -32,7 +33,16 @@ pub fn capsule(pane: &mut Pane<'_>, room: Rect, level: &Level<'_>) -> (Rect, Opt
         width: fixed + bar,
         height: HEIGHT,
     };
-    pane.sense(rect, Kind::Value, level.accessible_name, true);
+    let (own, _) = pane.sense(rect, Kind::Value, level.accessible_name, true);
+    pane.tell(own, |said| {
+        said.role = Some(Role::ProgressIndicator);
+        said.number = Some(Number {
+            now: f64::from(level.done),
+            least: 0.0,
+            most: f64::from(level.total),
+            step: 0.0,
+        });
+    });
     let pal = palette::current();
     brush.fill(rect, HEIGHT / 2.0, pal.panel);
     brush.outline(rect, HEIGHT / 2.0, 1.0, pal.edge);
@@ -84,7 +94,11 @@ fn arrow(pane: &mut Pane<'_>, middle: Point, step: Step<'_>, icon: Icon) -> bool
     let pal = palette::current();
     if !step.open {
         // It is shut, and still says why.
-        let (_, response) = pane.sense(rect, Kind::Label, step.label, false);
+        let (own, response) = pane.sense(rect, Kind::Label, step.label, false);
+        pane.tell(own, |said| {
+            said.role = Some(Role::Button);
+            said.off = true;
+        });
         say(pane, rect, &response, step.label);
         let ink = pal.fg_faint.gamma_multiply(0.5);
         icons::draw(&pane.brush(), rect.inset(3.0), icon, ink);

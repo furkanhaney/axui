@@ -11,7 +11,7 @@ use super::{
     Taken, Thing, Touched, Trace, Typed, Ui, Waker,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
-use crate::app::runtime::hosting::{AppRegistration, HostContext, HostedApp};
+use crate::app::runtime::hosting::{is_guest, HostContext, HostedApp};
 use crate::app::runtime::{self, Harness, KitApp};
 use crate::components::chart::ChartSpec;
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -84,7 +84,7 @@ impl Start for HostContext<'_, '_> {
     }
     fn admit(
         &self,
-        registration: AppRegistration,
+        registration: super::Registration,
         harness: Harness,
         args: Vec<OsString>,
     ) -> Result<Box<dyn Resident>, String> {
@@ -194,18 +194,40 @@ impl Window for Framed<'_> {
 
 /// The app as eframe runs it. A test harness for eframe apps takes one too.
 pub struct Hosted<A>(pub A);
-impl<A: App> eframe::App for Hosted<A> {
+/// What [`Hosted`] runs: an app, or one whose kind only its registration knows.
+pub trait Holds {
+    fn app(&self) -> &dyn App;
+    fn app_mut(&mut self) -> &mut dyn App;
+}
+impl<A: App> Holds for A {
+    fn app(&self) -> &dyn App {
+        self
+    }
+    fn app_mut(&mut self) -> &mut dyn App {
+        self
+    }
+}
+struct Listed(Box<dyn App>);
+impl Holds for Listed {
+    fn app(&self) -> &dyn App {
+        &*self.0
+    }
+    fn app_mut(&mut self) -> &mut dyn App {
+        &mut *self.0
+    }
+}
+impl<A: Holds> eframe::App for Hosted<A> {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let back = |e: &egui::Event| matches!(e, egui::Event::WindowFocused(true));
         if ctx.input(|i| i.events.iter().any(back)) {
-            self.0.on_activate(&Context(ctx, None));
+            self.0.app_mut().on_activate(&Context(ctx, None));
         }
         // Asked before the page is drawn, so its question is there this frame.
         // A press on the title bar's own button comes during the frame and is
         // only a command until the window hears it, so look again after.
         let asked = self.hear_close(ctx);
         let window = Framed(frame.into());
-        self.0.frame(&Context(ctx, Some(&window)));
+        self.0.app_mut().frame(&Context(ctx, Some(&window)));
         if !asked {
             self.hear_close(ctx);
         }
@@ -225,91 +247,94 @@ impl<A: App> eframe::App for Hosted<A> {
         }
     }
     fn persist_egui_memory(&self) -> bool {
-        self.0.keeps_layout()
+        self.0.app().keeps_layout()
     }
     fn auto_save_interval(&self) -> Duration {
-        self.0.save_every()
+        self.0.app().save_every()
     }
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         let mut saved = Saved::from(storage);
-        self.0.save(&mut saved);
-        for guest in self.0.guests() {
+        self.0.app_mut().save(&mut saved);
+        for guest in self.0.app_mut().guests() {
             guest.save(&mut saved);
         }
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
-        for guest in self.0.guests() {
+        for guest in self.0.app_mut().guests() {
             guest.on_exit();
         }
-        self.0.on_exit();
+        self.0.app_mut().on_exit();
     }
 }
-impl<A: App> Hosted<A> {
+impl<A: Holds> Hosted<A> {
     /// Put a request to close the window to the app, and stay open if it says
-    /// no. True when there was a request.
+    /// no. True when there was a request. The window is not a guest's to keep.
     fn hear_close(&mut self, ctx: &egui::Context) -> bool {
+        if is_guest(ctx) {
+            return false;
+        }
         let closing = ctx.input(|i| i.viewport().close_requested())
             || ctx.viewport(|v| v.commands.contains(&egui::ViewportCommand::Close));
-        if closing && !self.0.may_close() {
+        if closing && !self.0.app_mut().may_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         closing
     }
 }
-impl<A: App> KitApp for Hosted<A> {
+impl<A: Holds> KitApp for Hosted<A> {
     fn neutral(&mut self) -> Option<&mut dyn App> {
-        Some(&mut self.0)
+        Some(self.0.app_mut())
     }
     fn menus(&self) -> Vec<Menu<'_>> {
-        self.0.menus()
+        self.0.app().menus()
     }
     fn on_menu(&mut self, id: &str) {
-        self.0.on_menu(id);
+        self.0.app_mut().on_menu(id);
     }
     fn on_activate(&mut self, ctx: &egui::Context) {
-        self.0.on_activate(&Context(ctx, None));
+        self.0.app_mut().on_activate(&Context(ctx, None));
     }
     fn open_args(&mut self, args: Vec<OsString>) {
-        self.0.open_args(args);
+        self.0.app_mut().open_args(args);
     }
     fn background_tick(&mut self, ctx: &egui::Context) {
-        self.0.background(&Context(ctx, None));
+        self.0.app_mut().background(&Context(ctx, None));
     }
     fn mark(&self) -> Mark<'_> {
-        match self.0.draw_mark() {
+        match self.0.app().draw_mark() {
             Some(paint) => Mark::Drawn(paint),
-            None => self.0.mark().map_or(Mark::Rasat, Mark::Icon),
+            None => self.0.app().mark().map_or(Mark::Rasat, Mark::Icon),
         }
     }
     fn before_titlebar(&mut self, ctx: &egui::Context) {
-        self.0.before_frame(&Context(ctx, None));
+        self.0.app_mut().before_frame(&Context(ctx, None));
     }
     fn work_tabs(&self) -> Option<Vec<HorizontalTab<'_>>> {
-        Some(on_rail(&self.0.window_tabs()?.tabs))
+        Some(on_rail(&self.0.app().window_tabs()?.tabs))
     }
     fn work_tab_add(&self) -> Option<String> {
-        self.0.window_tabs()?.add.map(str::to_owned)
+        self.0.app().window_tabs()?.add.map(str::to_owned)
     }
     fn work_tab_menu(&self) -> Option<TabMenu> {
-        Some(self.0.window_tabs()?.menu)
+        Some(self.0.app().window_tabs()?.menu)
     }
     fn on_work_tab(&mut self, ctx: &egui::Context, action: HorizontalTabAction) {
         let done = TabRailResponse {
             action: Some(action),
             ..Default::default()
         };
-        self.0.on_window_tabs(&Context(ctx, None), done);
+        self.0.app_mut().on_window_tabs(&Context(ctx, None), done);
     }
     fn on_work_tab_command(&mut self, ctx: &egui::Context, index: usize, command: TabCommand) {
         let done = TabRailResponse {
             command: Some((index, command)),
             ..Default::default()
         };
-        self.0.on_window_tabs(&Context(ctx, None), done);
+        self.0.app_mut().on_window_tabs(&Context(ctx, None), done);
     }
     fn applications(&self) -> Option<Vec<OpenApp<'_>>> {
         let mut shown = Vec::new();
-        for app in self.0.applications()? {
+        for app in self.0.app().applications()? {
             shown.push(OpenApp {
                 id: app.id,
                 label: app.label,
@@ -321,24 +346,28 @@ impl<A: App> KitApp for Hosted<A> {
         Some(shown)
     }
     fn on_application(&mut self, id: u64) {
-        self.0.on_application(id);
+        self.0.app_mut().on_application(id);
     }
     fn mark_panel(&self) -> Option<(f32, String)> {
-        self.0.mark_panel()
+        self.0.app().mark_panel()
     }
     fn mark_panel_ui(&mut self, ui: &mut egui::Ui) -> bool {
-        self.0.mark_panel_ui(&mut Ui(ui))
+        self.0.app_mut().mark_panel_ui(&mut Ui(ui))
     }
     fn language(&self) -> Option<Lang> {
-        self.0.language()
+        self.0.app().language()
     }
     fn dirty(&self) -> bool {
-        self.0.dirty()
+        self.0.app().dirty()
     }
 }
 /// The app as a host's catalogue wants it.
 pub fn host(app: impl App + 'static) -> Box<dyn KitApp> {
     Box::new(Hosted(app))
+}
+/// [`host`] for the app a [`super::Registration`] made.
+pub(in crate::app) fn listed(app: Box<dyn App>) -> Box<dyn KitApp> {
+    Box::new(Hosted(Listed(app)))
 }
 /// Opens the app in a window of its own.
 pub fn run<A: App + 'static>(

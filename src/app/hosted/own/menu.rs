@@ -4,6 +4,7 @@ use super::controls::focus_ring;
 use super::core::{id, layer, Core, Id, Kind, Response};
 use super::flow::Flow;
 use super::pane::Pane;
+use super::said::Role;
 use crate::app::hosted::{Key, Shortcut};
 use crate::components::menu::Item;
 use crate::design::geometry::Radius;
@@ -65,7 +66,8 @@ fn draw(
     } else {
         Picked::Nothing
     };
-    pane.sense(rect, Kind::Ground, name, false);
+    let (ground, _) = pane.sense(rect, Kind::Ground, name, false);
+    pane.tell(ground, |said| said.role = Some(Role::Menu));
     let pal = palette::current();
     let brush = pane.brush();
     let radius = Radius::Inset.pt();
@@ -93,7 +95,17 @@ fn draw(
             Item::Toggle { id, label, .. } => (id, label, true),
         };
         pane.enabled = enabled;
-        let (_, response) = pane.sense(row, Kind::Button, label, false);
+        let (own, response) = core.inside(ground, || pane.sense(row, Kind::Button, label, false));
+        let (role, on, keys) = match item {
+            Item::Toggle { on, .. } => (Role::MenuItemCheckBox, Some(*on), None),
+            Item::Action { shortcut, .. } => (Role::MenuItem, None, shortcut.as_deref()),
+            Item::Separator => (Role::MenuItem, None, None),
+        };
+        core.with(|s| s.mark(on));
+        pane.tell(own, |said| {
+            said.role = Some(role);
+            said.keys = keys.map(str::to_owned);
+        });
         let brush = pane.brush();
         if response.hover.is_some() || response.focused {
             brush.fill(row, radius, pal.accent_soft);
@@ -152,6 +164,7 @@ pub fn context(core: &Core, part: Id, response: &Response, items: &[Item<'_>]) -
     if items.is_empty() {
         return None;
     }
+    core.with(|s| s.say(part, |said| said.menu = true));
     if let Some(at) = response.other_click {
         core.with(|s| s.context = Some((part, at)));
     }

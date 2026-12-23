@@ -1,14 +1,14 @@
 //! What a window has around its page: other apps, its tabs, the mark and what
 //! it opens, and being asked to close. And what the page may do to the window.
 use super::core::Kind;
-use super::guests::{Starting, Values};
+use super::guests::{Starting, Stored, Values};
 use super::input::{Event, Mods, Press};
 use super::list::Shape;
 use super::saved;
 use super::tests::{key, over, Bench, Played, DOWN, ESC, UP};
 use crate::app::hosted::{
-    App, Context, Guest, Host, Key, Offered, OpenTab, Passage, Place, Saved, Shortcut, Ui,
-    WindowTabs,
+    App, Context, Guest, Host, Key, Offered, OpenTab, Passage, Place, Registration, Saved,
+    Shortcut, Ui, WindowTabs,
 };
 use crate::app::runtime::hosting::{AppRegistration, HostContext};
 use crate::app::runtime::{AppSpec, Harness, KitApp};
@@ -45,6 +45,10 @@ impl App for Inner {
     }
     fn on_activate(&mut self, _: &Context<'_>) {
         WOKEN.set(WOKEN.get() + 1);
+    }
+    /// A guest would keep the window, were it asked.
+    fn may_close(&mut self) -> bool {
+        false
     }
     fn on_exit(&mut self) {
         ENDED.set(ENDED.get() + 1);
@@ -116,10 +120,19 @@ fn housed(values: &BTreeMap<String, String>) -> Played<Outer> {
     bench.size.0 = 700.0;
     let start = Starting {
         core: &bench.core,
-        values,
+        values: &Stored(values),
     };
+    // One of each kind of registration.
     let admit = |(name, id)| {
-        let app = registered(name, id);
+        let old = registered(name, id);
+        let app = if name == "One" {
+            old.into()
+        } else {
+            Registration::new(old.spec, |host, _, _| {
+                let words = host.saved("words").unwrap_or_default();
+                Ok(Box::new(Inner { words }))
+            })
+        };
         Host(&start).admit(app, Harness::default(), Vec::new())
     };
     let guests = [("One", "test.one"), ("Two", "test.two")];
@@ -188,7 +201,7 @@ fn an_app_that_draws_with_egui_is_refused_by_name() {
     let bench = Bench::new();
     let start = Starting {
         core: &bench.core,
-        values: &BTreeMap::new(),
+        values: &Stored(&BTreeMap::new()),
     };
     let old = AppRegistration {
         create: |_, _, _| Ok(Box::new(Old)),
@@ -291,6 +304,21 @@ fn an_app_puts_a_panel_of_its_own_behind_the_mark() {
     let beside = Event::Moved(Point::new(330.0, 250.0));
     played.go(&[beside, DOWN, UP]);
     assert!(!played.bench.regions().iter().any(ground));
+}
+
+#[test]
+fn a_guest_is_not_asked_whether_the_window_may_close() {
+    let mut played = housed(&BTreeMap::new());
+    let quit = Press {
+        key: Key::Q,
+        mods: Mods {
+            command: true,
+            ..Mods::default()
+        },
+        repeat: false,
+    };
+    played.once(&[Event::Key(quit)]);
+    assert!(played.bench.out.close && played.bench.out.agreed);
 }
 
 #[test]

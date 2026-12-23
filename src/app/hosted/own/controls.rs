@@ -5,6 +5,7 @@ use super::core::{id, Id, Kind, Response};
 use super::flow::{Flow, Way, GAP};
 use super::icons;
 use super::pane::Pane;
+use super::said::Role;
 use super::text::{Face, Run};
 use crate::app::hosted::Row;
 use crate::components::{lerp_color, ChipKind, DialogFooter, ToolbarActionKind};
@@ -17,6 +18,7 @@ use std::rc::Rc;
 
 /// Shows a control's tooltip while the pointer rests on it.
 pub fn say(pane: &Pane<'_>, rect: Rect, response: &Response, tooltip: &str) {
+    pane.core.with(|s| s.about(rect, tooltip));
     if response.hover.is_some() && !tooltip.is_empty() {
         pane.core.with(|s| s.tip(rect, tooltip));
     }
@@ -72,6 +74,8 @@ pub struct Tool<'a> {
     pub name: &'a str,
     pub tooltip: &'a str,
     pub kind: ToolbarActionKind,
+    /// For one that stays pressed.
+    pub on: Option<bool>,
 }
 
 pub fn tool(pane: &mut Pane<'_>, tool: &Tool<'_>) -> Row {
@@ -86,6 +90,7 @@ pub fn tool(pane: &mut Pane<'_>, tool: &Tool<'_>) -> Row {
     let rect = pane.flow.place(width, height);
     let radius = height / 2.0;
     let (id, response) = pane.sense(rect, Kind::Button, tool.name, false);
+    pane.core.with(|s| s.mark(tool.on));
     let t = warmth(pane, id, &response);
     say(pane, rect, &response, tool.tooltip);
     let pal = palette::current();
@@ -160,6 +165,7 @@ pub fn chip(pane: &mut Pane<'_>, label: &str, count: Option<&str>, selected: boo
         None => label.to_owned(),
     };
     let (id, response) = pane.sense(rect, Kind::Button, &name, false);
+    pane.core.with(|s| s.mark(Some(selected)));
     let t = warmth(pane, id, &response);
     let pal = palette::current();
     let brush = pane.brush();
@@ -229,6 +235,7 @@ pub fn link(pane: &mut Pane<'_>, label: &str, url: &str) -> Row {
     let run = brush.lay_out(Token::Body.into(), label, wrap);
     let rect = pane.flow.place(run.width, run.height);
     let (id, response) = pane.sense(rect, Kind::Button, label, false);
+    pane.tell(id, |said| said.role = Some(Role::Link));
     warmth(pane, id, &response);
     say(pane, rect, &response, url);
     let accent = palette::current().accent;
@@ -262,6 +269,7 @@ pub fn segments(pane: &mut Pane<'_>, options: &[(&str, bool)]) -> Option<usize> 
         let rect = Rect { x, width, ..strip };
         x += width;
         let (id, response) = pane.sense(rect, Kind::Button, label, false);
+        pane.core.with(|s| s.mark(Some(selected)));
         let t = warmth(pane, id, &response);
         if selected {
             let thumb = rect.inset(3.0);

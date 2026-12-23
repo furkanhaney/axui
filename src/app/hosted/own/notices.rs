@@ -3,6 +3,7 @@
 use super::brush::Brush;
 use super::core::{id, layer, Core};
 use super::pane::Pane;
+use super::said::Role;
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::hosted::backend::{Control, Nest, Parts, Words};
 use crate::app::hosted::{Notice, Place};
@@ -37,33 +38,31 @@ pub fn notice(core: &Core, notice: &Notice<'_>) -> bool {
         window.bottom() - page.bottom(),
     );
     let width = page.width.min(WIDEST);
+    let own = id(0, ("notice", notice.id));
     let mut away = false;
-    core.floating(
-        id(0, ("notice", notice.id)),
-        layer::TIP,
-        window,
-        place,
-        &mut |pane| {
-            let mut card = |parts: &mut dyn Parts| {
-                if let Some(error) = notice.error {
-                    parts.words(Words::Styled(Token::Metadata, Some(Ink::DANGER)), error);
-                }
-                parts.words(Words::Styled(Token::Metadata, None), notice.message);
-                parts.nest(Nest::Trailing, &mut |parts| {
-                    let dismiss = Control::Act {
-                        label: notice.dismiss,
-                        kind: ChipKind::Neutral,
-                    };
-                    away |= parts.press(dismiss).clicked;
-                });
-            };
-            pane.flow.room.width = width;
-            let pad = (f32::from(Pad::Panel.pt()), f32::from(Pad::Snug.pt()));
-            let ground =
-                |brush: &Brush<'_>, rect: Rect| ground(brush, rect, notice.error.is_some());
-            pane.grounded(pad, true, &ground, &mut card);
-        },
-    );
+    core.floating(own, layer::TIP, window, place, &mut |pane| {
+        let mut card = |parts: &mut dyn Parts| {
+            if let Some(error) = notice.error {
+                parts.words(Words::Styled(Token::Metadata, Some(Ink::DANGER)), error);
+            }
+            parts.words(Words::Styled(Token::Metadata, None), notice.message);
+            parts.nest(Nest::Trailing, &mut |parts| {
+                let dismiss = Control::Act {
+                    label: notice.dismiss,
+                    kind: ChipKind::Neutral,
+                };
+                away |= parts.press(dismiss).clicked;
+            });
+        };
+        pane.flow.room.width = width;
+        let pad = (f32::from(Pad::Panel.pt()), f32::from(Pad::Snug.pt()));
+        let ground = |brush: &Brush<'_>, rect: Rect| ground(brush, rect, notice.error.is_some());
+        pane.tell(own, |said| {
+            said.role = Some(Role::Status);
+            said.live = true;
+        });
+        pane.grounded(pad, true, &ground, &mut card);
+    });
     away
 }
 
@@ -97,6 +96,8 @@ pub fn close_question(core: &Core, prompt: &ClosePrompt<'_>) -> Option<CloseChoi
         window,
         Place::Centred(middle),
         &mut |pane: &mut Pane<'_>| {
+            core.with(|s| s.call(own, prompt.title()));
+            pane.tell(own, |said| said.role = Some(Role::Dialog));
             pane.lay(Nest::Popup(f32::from(Pad::Dialog.pt())), &mut |parts| {
                 parts.words(Words::Styled(Token::CardTitle, None), prompt.title());
                 if let Some(detail) = prompt.detail_line() {

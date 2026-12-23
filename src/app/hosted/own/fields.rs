@@ -7,6 +7,7 @@ use super::editor::{Edited, Editor, Style};
 use super::icons;
 use super::pane::Pane;
 use super::panels::SEARCHED;
+use super::said::Role;
 use super::text::Face;
 use crate::app::hosted::backend::{Field, Parts as _, Words};
 use crate::app::hosted::{Entry, FieldResponse};
@@ -116,10 +117,30 @@ pub fn edit(
     let mut editor = kept.unwrap_or_else(|| Editor::new(words));
     let edited = core.with(|s| editor.update(s, own, response, rect, style, words));
     editor.draw(&pane.brush(), own, rect, style);
+    let script = core.with(|s| s.heard_out.then(|| editor.script(rect, s.scale)));
     if style.private {
         editor.forget();
     }
     core.with(|s| s.fields.insert(own, editor));
+    core.with(|s| {
+        let heard = s.heard_out;
+        s.say(own, |said| {
+            said.hint = (!style.hint.is_empty()).then(|| style.hint.to_owned());
+            said.fixed = style.read_only;
+            said.script = script;
+            if style.presentation == Presentation::Password {
+                said.role = Some(Role::PasswordInput);
+                said.value = Some("\u{2022}".repeat(words.chars().count()));
+            } else if style.presentation == Presentation::Paragraphs {
+                said.role = Some(Role::MultilineTextInput);
+            }
+            let secret = said.role == Some(Role::PasswordInput);
+            if heard && !secret {
+                // Not for nothing: words may be long, or kept from others.
+                said.value = Some(words.clone());
+            }
+        });
+    });
     edited
 }
 

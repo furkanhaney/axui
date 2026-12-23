@@ -8,6 +8,7 @@ use super::icons;
 use super::menu;
 use super::nests::in_sight;
 use super::pane::Pane;
+use super::said::Role;
 use super::scroll::{self, Bar, Ways};
 use super::side;
 use super::text::Face;
@@ -109,7 +110,7 @@ fn contents(pane: &mut Pane<'_>, tree: &mut Explorer, response: &mut ExplorerRes
     let mut over_row = false;
     let ways = Ways::down(Bar::Floating);
     let tall = rows.len() as f32 * ROW_HEIGHT;
-    scroll::show(pane, list, room, ways, &mut |pane| {
+    let mut all = |pane: &mut Pane<'_>| {
         let all = pane.flow.place(room.width, tall);
         let place = |i: usize| Rect {
             y: all.y + i as f32 * ROW_HEIGHT,
@@ -128,6 +129,9 @@ fn contents(pane: &mut Pane<'_>, tree: &mut Explorer, response: &mut ExplorerRes
             };
             over_row |= line.draw(&rows[i], place(i), &mut acts);
         }
+    };
+    core.inside(own, || {
+        scroll::show(pane, list, room, ways, &mut all);
     });
     let inside = core.with(|s| s.pointer().is_some_and(|at| room.contains(at)));
     tree.dragged_past(over_row, inside);
@@ -276,7 +280,19 @@ impl Line<'_, '_, '_> {
         let own = id(self.own, ("row", &row.path, self.tree.names(row)));
         let mut response = self.pane.sense_as(own, rect, Kind::Label, &row.name, false);
         let chosen = self.tree.is_selected(row);
-        core.with(|s| s.mark(Some(chosen)));
+        core.with(|s| {
+            s.mark(Some(chosen));
+            s.say(own, |said| {
+                said.role = Some(Role::TreeItem);
+                said.presses = Explorer::is_entry(row);
+                said.menu = said.presses;
+                said.level = Some(row.depth);
+                said.open = row.is_dir.then_some(row.open);
+            });
+            if chosen {
+                s.say(self.own, |said| said.at = Some(own));
+            }
+        });
         let clip = self.pane.clip;
         let here = core.with(|s| {
             s.pointer()

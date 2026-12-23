@@ -6,6 +6,7 @@ use super::facets::{Corner, Facets};
 use super::input::Button;
 use super::pane::Pane;
 use super::raster::around;
+use super::said::Role;
 use super::text::{Face, Run};
 use crate::design::{palette, typography::Token};
 use crate::surface::{
@@ -22,8 +23,11 @@ impl Surface for Pane<'_> {
     fn readout(&mut self, rect: Rect, display: Readout<'_>) {
         /// How far the value stands from the well's bottom.
         const RISE: f32 = 18.0;
-        let name = format!("{}: {}", display.name, display.value);
-        self.sense(rect, Kind::Value, &name, true);
+        let (own, _) = self.sense(rect, Kind::Value, display.name, true);
+        self.tell(own, |said| {
+            said.role = Some(Role::Status);
+            said.value = Some(display.value.to_owned());
+        });
         let pal = palette::current();
         let brush = self.brush();
         brush.fill(rect, display.radius, pal.well);
@@ -82,7 +86,8 @@ impl Pictures for Pane<'_> {
         self.paint(rect, paint);
     }
     fn target(&mut self, rect: Rect, name: &str) -> Pointer {
-        let (_, response) = self.sense(rect, Kind::Picture, name, false);
+        let (own, response) = self.sense(rect, Kind::Picture, name, false);
+        self.tell(own, |said| said.presses = true);
         Pointer {
             hover: response.hover,
             click: response.click,
@@ -114,6 +119,7 @@ impl Pictures for Pane<'_> {
         /// How far a press may go and still be a click.
         const STRAY: f32 = 6.0;
         let (id, response) = self.sense(rect, Kind::Picture, name, false);
+        self.tell(id, |said| said.presses = true);
         let wheel = self.wheel(&response);
         self.core.with(|s| {
             let began = s.pressed_now();

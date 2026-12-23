@@ -2949,6 +2949,133 @@ mod desktop {
         assert_eq!(ENDED.get(), 1);
     }
 
+    /// The window belongs to its own app, so only that one may keep it open.
+    #[test]
+    fn a_window_asks_its_own_app_before_it_closes_and_no_guest() {
+        use axui::app::hosted::{App, Guest, Host, Hosted, Registration};
+        use axui::app::runtime::{hosting::HostContext, AppSpec, Harness};
+        use eframe::App as _;
+        use std::cell::Cell;
+        thread_local!(static GUEST: Cell<usize> = const { Cell::new(0) });
+
+        struct Inner;
+        impl App for Inner {
+            fn frame(&mut self, _: &Context<'_>) {}
+            fn may_close(&mut self) -> bool {
+                GUEST.set(GUEST.get() + 1);
+                false
+            }
+        }
+        struct Outer {
+            guest: Guest,
+            asked: usize,
+            stays: bool,
+        }
+        impl App for Outer {
+            fn frame(&mut self, ctx: &Context<'_>) {
+                self.guest.show(ctx);
+            }
+            fn may_close(&mut self) -> bool {
+                self.asked += 1;
+                !self.stays
+            }
+        }
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let context = HostContext {
+            creation: &creation,
+            storage: None,
+        };
+        let spec = AppSpec {
+            app_id: "test.closing",
+            ..AppSpec::default()
+        };
+        let guest = Host::from(&context)
+            .admit(
+                Registration::new(spec, |_, _, _| Ok(Box::new(Inner))),
+                Harness::default(),
+                Vec::new(),
+            )
+            .expect("a guest");
+        let mut outer = Hosted(Outer {
+            guest,
+            asked: 0,
+            stays: false,
+        });
+        for (stays, asked) in [(false, 1), (true, 2)] {
+            outer.0.stays = stays;
+            let mut input = egui::RawInput::default();
+            let window = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            window.events.push(egui::ViewportEvent::Close);
+            let mut frame = eframe::Frame::_new_kittest();
+            let out = ctx.run(input, |ctx| outer.update(ctx, &mut frame));
+            let kept = out.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::CancelClose);
+            assert_eq!((outer.0.asked, GUEST.get(), kept), (asked, 0, stays));
+        }
+    }
+
+    /// The registration that names no toolkit keeps the same things.
+    #[test]
+    fn a_neutral_registration_makes_a_guest_that_keeps_its_own_values() {
+        use axui::app::hosted::{App, Host, Registration, Saved};
+        use axui::app::runtime::hosting::{HostContext, HostedApp, NamespacedStorage};
+        use axui::app::runtime::{AppSpec, Harness, KitApp as _};
+        use eframe::{App as _, Storage};
+
+        struct Inner(String);
+        impl App for Inner {
+            fn frame(&mut self, _: &Context<'_>) {}
+            fn dirty(&self) -> bool {
+                self.0 == "old"
+            }
+            fn save(&self, saved: &mut Saved<'_>) {
+                saved.set("words", "new".to_owned());
+            }
+        }
+        #[derive(Default)]
+        struct Store(std::collections::HashMap<String, String>);
+        impl Storage for Store {
+            fn get_string(&self, key: &str) -> Option<String> {
+                self.0.get(key).cloned()
+            }
+            fn set_string(&mut self, key: &str, value: String) {
+                self.0.insert(key.to_owned(), value);
+            }
+            fn flush(&mut self) {}
+        }
+
+        let spec = AppSpec {
+            name: "Inner",
+            app_id: "test.neutral",
+            ..AppSpec::default()
+        };
+        let registration = Registration::new(spec, |host, _, _| {
+            Ok(Box::new(Inner(host.saved("words").unwrap_or_default())))
+        })
+        .legacy_keys(&["words"]);
+        let mut store = Store::default();
+        store.set_string("words", "old".to_owned());
+        let admitted = |store: &Store| {
+            let mut creation = eframe::CreationContext::_new_kittest(egui::Context::default());
+            creation.storage = Some(store);
+            let context = HostContext {
+                creation: &creation,
+                storage: Some(store),
+            };
+            let guest = Host::from(&context).admit(registration, Harness::default(), Vec::new());
+            assert_eq!(guest.expect("a guest").spec().name, "Inner");
+            HostedApp::create(registration, &creation, Harness::default(), Vec::new()).unwrap()
+        };
+        let mut first = admitted(&store);
+        assert!(first.dirty(), "it read the key it had before");
+        first.save(&mut store);
+        let inner = NamespacedStorage::new("test.neutral", &mut store);
+        assert_eq!(inner.get_string("words").as_deref(), Some("new"));
+        assert!(!admitted(&store).dirty(), "then its own");
+    }
+
     /// A button over a card is pressed in its place, and by the keyboard too.
     #[test]
     fn a_button_over_a_card_is_pressed_alone_by_pointer_and_by_keyboard() {

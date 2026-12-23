@@ -6,6 +6,7 @@ use super::core::{id, layer, Id, Kind};
 use super::flow::{Flow, Way};
 use super::menu;
 use super::pane::Pane;
+use super::said::{Number, Role};
 use super::scroll::{self, Bar, Ways};
 use crate::app::hosted::backend::{Draw, Parts};
 use crate::app::hosted::{Cursor, Divider, Ground, Landing, Piece, Row, Sweep, Touched};
@@ -167,6 +168,12 @@ fn edge(pane: &Pane<'_>, part: Rect, divider: Divider<'_>, size: &mut f32) -> Ed
     let ends = (divider.least, divider.most.max(divider.least));
     // The clamp also sets one that is no number.
     *size = if size.is_nan() { ends.0 } else { *size }.clamp(ends.0, ends.1);
+    if let Some(to) = pane
+        .core
+        .with(|s| s.asked_number(own, f64::from(*size), 0.0))
+    {
+        *size = (to as f32).clamp(ends.0, ends.1);
+    }
     let at = |size: f32, half: f32| {
         if divider.down {
             Rect {
@@ -200,6 +207,15 @@ fn edge(pane: &Pane<'_>, part: Rect, divider: Divider<'_>, size: &mut f32) -> Ed
         if *size != before {
             s.again(Duration::ZERO);
         }
+    });
+    pane.tell(own, |said| {
+        said.role = Some(Role::Slider);
+        said.number = Some(Number {
+            now: f64::from(*size),
+            least: f64::from(ends.0),
+            most: f64::from(ends.1),
+            step: 0.0,
+        });
     });
     let held = response.drag.is_some();
     let hot = held || response.hover.is_some();

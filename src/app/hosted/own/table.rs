@@ -7,6 +7,7 @@ use super::flow::{Flow, Way};
 use super::icons;
 use super::nests::in_sight;
 use super::pane::Pane;
+use super::said::Role;
 use super::scroll::{self, Bar, Ways};
 use crate::app::hosted::backend::Parts;
 use crate::app::hosted::{Cursor, Key, Shortcut};
@@ -82,10 +83,14 @@ pub fn show(
     };
     // Sideways scrolling, for columns wider than the room, moves the header
     // and the rows together.
-    scroll::show(pane, id(own, "across"), room, ways, &mut |pane| {
+    let mut all = |pane: &mut Pane<'_>| {
         let view = pane.clip.width.max(1.0);
         let head = pane.flow.place(wide.max(view), HEADER);
-        let drags = header(pane, own, columns, &mut memory, head);
+        let titles = id(own, "titles");
+        let drags = core.group(titles, Role::Row, "", head, || {
+            pane.tell(titles, |said| said.cell = Some((0, None)));
+            header(pane, own, columns, &mut memory, head)
+        });
         let body = Rect {
             y: head.bottom(),
             height: (room.bottom() - head.bottom()).max(0.0),
@@ -105,6 +110,13 @@ pub fn show(
         for (width, (column, by)) in memory.widths.iter_mut().zip(columns.iter().zip(drags)) {
             *width = (*width + by).max(column.min_width.min(*width));
         }
+    };
+    let group = id(own, "table");
+    core.group(group, Role::Table, "", room, || {
+        // The titles are a row, too.
+        let size = (rows + 1, columns.len());
+        pane.tell(group, |said| said.table = Some(size));
+        scroll::show(pane, id(own, "across"), room, ways, &mut all);
     });
     pane.flow.place(room.width, room.height);
     out.sort = memory.sort;
@@ -297,6 +309,13 @@ impl List<'_> {
         let own = id(self.own, ("row", row));
         // Not a stop for Tab: Up and Down walk the rows.
         let response = pane.sense_as(own, rect, Kind::Label, "", false);
+        pane.core.with(|s| s.mark(Some(self.selected == Some(row))));
+        pane.tell(own, |said| {
+            said.role = Some(Role::Row);
+            said.presses = true;
+            // The first is the titles'.
+            said.cell = Some((place + 1, None));
+        });
         let pal = palette::current();
         let ground = if self.selected == Some(row) {
             Some(pal.selected_ground())
@@ -323,20 +342,30 @@ impl List<'_> {
         out.secondary_clicked = out
             .secondary_clicked
             .or(here(response.other_click.is_some()));
+        pane.core
+            .inside(own, || self.cells(pane, (own, place), rect, cell));
+    }
+
+    fn cells(&self, pane: &Pane<'_>, (own, place): (Id, usize), rect: Rect, cell: Cell<'_>) {
+        let row = self.order[place];
         let mut x = rect.x;
         for (i, (column, &width)) in self.columns.iter().zip(self.widths).enumerate() {
-            let place = Rect { x, width, ..rect };
+            let whole = Rect { x, width, ..rect };
             x += width;
             let inside = Rect {
-                x: place.x + PAD,
+                x: whole.x + PAD,
                 width: (width - 2.0 * PAD).max(0.0),
-                ..place
+                ..whole
             };
             let way = if column.right { Way::Back } else { Way::Across };
             let flow = Flow::new(inside, way, false, &[self.height]);
-            let clip = super::brush::overlap(place, pane.clip);
+            let clip = super::brush::overlap(whole, pane.clip);
             let mut part = Pane::new(pane.core, id(own, i), flow, pane.enabled).clipped(clip);
-            cell(&mut part, row, i);
+            let own = id(own, ("cell", i));
+            pane.core.group(own, Role::Cell, "", whole, || {
+                pane.tell(own, |said| said.cell = Some((place + 1, Some(i))));
+                cell(&mut part, row, i);
+            });
         }
     }
 }

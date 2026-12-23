@@ -7,6 +7,7 @@ use super::core::{Id, Kind, Response};
 use super::flow::{Flow, Way};
 use super::icons;
 use super::pane::Pane;
+use super::said::Role;
 use super::text::Face;
 use crate::app::hosted::backend::{Draw, Words};
 use crate::app::hosted::Row;
@@ -87,6 +88,9 @@ pub fn setting(
     let height = (words.height() + 2.0 * PAD).max(least);
     let rect = pane.flow.place(width, height);
     let (own, response) = pane.sense(rect, Kind::Button, label, false);
+    pane.core.with(|s| s.mark(Some(on)));
+    let more = note.map_or(about.to_owned(), |(note, _)| format!("{about}\n{note}"));
+    checks(pane, own, Some(&more));
     let t = warmth(pane, own, &response);
     let (fill, edge) = if on {
         let part = |strength| pal.accent.gamma_multiply(strength);
@@ -101,6 +105,14 @@ pub fn setting(
     let middle = Point::new(rect.right() - 34.0, rect.center().y);
     track(pane, own, middle, on);
     answer(&response)
+}
+
+/// It is ticked or not, and `about` says more than its name.
+fn checks(pane: &Pane<'_>, own: Id, about: Option<&str>) {
+    pane.tell(own, |said| {
+        said.role = Some(Role::CheckBox);
+        said.about = about.map(str::to_owned);
+    });
 }
 
 /// How tall a line of settings is.
@@ -136,6 +148,22 @@ fn widened(rect: Rect) -> Rect {
     }
 }
 
+/// Draws the control of a line, in a group with the line's name and what is
+/// said of it.
+fn named<R>(
+    pane: &Pane<'_>,
+    line: Id,
+    rect: Rect,
+    (label, hint): (&str, Option<&str>),
+    draw: impl FnOnce() -> R,
+) -> R {
+    let group = super::core::id(line, "group");
+    pane.core.group(group, Role::Group, label, rect, || {
+        pane.tell(group, |said| said.about = hint.map(str::to_owned));
+        draw()
+    })
+}
+
 /// A line with a control at its end, which is drawn first: the words have what
 /// it leaves.
 pub fn line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, draw: Draw<'_>) {
@@ -143,7 +171,9 @@ pub fn line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, draw: Draw<'_>
     let rect = pane.flow.place(pane.flow.left().width, height);
     let own = pane.next_id();
     let flow = Flow::new(rect, Way::Back, false, &[height]).spaced(pane.flow.gap);
-    let used = pane.inner(own, flow, draw).used().0;
+    let used = named(pane, own, rect, (label, hint), || {
+        pane.inner(own, flow, draw).used().0
+    });
     let room = Rect {
         width: (rect.width - used - APART).max(0.0),
         ..rect
@@ -157,6 +187,7 @@ pub fn radio_line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, chosen: 
     let rect = pane.flow.place(pane.flow.left().width, tall(hint));
     let (own, response) = pane.sense(rect, Kind::Button, label, false);
     pane.core.with(|s| s.mark(Some(chosen)));
+    pane.tell(own, |said| said.about = hint.map(str::to_owned));
     let t = warmth(pane, own, &response);
     let pal = palette::current();
     let brush = pane.brush();
@@ -208,6 +239,7 @@ pub fn toggle_chip(pane: &mut Pane<'_>, label: &str, on: bool) -> bool {
     let rect = pane.flow.place(width, BAND_CONTROL_H);
     let (own, response) = pane.sense(rect, Kind::Button, label, false);
     pane.core.with(|s| s.mark(Some(on)));
+    checks(pane, own, None);
     let t = warmth(pane, own, &response);
     let pal = palette::current();
     let round = rect.height / 2.0;
@@ -235,6 +267,8 @@ pub fn toggle_chip(pane: &mut Pane<'_>, label: &str, on: bool) -> bool {
 pub fn switch_line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, on: bool) -> Row {
     let rect = pane.flow.place(pane.flow.left().width, tall(hint));
     let (own, response) = pane.sense(rect, Kind::Button, label, false);
+    pane.core.with(|s| s.mark(Some(on)));
+    checks(pane, own, hint);
     let t = warmth(pane, own, &response);
     let brush = pane.brush();
     brush.fill(
@@ -283,13 +317,15 @@ pub fn choice_line(
     let own = super::core::id(pane.id, ("choice line", name));
     let flow = Flow::new(end, Way::Across, false, &[rect.height]);
     let mut line = Pane::new(pane.core, own, flow, pane.enabled).clipped(pane.clip);
-    let picked = if beside {
-        segments(&mut line, options)
-    } else {
-        let names: Vec<&str> = options.iter().map(|(words, _)| *words).collect();
-        let chosen = options.iter().position(|(_, on)| *on);
-        choices::choice(&mut line, label, &names, chosen, "\u{2014}", WIDEST)
-    };
+    let picked = named(pane, own, rect, (label, hint), || {
+        if beside {
+            segments(&mut line, options)
+        } else {
+            let names: Vec<&str> = options.iter().map(|(words, _)| *words).collect();
+            let chosen = options.iter().position(|(_, on)| *on);
+            choices::choice(&mut line, label, &names, chosen, "\u{2014}", WIDEST)
+        }
+    });
     let room = Rect {
         width: end.x - APART - rect.x,
         ..rect
@@ -307,6 +343,7 @@ pub fn switch(pane: &mut Pane<'_>, label: &str, tooltip: &str, on: bool) -> Row 
         .flow
         .place(run.width + 2.0 * PAD, super::flow::ROW.max(run.height));
     let (own, response): (Id, Response) = pane.sense(rect, Kind::Button, label, false);
+    pane.core.with(|s| s.mark(Some(on)));
     let t = warmth(pane, own, &response);
     say(pane, rect, &response, tooltip);
     let pal = palette::current();

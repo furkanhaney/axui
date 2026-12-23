@@ -7,6 +7,7 @@ use super::core::{id, Id, Kind, ShownAt, State};
 use super::input::{Button, Cursor};
 use super::pane::Pane;
 use super::raster::Mask;
+use super::said::{Role, Script};
 use super::text::{Face, Text, WIDEST};
 use crate::app::hosted::{Key, Shortcut, Span};
 use crate::design::palette::{self, Color};
@@ -109,6 +110,17 @@ impl Passage {
         let mask = Rc::new(text.painted(&self.layout, self.made.light));
         self.slabs[at] = Some(mask.clone());
         mask
+    }
+    /// Its rows, for who hears it, with its corner at that of `rect`.
+    fn script(&self, rect: Rect, scale: f32, chosen: Option<(Id, usize, usize)>) -> Script {
+        let corner = [rect.x, rect.y];
+        // All of it is laid out, so nothing is guessed.
+        let rows = self.layout.rows(0.0, usize::MAX).into_iter();
+        Script {
+            rows: rows.map(|row| row.in_points(corner, scale)).collect(),
+            chosen: chosen.map(|(_, from, to)| (from, to)),
+            chooses: true,
+        }
     }
     /// The byte nearest to a place in it, in pixels.
     fn hit(&mut self, text: &mut Text, x: f32, y: f32) -> usize {
@@ -281,7 +293,15 @@ pub fn show_on(
             }
         }
     }
-    let followed = links(pane, own, pieces, &ranges, &passage, &place);
+    let linked = pieces.iter().any(|piece| piece.link.is_some());
+    // One with links is heard piece by piece.
+    core.with(|s| {
+        if s.heard_out && !linked {
+            let script = passage.script(rect, s.scale, s.selected.filter(|on| on.0 == own));
+            s.say(own, |said| said.script = Some(script));
+        }
+    });
+    let followed = core.inside(own, || links(pane, own, pieces, &ranges, &passage, &place));
     core.with(|s| s.passages.insert(own, passage));
     followed
 }
@@ -394,6 +414,9 @@ fn choose(
             *to = byte;
         }
     }
+    if let Some((from, to)) = s.asked_selection(own) {
+        s.selected = Some((own, from, to));
+    }
     let Some((_, from, to)) = s.selected.filter(|c| c.0 == own) else {
         return 0..0;
     };
@@ -412,6 +435,17 @@ fn choose(
     chosen
 }
 
+/// The least that holds both.
+fn around(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    Rect {
+        x,
+        y,
+        width: a.right().max(b.right()) - x,
+        height: a.bottom().max(b.bottom()) - y,
+    }
+}
+
 /// Every row of a link is pressed as the whole; Tab stops at it once.
 fn links(
     pane: &Pane<'_>,
@@ -423,16 +457,35 @@ fn links(
 ) -> Option<usize> {
     let mut followed = None;
     let mut at = 0;
+    let linked = pieces.iter().any(|piece| piece.link.is_some());
+    if linked {
+        pane.tell(own, |said| said.role = Some(Role::Paragraph));
+    }
     for run in pieces.chunk_by(|a, b| a.link == b.link) {
         let range = ranges[at].start..ranges[at + run.len() - 1].end;
         at += run.len();
-        let Some(link) = run[0].link else { continue };
         let name: String = run.iter().map(|piece| piece.text).collect();
+        let Some(link) = run[0].link else {
+            // The paragraph is heard piece by piece, for its links.
+            if linked {
+                let part = id(own, ("words", range.start));
+                let rows = passage.layout.stretches(&range);
+                let Some(rect) = rows.into_iter().map(place).reduce(around) else {
+                    continue;
+                };
+                pane.sense_as(part, rect, Kind::Label, &name, true);
+            }
+            continue;
+        };
         for (row, part) in passage.layout.stretches(&range).into_iter().enumerate() {
             let kind = if row == 0 { Kind::Button } else { Kind::Label };
             let part = place(part);
             let id = id(own, ("link", range.start, row));
             let response = pane.sense_as(id, part, kind, &name, false);
+            pane.tell(id, |said| {
+                said.role = Some(Role::Link);
+                said.unheard = row > 0;
+            });
             if response.hover.is_some() {
                 pane.core.with(|s| s.out.cursor = Cursor::Hand);
             }

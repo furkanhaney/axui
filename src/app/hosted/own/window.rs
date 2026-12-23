@@ -2,12 +2,13 @@
 //! between.
 use super::core::{Command, Core, Output, Shot};
 use super::editor::Typing;
-use super::guests::{Starting, Values};
+use super::guests::{Starting, Stored, Values};
 use super::input::{Button, Cursor, Event, Press};
 use super::keys;
 use super::saved::{self, Kept};
 use super::shell::Shell;
 use super::text::Text;
+use super::tree::tree;
 use super::view::View;
 use crate::app::hosted::{App, By, Context, Host, Saved, Waker};
 use crate::app::runtime::{AppSpec, Harness};
@@ -20,7 +21,7 @@ use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Size};
 use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::ModifiersState;
 use winit::window::{CursorIcon, Fullscreen, Icon, ImePurpose, Window, WindowAttributes, WindowId};
 
@@ -38,6 +39,19 @@ fn sooner(a: Option<Duration>, b: Option<Duration>) -> Option<Duration> {
     }
 }
 
+/// What another thread has for the window.
+pub enum Told {
+    /// The page has something new to show.
+    Woken,
+    /// Assistive technology listens, no longer does, or asks for something.
+    Heard(accesskit_winit::Event),
+}
+impl From<accesskit_winit::Event> for Told {
+    fn from(event: accesskit_winit::Event) -> Self {
+        Self::Heard(event)
+    }
+}
+
 struct Running<A, B> {
     spec: AppSpec,
     harness: Harness,
@@ -52,6 +66,9 @@ struct Running<A, B> {
     saved: Instant,
     opened: Instant,
     view: Option<View>,
+    /// The window's, which not every system can be asked for.
+    title: String,
+    proxy: EventLoopProxy<Told>,
     mods: ModifiersState,
     next: Option<Instant>,
     /// The field an input method is on for.
@@ -67,11 +84,13 @@ pub fn run<A: App + 'static>(
     args: Vec<OsString>,
     build: impl FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A + 'static,
 ) -> Result<(), String> {
-    let events = EventLoop::new().map_err(|e| e.to_string())?;
+    let events = EventLoop::with_user_event().build();
+    let events = events.map_err(|e| e.to_string())?;
     let proxy = events.create_proxy();
+    let waking = proxy.clone();
     let waker = Waker(Arc::new(move || {
         // It fails only once the window is gone and nobody is waiting.
-        let _ = proxy.send_event(());
+        let _ = waking.send_event(Told::Woken);
     }));
     let harness = Harness::from_env();
     if let Some(palettes) = spec.host_palettes {
@@ -100,6 +119,8 @@ pub fn run<A: App + 'static>(
         saved: Instant::now(),
         opened: Instant::now(),
         view: None,
+        title: spec.name.to_owned(),
+        proxy,
         mods: ModifiersState::empty(),
         next: None,
         typing: None,
@@ -265,11 +286,19 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
             self.core.with(|s| s.push(Event::Moved(at)));
         }
         let output = self.describe();
+        if let Some(title) = &output.title {
+            title.clone_into(&mut self.title);
+        }
         let described = Instant::now();
         let items = self.core.with(|s| std::mem::take(&mut s.items));
         let count = items.len();
         let Some(view) = &mut self.view else { return };
         let area = view.draw(items);
+        self.core.with(|s| {
+            if s.heard_out {
+                view.tell(|| tree(s, &self.title));
+            }
+        });
         let drawn = Instant::now();
         if !area.is_empty() {
             if let Err(error) = view.show(area) {
@@ -482,7 +511,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
     }
 }
 
-impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandler
+impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandler<Told>
     for Running<A, B>
 {
     fn resumed(&mut self, events: &ActiveEventLoop) {
@@ -490,14 +519,18 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
             return;
         }
         let size = fitting(events, self.spec.size);
-        match View::open(events, attributes(&self.spec, &self.harness, size)) {
+        match View::open(
+            events,
+            attributes(&self.spec, &self.harness, size),
+            self.proxy.clone(),
+        ) {
             Ok(view) => self.view = Some(view),
             Err(error) => return self.fail(events, error),
         }
         if let Some(build) = self.build.take() {
             let start = Starting {
                 core: &self.core,
-                values: &self.kept.values,
+                values: &Stored(&self.kept.values),
             };
             let app = build(
                 &Host(&start),
@@ -514,6 +547,9 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if let Some(view) = &mut self.view {
+            view.pass_on(&event);
+        }
         match event {
             WindowEvent::RedrawRequested => self.frame(events),
             WindowEvent::CloseRequested => {
@@ -563,8 +599,17 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
         }
     }
 
-    /// Another thread has something new for the page.
-    fn user_event(&mut self, _: &ActiveEventLoop, (): ()) {
+    fn user_event(&mut self, _: &ActiveEventLoop, told: Told) {
+        use accesskit_winit::WindowEvent::{
+            AccessibilityDeactivated, ActionRequested, InitialTreeRequested,
+        };
+        if let Told::Heard(event) = told {
+            self.core.with(|s| match event.window_event {
+                InitialTreeRequested => s.heard_out = true,
+                AccessibilityDeactivated => s.heard_out = false,
+                ActionRequested(ask) => s.ask(ask),
+            });
+        }
         self.redraw();
     }
 

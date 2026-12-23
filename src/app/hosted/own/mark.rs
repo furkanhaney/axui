@@ -49,6 +49,7 @@ impl Mark {
             }
             core.with(|s| s.again(Duration::ZERO));
         }
+        pane.tell(own, |said| said.open = Some(self.open));
         let t = warmth(pane, own, &response);
         let pal = palette::current();
         let brush = pane.brush();

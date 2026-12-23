@@ -8,6 +8,13 @@ use cosmic_text::{
 use std::{ops::Range, sync::Arc};
 
 mod long;
+#[cfg_attr(
+    not(feature = "own-backend"),
+    allow(dead_code, reason = "the desktop's toolkit reads its own texts out")
+)]
+mod rows;
+#[cfg(feature = "own-backend")]
+pub(crate) use rows::Row;
 
 /// Shared font database and bounded-at-frame-boundaries raster cache.
 pub struct TextSystem {

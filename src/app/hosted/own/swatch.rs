@@ -56,6 +56,12 @@ fn swatch(pane: &mut Pane<'_>, label: &str, rgba: &mut [u8; 4], opaque: bool) ->
     focus_ring(&brush, rect, radius, &response);
     let core = pane.core;
     let open = core.with(|s| s.context.is_some_and(|(on, _)| on == own));
+    pane.tell(own, |said| {
+        said.value = Some(hex);
+        // Its tooltip is both of these.
+        said.about = None;
+        said.open = Some(open);
+    });
     if open {
         let away = menu::walk(core);
         let beside = core.on_layer(layer::MENU, || picker(pane, own, rect, rgba, opaque));
@@ -116,7 +122,7 @@ fn picker(pane: &Pane<'_>, swatch: Id, under: Rect, rgba: &mut [u8; 4], opaque: 
         width,
         height,
     };
-    outer.sense(rect, Kind::Ground, "Colour", false);
+    let (ground, _) = outer.sense(rect, Kind::Ground, "Colour", false);
     let pal = palette::current();
     let brush = outer.brush();
     brush.fill(rect, Radius::Surface.pt(), pal.well);
@@ -128,22 +134,24 @@ fn picker(pane: &Pane<'_>, swatch: Id, under: Rect, rgba: &mut [u8; 4], opaque: 
     };
     let mut inside = Pane::new(core, id(own, "inside"), Flow::down(room), true);
     inside.clip = window;
-    inside.words(Words::Plain, &to_hex(*rgba));
-    if opaque {
-        let [r, g, b, a] = *rgba;
-        let mut rgb = [r, g, b];
-        shades(&mut inside, id(swatch, "hue"), &mut rgb);
-        let [r, g, b] = rgb;
-        *rgba = [r, g, b, a];
-    }
-    let names = ["Red", "Green", "Blue", "Alpha"];
-    let count = if opaque { 3 } else { 4 };
-    for (channel, name) in rgba.iter_mut().zip(names).take(count) {
-        let mut value = i32::from(*channel);
-        if inside.number(name, &mut value, (0, 255), "") {
-            *channel = u8::try_from(value).unwrap_or(*channel);
+    core.inside(ground, || {
+        inside.words(Words::Plain, &to_hex(*rgba));
+        if opaque {
+            let [r, g, b, a] = *rgba;
+            let mut rgb = [r, g, b];
+            shades(&mut inside, id(swatch, "hue"), &mut rgb);
+            let [r, g, b] = rgb;
+            *rgba = [r, g, b, a];
         }
-    }
+        let names = ["Red", "Green", "Blue", "Alpha"];
+        let count = if opaque { 3 } else { 4 };
+        for (channel, name) in rgba.iter_mut().zip(names).take(count) {
+            let mut value = i32::from(*channel);
+            if inside.number(name, &mut value, (0, 255), "") {
+                *channel = u8::try_from(value).unwrap_or(*channel);
+            }
+        }
+    });
     let used = inside.flow.used().1;
     core.with(|s| s.measure(own, vec![used]));
     outside.held.is_some() || outside.activated()

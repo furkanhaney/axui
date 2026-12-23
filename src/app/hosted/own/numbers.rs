@@ -7,6 +7,7 @@ use super::editor::Editor;
 use super::fields::{edit, line};
 use super::flow::{Flow, Way};
 use super::pane::Pane;
+use super::said::{Number, Role};
 use super::text::Face;
 use crate::app::hosted::backend::{Parts as _, Quantity, Words};
 use crate::app::hosted::{Cursor, Key, Shortcut};
@@ -120,6 +121,14 @@ impl Pane<'_> {
         let run = self.brush().lay_out(face, &words(before), None);
         let width = (run.width + 2.0 * PAD).max(LEAST.0);
         let rect = self.flow.place(width, LEAST.1.max(run.height));
+        self.core.with(|s| {
+            if let Some(to) = s.asked_number(own, *value, shown.step) {
+                *value = within(rounded(to, shown.step), shown);
+                if let Some(editor) = s.fields.get_mut(&own) {
+                    editor.agree(&written(*value, shown.step));
+                }
+            }
+        });
         let typing = self.core.with(|s| s.has_focus(own)) && self.enabled;
         if typing {
             self.typed(own, rect, &name, face, shown, value);
@@ -132,6 +141,16 @@ impl Pane<'_> {
                 .within(rect)
                 .text(rect.center(), MIDDLE, face, &words, pal.fg_dim);
         }
+        self.tell(own, |said| {
+            said.role = Some(Role::SpinButton);
+            said.value = Some(words(*value));
+            said.number = Some(Number {
+                now: *value,
+                least: shown.least,
+                most: shown.most,
+                step: shown.step,
+            });
+        });
         *value != before
     }
 

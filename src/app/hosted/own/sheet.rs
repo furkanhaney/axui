@@ -6,6 +6,7 @@ use super::core::{id, layer, Core, Id, Kind};
 use super::flow::{Flow, GAP};
 use super::icons;
 use super::pane::Pane;
+use super::said::Role;
 use super::scroll::{self, Bar, Ways};
 use crate::app::hosted::backend::Draw;
 use crate::app::hosted::{Key, Shortcut};
@@ -63,14 +64,15 @@ fn sheet(core: &Core, own: Id, title: &str, draw: Draw<'_>) -> bool {
     brush.outline(rect, radius, 1.0, pal.edge);
 
     let mut frame = Pane::new(core, id(own, "frame"), Flow::down(rect), true);
-    frame.sense(rect, Kind::Ground, title, false);
+    let (ground, _) = frame.sense(rect, Kind::Ground, title, false);
+    waits(&frame, ground);
     let bar = Rect {
         height: HEADER,
         ..rect.inset(1.0)
     };
     let at = Point::new(bar.x + INSET, bar.center().y);
     brush.text(at, START, Token::CardTitle, title, pal.fg);
-    let closed = close(&mut frame, bar);
+    let closed = core.inside(ground, || close(&mut frame, bar));
     let under = Point::new(bar.x, bar.bottom() + 0.5);
     let end = Point::new(bar.right(), under.y);
     brush.line(under, end, 1.0, pal.edge);
@@ -82,7 +84,7 @@ fn sheet(core: &Core, own: Id, title: &str, draw: Draw<'_>) -> bool {
     };
     let mut body = Pane::new(core, body_id, Flow::down(room), true);
     let bar = Ways::down(Bar::Full);
-    scroll::show(&mut body, body_id, room, bar, &mut |pane| {
+    let mut all = |pane: &mut Pane<'_>| {
         let all = pane.flow.room;
         let inside = Rect {
             x: all.x + INSET,
@@ -93,9 +95,20 @@ fn sheet(core: &Core, own: Id, title: &str, draw: Draw<'_>) -> bool {
         let pad = (INSET, INSET);
         let used = pane.padded(pane.id, pad, Flow::down(inside), &mut |parts| draw(parts));
         pane.flow.place(all.width, used.used().1 + 2.0 * INSET);
+    };
+    core.inside(ground, || {
+        scroll::show(&mut body, body_id, room, bar, &mut all);
     });
     let esc = core.with(|s| s.take_key(&Shortcut::Plain, Key::Escape));
     closed || esc || outside.click.is_some()
+}
+
+/// Says of the ground of a sheet that the page waits on it.
+pub fn waits(pane: &Pane<'_>, ground: Id) {
+    pane.tell(ground, |said| {
+        said.role = Some(Role::Dialog);
+        said.modal = true;
+    });
 }
 
 /// A card in the middle of the page that it waits on. Answers whether the
@@ -115,7 +128,8 @@ pub fn dialog(core: &Core, name: &str, width: f32, draw: Draw<'_>) -> bool {
         let known = core.with(|s| s.measured(own).map(|sizes| sizes[0]));
         let width = width.min(window.width - 2.0 * MARGIN);
         let rect = Rect::centered(window.center(), width, known.unwrap_or(0.0));
-        pane.sense(rect, Kind::Ground, "", false);
+        let (ground, _) = pane.sense(rect, Kind::Ground, "", false);
+        waits(&pane, ground);
         let pal = palette::current();
         let radius = Radius::Overlay.pt();
         brush.fill(rect, radius, pal.panel);
@@ -124,9 +138,8 @@ pub fn dialog(core: &Core, name: &str, width: f32, draw: Draw<'_>) -> bool {
             height: f32::INFINITY,
             ..rect.inset(INSET)
         };
-        let used = pane
-            .inner(id(own, "content"), Flow::down(room), draw)
-            .used();
+        let inner = || pane.inner(id(own, "content"), Flow::down(room), draw);
+        let used = core.inside(ground, inner).used();
         core.with(|s| s.measure(own, vec![used.1 + 2.0 * INSET]));
         outside.click.is_some() || core.with(|s| s.take_key(&Shortcut::Plain, Key::Escape))
     })

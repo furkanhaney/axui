@@ -80,6 +80,7 @@ fn scope(
     };
     let name = format!("Filters: {label}");
     let (own, response) = pane.sense(rect, Kind::Button, &name, false);
+    pane.tell(own, |said| said.open = Some(state.scope_open));
     let t = warmth(pane, own, &response);
     let pal = palette::current();
     let brush = pane.brush();
@@ -130,7 +131,7 @@ fn sheet(
         ..rect
     };
     let mut pane = Pane::new(core, own, Flow::down(window), true);
-    pane.sense(rect, Kind::Ground, "Filters", false);
+    let (ground, _) = pane.sense(rect, Kind::Ground, "Filters", false);
     let pal = palette::current();
     let brush = pane.brush();
     brush.fill(rect, Radius::Overlay.pt(), pal.panel);
@@ -144,29 +145,31 @@ fn sheet(
     let mut picked = None;
     let mut inside = Pane::new(core, id(own, "facets"), Flow::down(room), true);
     inside.clip = window;
-    for (f, facet) in facets.iter().enumerate() {
-        if f > 0 {
-            inside.flow.space(10.0);
-        }
-        inside.write(Token::Overline.into(), facet.label, pal.fg_faint);
-        inside.flow.space(4.0);
-        let row = id(own, ("facet", f));
-        let at = inside.flow.open((0.0, 0.0));
-        let rows = inside.expected(row);
-        let flow = Flow::new(at, Way::Across, true, &rows).spaced((6.0, 6.0));
-        let mut chips = Pane::new(core, row, flow, true).clipped(window);
-        for (i, option) in facet.options.iter().enumerate() {
-            let count = facet.counts.get(i);
-            let count = count.map(|&count| numerals::short_count(count as f64));
-            let on = state.pick(f) == i;
-            if chip(&mut chips, option, count.as_deref(), on).clicked && !on {
-                picked = Some((f, i));
+    core.inside(ground, || {
+        for (f, facet) in facets.iter().enumerate() {
+            if f > 0 {
+                inside.flow.space(10.0);
             }
+            inside.write(Token::Overline.into(), facet.label, pal.fg_faint);
+            inside.flow.space(4.0);
+            let row = id(own, ("facet", f));
+            let at = inside.flow.open((0.0, 0.0));
+            let rows = inside.expected(row);
+            let flow = Flow::new(at, Way::Across, true, &rows).spaced((6.0, 6.0));
+            let mut chips = Pane::new(core, row, flow, true).clipped(window);
+            for (i, option) in facet.options.iter().enumerate() {
+                let count = facet.counts.get(i);
+                let count = count.map(|&count| numerals::short_count(count as f64));
+                let on = state.pick(f) == i;
+                if chip(&mut chips, option, count.as_deref(), on).clicked && !on {
+                    picked = Some((f, i));
+                }
+            }
+            let used = chips.flow.used();
+            core.with(|s| s.measure(row, chips.flow.rows().to_vec()));
+            inside.flow.place(used.0, used.1);
         }
-        let used = chips.flow.used();
-        core.with(|s| s.measure(row, chips.flow.rows().to_vec()));
-        inside.flow.place(used.0, used.1);
-    }
+    });
     let used = inside.flow.used();
     core.with(|s| {
         s.measure(own, vec![used.0, used.1]);
