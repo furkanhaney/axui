@@ -420,11 +420,15 @@ impl<A> Bench<A> {
     }
     /// The one part called `name`. Words that only stand beside a control and
     /// name it do not count as another. Panics if there is none, or several.
+    /// A dialog gives way to what it is named after, such as its button.
     #[track_caller]
     pub fn part(&self, name: &str) -> Part {
         let mut named = self.named(name);
         if named.iter().any(|part| part.kind != Kind::Words) {
             named.retain(|part| part.kind != Kind::Words);
+        }
+        if named.len() > 1 {
+            named.retain(|part| part.kind != Kind::Dialog);
         }
         match named.len() {
             1 => named.remove(0),

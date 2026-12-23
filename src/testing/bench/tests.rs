@@ -432,7 +432,8 @@ fn the_keyboard_stays_with_an_open_sheet() {
     let mut dialogs = bench.parts().iter().filter(|p| p.kind == Kind::Dialog);
     assert!(dialogs
         .next()
-        .is_some_and(|d| d.name == "Set up" && d.modal));
+        .is_some_and(|d| d.name == "Set up" && d.modal && d.rect.height > 80.0));
+    assert_eq!(bench.part("Set up").kind, Kind::Button);
     assert!(meant.iter().all(|name| met.contains(*name)), "{met:?}");
     assert_eq!(met.len(), meant.len(), "{met:?}");
     for _ in 0..8 {
