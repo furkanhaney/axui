@@ -243,7 +243,7 @@ fn bands(
     let mut tops = Vec::new();
     for (k, series) in spec.series.iter().enumerate() {
         let full = color_of(series, k);
-        let ink = if pointed == Some(k) {
+        let ink = if pointed.is_none_or(|at| at == k) {
             full
         } else {
             muted(full, pal.well)

@@ -2,7 +2,8 @@
 //! No installed font discovery: hosts supply the exact font bytes they ship.
 use crate::text::backend as cosmic_text;
 use cosmic_text::{
-    Attrs, Buffer, Color, Cursor, Edit, Editor, Family, FontSystem, Metrics, Selection, SwashCache,
+    Attrs, Buffer, Color, Cursor, Edit, Editor, Family, FeatureTag, FontFeatures, FontSystem,
+    Metrics, Selection, SwashCache,
     Wrap,
 };
 use std::{ops::Range, sync::Arc};
@@ -18,6 +19,9 @@ pub struct TextSystem {
     /// whatever they ask for.
     only: Option<Only>,
     /// How many spaces apart the places are that Tab goes to.
+    /// Whether code may join letters into one shape, `!=` into one sign.
+    joined: bool,
+    /// How far apart the places are that a tab goes to, in spaces.
     tabs: u16,
 }
 #[derive(Clone, Copy)]
@@ -43,16 +47,9 @@ impl TextSystem {
             fonts: FontSystem::new_with_locale_and_db("en-US".into(), db),
             cache: SwashCache::new(),
             only: None,
-            tabs: 8,
+            tabs: 4,
+            joined: true,
         }
-    }
-    #[cfg_attr(
-        not(feature = "own-backend"),
-        allow(dead_code, reason = "the desktop's toolkit has its own")
-    )]
-    pub(crate) fn with_tabs(mut self, spaces: u16) -> Self {
-        self.tabs = spaces;
-        self
     }
     #[cfg_attr(
         not(feature = "own-backend"),
@@ -75,6 +72,16 @@ impl TextSystem {
         Some(system)
     }
 
+    #[cfg_attr(
+        not(feature = "own-backend"),
+        allow(dead_code, reason = "the desktop's toolkit joins none")
+    )]
+    /// Shows every letter of code by itself, as it is typed.
+    pub(crate) fn unjoined(mut self) -> Self {
+        self.joined = false;
+        self
+    }
+
     /// How words with these options are matched to a face and set in it.
     fn attrs(&self, options: &LayoutOptions) -> Attrs<'static> {
         let family = if options.monospace {
@@ -85,7 +92,12 @@ impl TextSystem {
         let attrs = Attrs::new()
             .weight(cosmic_text::Weight(options.weight))
             .letter_spacing(options.tracking / options.font_size)
-            .family(family);
+            .family(family)
+            .font_features(if options.monospace && !self.joined {
+                apart()
+            } else {
+                FontFeatures::new()
+            });
         match self.only {
             Some(only) => attrs
                 .weight(only.weight)
@@ -94,6 +106,15 @@ impl TextSystem {
             None => attrs,
         }
     }
+}
+
+/// No joining of letters.
+fn apart() -> FontFeatures {
+    let mut features = FontFeatures::new();
+    features
+        .disable(FeatureTag::CONTEXTUAL_ALTERNATES)
+        .disable(FeatureTag::STANDARD_LIGATURES);
+    features
 }
 
 /// How the letters up to a byte are drawn, from where the ones before ended.

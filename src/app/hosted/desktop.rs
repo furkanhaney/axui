@@ -1231,7 +1231,7 @@ impl Parts for egui::Ui {
                     .show(self, |ui| draw(ui));
             }
             Nest::Keyed(key) => {
-                self.push_id(key, |ui| draw(ui));
+                keyed(self, key, draw);
             }
             Nest::Scroll {
                 id,
@@ -1306,8 +1306,14 @@ impl Parts for egui::Ui {
             ui.spacing_mut().item_spacing.y = gap;
             let view = ui.clip_rect();
             components::page::rows_in_view(ui, view, height, count, |ui, range| {
-                for row in range {
-                    draw(ui, row);
+                // Each at its own place and height, whatever is in it.
+                let top = ui.cursor().left_top();
+                let size = Vec2::new(ui.available_width(), height);
+                for (place, row) in range.enumerate() {
+                    let down = place as f32 * (height + gap);
+                    let room = egui::Rect::from_min_size(top + Vec2::new(0., down), size);
+                    let room = egui::UiBuilder::new().id_salt(row).max_rect(room);
+                    draw(&mut ui.new_child(room), row);
                 }
             });
         });
@@ -1870,7 +1876,9 @@ impl Parts for egui::Ui {
                 ..plain.clone()
             };
             let mut job = egui::text::LayoutJob::default();
-            job.wrap.max_width = wrap;
+            // The room given is no wider than what is seen of the page.
+            job.wrap.max_width = if shown.wrap { wrap } else { f32::INFINITY };
+            let mut column = 0;
             let runs = colours.map_or_else(Vec::new, |colours| colours(text));
             let rest = (text.len(), Ink::STRONG);
             let mut done = 0;
@@ -1886,7 +1894,7 @@ impl Parts for egui::Ui {
                             color: color(ink),
                             ..format.clone()
                         };
-                        job.append(&text[from..to], 0., format);
+                        with_tabs(&mut job, &text[from..to], &format, &mut column);
                     }
                 }
                 done = last;
@@ -2521,4 +2529,61 @@ fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response
         }
     });
     (line.response, clicked)
+}
+
+/// Draws parts whose state goes with `key`, where they would be without it.
+fn keyed(ui: &mut egui::Ui, key: &str, draw: &mut dyn FnMut(&mut dyn Parts)) {
+    let mut part = ui.new_child(egui::UiBuilder::new().id_salt(key));
+    draw(&mut part);
+    let used = part.min_rect();
+    // The space that is left after its last part, which may have none.
+    let next = part.cursor();
+    let (layout, before) = (*ui.layout(), ui.spacing().item_spacing);
+    let after = &mut ui.spacing_mut().item_spacing;
+    if !layout.is_horizontal() {
+        after.y = next.top() - used.bottom();
+    } else if !layout.main_wrap() {
+        after.x = if layout.prefer_right_to_left() {
+            used.left() - next.right()
+        } else {
+            next.left() - used.right()
+        };
+    }
+    ui.advance_cursor_after_rect(used);
+    ui.spacing_mut().item_spacing = before;
+}
+
+/// Adds `text` to `job` with its tabs reaching the next stop. `column` is how
+/// many characters the line has before it.
+fn with_tabs(
+    job: &mut egui::text::LayoutJob,
+    text: &str,
+    format: &egui::TextFormat,
+    column: &mut usize,
+) {
+    /// The toolkit's own tabs are always this many spaces wide.
+    const STOP: usize = egui::epaint::text::TAB_SIZE;
+    let mut from = 0;
+    for (at, letter) in text.char_indices() {
+        let short = *column % STOP;
+        match letter {
+            '\n' => *column = 0,
+            '\t' if short > 0 => {
+                if from < at {
+                    job.append(&text[from..at], 0., format.clone());
+                }
+                // Narrower in a smaller size: nothing of it is seen but that.
+                let mut tab = format.clone();
+                tab.font_id.size *= (STOP - short) as f32 / STOP as f32;
+                job.append("\t", 0., tab);
+                from = at + 1;
+                *column += STOP - short;
+            }
+            '\t' => *column += STOP,
+            _ => *column += 1,
+        }
+    }
+    if from < text.len() {
+        job.append(&text[from..], 0., format.clone());
+    }
 }

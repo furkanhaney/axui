@@ -299,7 +299,8 @@ fn paint(ui: &mut egui::Ui, height: f32, spec: &ChartSpec<'_>, mode: Mode) -> Ch
                 // place (hue unchanged — see `muted`'s own doc for why a blend toward one
                 // shared ground colour was wrong).
                 let full = color_of(s, k);
-                let color = if hovered_series.is_some_and(|h| h == k) {
+                // With none pointed at there is nothing to set apart, and all keep theirs.
+                let color = if hovered_series.is_none_or(|h| h == k) {
                     full
                 } else {
                     muted(full, pal.well)

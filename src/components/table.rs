@@ -320,6 +320,9 @@ impl<'a> Table<'a> {
         // Sideways scrolling only when the columns are wider than the room.
         let wide = content_w > ui.available_width();
         let mut body = |ui: &mut Ui| {
+            // Each row lies right below the one before it, and the first below
+            // the header.
+            let gap = std::mem::take(&mut ui.spacing_mut().item_spacing.y);
             // Header.
             let (head, _) = ui.allocate_exact_size(Vec2::new(row_w, header_h), Sense::hover());
             let mut x = head.left();
@@ -487,6 +490,7 @@ impl<'a> Table<'a> {
                                 .layout(layout),
                         );
                         child.set_clip_rect(c.intersect(ui.clip_rect()));
+                        child.spacing_mut().item_spacing.y = gap;
                         cell(&mut child, row, k);
                         let used = child.min_rect().height();
                         if (used - measured).abs() > 0.5 {
@@ -502,6 +506,7 @@ impl<'a> Table<'a> {
                     (shown.state.offset.y, shown.inner_rect.height()),
                 );
             });
+            ui.spacing_mut().item_spacing.y = gap;
         };
         if wide {
             egui::ScrollArea::horizontal()

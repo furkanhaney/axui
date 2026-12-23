@@ -1,9 +1,8 @@
 //! The documents that are open, on a rail over the page: chosen, closed and
 //! dragged to another place, to the look of `components::tabs`.
-use super::brush::{Wall, START};
+use super::brush::{Wall, MIDDLE, START};
 use super::controls::{focus_ring, say, warmth};
 use super::core::{id, Core, Id, Kind, ShownAt};
-use super::explorer::picture;
 use super::flow::{Flow, Way};
 use super::icons;
 use super::menu;
@@ -15,7 +14,8 @@ use crate::components::tabs::{
     CLOSE_SLOT, DIRTY_SLOT, HORIZONTAL_TAB_RAIL_HEIGHT as HEIGHT, MARK_SIZE, MARK_SLOT,
     TAB_MAX_WIDTH, TAB_MIN_WIDTH, TAB_PAD, TOP_ACCENT,
 };
-use crate::design::icons::Icon;
+use crate::design::file_icons::FileMark;
+use crate::design::icons::{no_icons, Icon};
 use crate::design::{palette, typography::Token};
 use crate::surface::{Point, Rect};
 
@@ -154,7 +154,14 @@ impl Rail<'_, '_> {
         if let Some(mark) = tab.mark {
             let at = Point::new(x + MARK_SIZE / 2.0, middle);
             let place = Rect::centered(at, MARK_SIZE, MARK_SIZE);
-            picture(&brush, place, mark, mark.color(pal));
+            match mark.mark {
+                // Letters are as large as the name here, larger than in a tree.
+                FileMark::Badge(_) if no_icons() => {}
+                FileMark::Badge(badge) => {
+                    brush.text(at, MIDDLE, Token::Control, badge, mark.color(pal));
+                }
+                FileMark::Icon(icon) => icons::draw(&brush, place, icon, mark.color(pal)),
+            }
             x += MARK_SLOT;
         }
         if tab.dirty {

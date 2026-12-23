@@ -704,6 +704,8 @@ impl Ui<'_> {
     }
     /// The room left below. In a row it is the height left below the row's top,
     /// not the row's own height, which is known only once its parts are placed.
+    /// A part that scrolls has no end, so there it is what is left of what can
+    /// be seen of it before it is scrolled.
     pub fn height(&self) -> f32 {
         self.0.left().1
     }
@@ -723,7 +725,9 @@ impl Ui<'_> {
     pub fn beside(&mut self, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::Beside, draw);
     }
-    /// A row of a set size, its parts centred on its height.
+    /// A row in a room of this size, its parts centred on its height. It ends
+    /// where its last part does, so what comes after it moves with its content;
+    /// [`Ui::region`] keeps the whole size.
     pub fn line(&mut self, width: f32, height: f32, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::Line(width, height), draw);
     }
@@ -844,7 +848,8 @@ impl Ui<'_> {
         self.nest(Nest::Keyed(key), draw);
     }
     /// `count` rows of one height, `gap` apart, in a part that scrolls. Only
-    /// the ones in view are drawn, so the list may be as long as it likes.
+    /// the ones in view are drawn, so the list may be as long as it likes. A row
+    /// with more or less in it than fits is still `height` tall.
     pub fn rows(
         &mut self,
         height: f32,

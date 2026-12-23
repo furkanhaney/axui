@@ -29,7 +29,7 @@ pub struct Flow {
     /// its middle. Down a page, where across the room a part goes.
     pub level: f32,
     /// Whether a row goes on below when it is full.
-    wraps: bool,
+    pub wraps: bool,
     /// The corner the next part starts from.
     at: Point,
     /// Whether the line being filled is still empty.

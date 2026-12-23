@@ -1836,6 +1836,128 @@ mod desktop {
         }
     }
 
+    /// Where each text of a frame is, by its words.
+    fn written(output: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
+        let text = |shape: &egui::Shape| match shape {
+            egui::Shape::Text(t) => Some((
+                t.galley.text().to_owned(),
+                t.galley.rect.translate(t.pos.to_vec2()),
+            )),
+            _ => None,
+        };
+        output
+            .shapes
+            .iter()
+            .filter_map(|s| text(&s.shape))
+            .collect()
+    }
+
+    #[test]
+    fn a_key_moves_nothing_and_a_row_keeps_its_height() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut tops = Vec::new();
+        for keyed in [false, true] {
+            let draw = |ui: &mut Ui<'_>| {
+                for name in ["one", "two"] {
+                    let mut line = |ui: &mut Ui<'_>| {
+                        // A row that leaves no space after it, and one that does.
+                        ui.list_item_with(axui::design::icons::Icon::File, name, false);
+                        ui.label("beside");
+                    };
+                    if keyed {
+                        ui.keyed(name, line);
+                    } else {
+                        line(ui);
+                    }
+                }
+                ui.rows(30., 5., 3, |ui, row| {
+                    ui.label(&format!("row {row}"));
+                    if row == 0 {
+                        ui.label("and more than fits");
+                        ui.label("in one row");
+                    }
+                });
+            };
+            let out = written(&frame(&ctx, Vec::new(), draw, true));
+            tops.push(out.iter().map(|(_, rect)| rect.top()).collect::<Vec<_>>());
+            let row = |name: &str| out.iter().find(|(words, _)| words == name).unwrap().1;
+            assert_eq!(row("row 1").top() - row("row 0").top(), 35.);
+            assert_eq!(row("row 2").top() - row("row 1").top(), 35.);
+        }
+        assert_eq!(tops[0], tops[1]);
+    }
+
+    #[test]
+    fn a_tables_rows_are_as_high_as_it_was_told() {
+        use axui::components::table::{Column, SortValue, Table};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut out = Vec::new();
+        for _ in 0..3 {
+            let draw = |ui: &mut Ui<'_>| {
+                let table = Table::new("t", vec![Column::new("A", 80.)]).row_height(28.);
+                ui.table(
+                    table,
+                    4,
+                    |row, _| SortValue::from(row),
+                    |ui, row, _| ui.label(&format!("row {row}")),
+                );
+                ui.label("below");
+            };
+            out = written(&frame(&ctx, Vec::new(), draw, true));
+        }
+        let tops: Vec<f32> = out
+            .iter()
+            .filter(|(words, _)| words.starts_with("row"))
+            .map(|(_, rect)| rect.top())
+            .collect();
+        assert_eq!(tops.len(), 4);
+        assert!(tops.windows(2).all(|w| w[1] - w[0] == 28.), "{tops:?}");
+    }
+
+    #[test]
+    fn a_document_wraps_only_when_asked_and_its_tabs_line_up() {
+        use axui::app::hosted::{Caret, Document};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let long = "word ".repeat(60);
+        let mut text = format!("{long}\na\t1\nabc\t2\n\t3\n\t\t4");
+        let mut rows = Vec::new();
+        for wrap in [true, false] {
+            let mut stops = Vec::new();
+            for _ in 0..2 {
+                let mut caret = Caret::default();
+                let shown = Document::new("page", "Notes", 15.).wrap(wrap);
+                let draw = |ui: &mut Ui<'_>| {
+                    ui.document(shown, &mut text, &mut caret);
+                };
+                let out = frame(&ctx, Vec::new(), draw, true);
+                for shape in &out.shapes {
+                    let egui::Shape::Text(text) = &shape.shape else {
+                        continue;
+                    };
+                    rows.push((wrap, text.galley.rows.len()));
+                    let last = |row: &egui::epaint::text::PlacedRow| {
+                        row.glyphs.last().map_or(0., |glyph| glyph.pos.x)
+                    };
+                    let tail = text.galley.rows.len() - 4;
+                    stops = text.galley.rows[tail..].iter().map(last).collect();
+                }
+            }
+            let near = |a: f32, b: f32| (a - b).abs() < 1.;
+            assert!(
+                near(stops[0], stops[1]) && near(stops[1], stops[2]),
+                "{stops:?}"
+            );
+            assert!(near(stops[3], 2. * stops[2]), "{stops:?}");
+        }
+        assert!(
+            rows.iter().all(|&(wrap, rows)| wrap == (rows > 5)),
+            "{rows:?}"
+        );
+    }
+
     #[test]
     fn a_stacked_chart_says_which_band_is_pointed_at() {
         use axui::components::chart::{ChartSpec, Series};
@@ -1855,12 +1977,26 @@ mod desktop {
             compact: false,
             x_ticks: None,
         };
-        let mut seen = Vec::new();
-        for y in [172., 172., 60., 60.] {
+        let meshes = |out: &egui::FullOutput| -> Vec<egui::Color32> {
+            let color = |shape: &egui::Shape| match shape {
+                // Not the letters, which are laid over them.
+                egui::Shape::Mesh(mesh) if mesh.vertices.len() > 90 => Some(mesh.vertices[0].color),
+                _ => None,
+            };
+            let all = out.shapes.iter();
+            all.filter_map(|shape| color(&shape.shape)).collect()
+        };
+        let (mut seen, mut fills) = (Vec::new(), Vec::new());
+        for y in [290., 172., 172., 60., 60.] {
             let moved = vec![Event::PointerMoved(Pos2::new(200., y))];
             let draw = |ui: &mut Ui<'_>| seen.push(ui.chart(200., true, &spec));
-            let _ = frame(&ctx, moved, draw, true);
+            fills.push(meshes(&frame(&ctx, moved, draw, true)));
         }
+        // Left alone, no band is greyed. Pointed at one, the other is.
+        assert_eq!(fills[0].len(), 2);
+        assert_eq!((fills[2][0], fills[4][1]), (fills[0][0], fills[0][1]));
+        assert_ne!((fills[2][1], fills[4][0]), (fills[0][1], fills[0][0]));
+        seen.remove(0);
         assert_eq!((seen[1].series, seen[1].value), (Some(0), Some(10.)));
         assert_eq!((seen[3].series, seen[3].value), (Some(1), Some(30.)));
         assert_eq!(seen[3].room.height, 200.);

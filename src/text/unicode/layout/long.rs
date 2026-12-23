@@ -1,6 +1,6 @@
 //! Long texts: an edit that shapes only the paragraphs it touched, a place in
 //! a text of which only a part is shaped, and where a stretch of it is.
-use super::{cosmic_text, paragraphs, Layout, LayoutOptions, Look, TextSystem};
+use super::{apart, cosmic_text, paragraphs, Layout, LayoutOptions, Look, TextSystem};
 use crate::text::unicode::Presentation;
 use cosmic_text::{
     Attrs, AttrsList, BufferLine, CacheKeyFlags, Color, Family, LineEnding, Metrics, Scroll,
@@ -31,7 +31,10 @@ pub(super) fn inked(
             let mut own = attrs.clone().color(Color::rgb(r, g, b));
             if let Some(size) = look.mono {
                 let metrics = Metrics::new(size, height);
-                own = own.family(Family::Monospace).metrics(metrics);
+                own = own
+                    .family(Family::Monospace)
+                    .font_features(apart())
+                    .metrics(metrics);
             } else if look.strong {
                 own = own.weight(Weight::SEMIBOLD);
             }

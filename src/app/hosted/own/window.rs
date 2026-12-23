@@ -116,12 +116,25 @@ fn hover() -> Option<Point> {
     Some(Point::new(x.trim().parse().ok()?, y.trim().parse().ok()?))
 }
 
-fn attributes(spec: &AppSpec, harness: &Harness) -> WindowAttributes {
+/// An app's own size, or as much of it as the largest screen has room for.
+fn fitting(events: &ActiveEventLoop, [width, height]: [f32; 2]) -> [f32; 2] {
+    let area = |size: &LogicalSize<f32>| size.width * size.height;
+    let screens = events
+        .available_monitors()
+        .map(|screen| screen.size().to_logical::<f32>(screen.scale_factor()));
+    match screens.max_by(|a, b| area(a).total_cmp(&area(b))) {
+        // Some systems do not say how large a screen is.
+        Some(screen) if area(&screen) > 0.0 => [width.min(screen.width), height.min(screen.height)],
+        _ => [width, height],
+    }
+}
+
+fn attributes(spec: &AppSpec, harness: &Harness, size: [f32; 2]) -> WindowAttributes {
     let logical = |[width, height]: [f32; 2]| LogicalSize::new(width, height);
     let mut window = Window::default_attributes()
         .with_title(spec.name)
         .with_inner_size(harness.size.map_or(
-            Size::Logical(logical(spec.size).cast()),
+            Size::Logical(logical(size).cast()),
             // A harness counts pixels, so its picture has the size it asked for.
             |[width, height]| PhysicalSize::new(width as u32, height as u32).into(),
         ))
@@ -462,7 +475,8 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
         if self.view.is_some() {
             return;
         }
-        match View::open(events, attributes(&self.spec, &self.harness)) {
+        let size = fitting(events, self.spec.size);
+        match View::open(events, attributes(&self.spec, &self.harness, size)) {
             Ok(view) => self.view = Some(view),
             Err(error) => return self.fail(events, error),
         }

@@ -12,8 +12,6 @@ use std::rc::Rc;
 /// The most the layout engine takes, in physical pixels.
 pub const WIDEST: f32 = 4096.0;
 pub const TALLEST: f32 = 2048.0;
-/// How far apart the places are that Tab goes to, in spaces.
-const TABS: u16 = 4;
 /// Runs kept before those the last frame did not use are dropped.
 const KEPT: usize = 512;
 
@@ -120,7 +118,7 @@ impl Text {
         let metrics = [&fonts[0], &fonts[4]].map(|bytes| height(bytes));
         let extra = extra.iter().map(|bytes| bytes.to_vec());
         Self {
-            system: TextSystem::new(fonts.into_iter().chain(extra)).with_tabs(TABS),
+            system: TextSystem::new(fonts.into_iter().chain(extra)).unjoined(),
             runs: HashMap::new(),
             frame: 0,
             metrics,
@@ -366,7 +364,7 @@ impl Text {
         #[cfg(feature = "cjk")]
         if let Some((bytes, _)) = crate::design::typography::system_cjk_font() {
             let fonts = crate::text::controls::bundled_fonts();
-            self.system = TextSystem::new(fonts.into_iter().chain([bytes.clone()])).with_tabs(TABS);
+            self.system = TextSystem::new(fonts.into_iter().chain([bytes.clone()])).unjoined();
             return true;
         }
         false

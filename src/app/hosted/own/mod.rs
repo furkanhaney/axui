@@ -58,6 +58,8 @@ mod keys;
 mod level;
 mod list;
 mod listing;
+#[cfg(test)]
+mod listing_tests;
 mod lists;
 mod marks;
 mod menu;
