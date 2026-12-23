@@ -1101,7 +1101,9 @@ fn texture_of(ctx: &egui::Context, image: &Image) -> egui::TextureHandle {
     match texture {
         Some((_, texture)) => texture,
         None => {
-            let pixels = color_image(image);
+            let most = ctx.input(|i| i.max_texture_side);
+            let (size, pixels) = image.within(most);
+            let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
             let options = if image.is_crisp() {
                 egui::TextureOptions {
                     magnification: egui::TextureFilter::Nearest,

@@ -190,3 +190,17 @@ fn a_menu_opens_where_the_board_was_clicked_and_goes_away() {
         assert_eq!(bench.app().state.chosen, ["split"]);
     });
 }
+
+#[test]
+fn a_picture_too_large_for_the_card_is_shown_all_the_same() {
+    use crate::app::hosted::Image;
+    on_each(|setup| {
+        let image = Image::new(40_000, 2, [90, 90, 90, 255].repeat(80_000)).expect("it fits");
+        let bench = setup().page(image, |image, ctx| {
+            ctx.body(false, |ui| ui.image_at(BOARD, image));
+        });
+        let shown = bench.pictures();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].rect, BOARD);
+    });
+}
