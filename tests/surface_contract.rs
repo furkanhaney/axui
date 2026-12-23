@@ -1860,7 +1860,7 @@ mod desktop {
         for keyed in [false, true] {
             let draw = |ui: &mut Ui<'_>| {
                 for name in ["one", "two"] {
-                    let mut line = |ui: &mut Ui<'_>| {
+                    let line = |ui: &mut Ui<'_>| {
                         // A row that leaves no space after it, and one that does.
                         ui.list_item_with(axui::design::icons::Icon::File, name, false);
                         ui.label("beside");
