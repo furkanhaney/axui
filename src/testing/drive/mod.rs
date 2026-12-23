@@ -74,7 +74,12 @@ pub fn context() -> egui::Context {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     #[cfg(feature = "app")]
-    crate::app::runtime::install(&crate::app::runtime::AppSpec::default(), &ctx);
+    {
+        // The runner follows the system's language; a test has chosen its own.
+        let lang = crate::text::strings::lang();
+        crate::app::runtime::install(&crate::app::runtime::AppSpec::default(), &ctx);
+        crate::text::strings::set_lang(lang);
+    }
     #[cfg(not(feature = "app"))]
     {
         crate::design::typography::install_fonts(&ctx);

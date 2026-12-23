@@ -81,6 +81,24 @@ fn it_presses_types_and_reads_back() {
     assert_eq!(bench.part("Bold").on, Some(true));
     assert!(bench.app().bold);
 
+    let ring = bench.focused().unwrap().rect;
+    let near = |a: f32, b: f32| (a - b).abs() < 6.0;
+    let lines = bench.painted().iter().filter(|b| b.line.is_some());
+    assert!(lines
+        .clone()
+        .any(|b| near(b.rect.x, ring.x) && near(b.rect.y, ring.y)));
+    crate::testing::accessibility::assert_every_control_named(bench.tree(), "notes");
+
+    bench.press("Title");
+    let field = bench.part("Title");
+    bench.at_once(|bench| {
+        bench.type_text("ab");
+        bench.key(Shortcut::Plain, Key::ArrowLeft);
+        bench.type_text("c");
+    });
+    assert_eq!(bench.app().title, "acb");
+    assert!(bench.part("Title").is(&field) && !bench.part("Bold").is(&field));
+
     bench.press("Copy 0");
     assert_eq!(bench.copied(), Some("Tea"));
     assert_eq!(bench.did(), [Did::Copied("Tea".into())]);
@@ -112,6 +130,12 @@ fn a_window_has_its_bar_and_closes_unless_the_app_objects() {
     assert_eq!(bench.app().kept, [""; 0]);
     bench.activate();
     assert_eq!(bench.app().woken, 1);
+    bench.deactivate();
+    assert_eq!(bench.app().woken, 1);
+    assert!(
+        bench.next_frame() > Some(Duration::ZERO),
+        "the bar looks at settings"
+    );
     bench.did();
     bench.ask_to_close();
     assert_eq!(bench.did(), [Did::Closed]);
@@ -162,6 +186,8 @@ fn a_part_alone_is_dragged_scrolled_and_pressed_out_of_sight() {
     assert!(bench.part("Last").rect.y > 200.0);
     bench.press("Last");
     assert_eq!(bench.app().state.1, 1);
+    let missing = bench.missing_letters(crate::design::typography::Token::Body, "aé \u{E123}");
+    assert_eq!(missing, ['\u{E123}']);
     let below = bench.part("Last").rect.y;
     bench.wheel(0.0, 300.0);
     assert!(bench.part("Last").rect.y > below + 100.0);

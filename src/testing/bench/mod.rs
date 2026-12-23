@@ -22,11 +22,15 @@ mod tests;
 
 use crate::app::hosted::{App, Context, Host, Key, Registration, Shortcut};
 use crate::app::runtime::{AppSpec, Harness};
+use crate::design::icons::Icon;
+use crate::design::typography::Token;
 use crate::surface::{Point, Rect};
-pub use part::{Kind, Part};
+pub use crate::testing::accessibility::TreeUpdate;
+pub use part::{Kind, Painted, Part};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// What an app saved, by its keys.
 pub type Values = BTreeMap<String, String>;
@@ -54,6 +58,8 @@ pub enum Did {
     StayedOpen,
     Fullscreen(bool),
     Titled(String),
+    /// It wants a picture of itself, for a file.
+    AskedForPicture,
 }
 
 /// Words as they were drawn, and where.
@@ -90,6 +96,8 @@ enum Act {
     Drop(Vec<PathBuf>),
     /// The window got the keyboard.
     Activate,
+    /// Another window got it.
+    Deactivate,
     AskToClose,
 }
 
@@ -98,19 +106,25 @@ enum Act {
 struct Seen {
     parts: Vec<Part>,
     drawn: Vec<Drawn>,
+    painted: Vec<Painted>,
+    /// The page as it is handed to a screen reader.
+    tree: Option<TreeUpdate>,
     did: Vec<Did>,
-    /// It asked to be drawn again at once.
-    again: bool,
+    /// How soon it asked to be drawn again, if at all.
+    again: Option<Duration>,
 }
 
 /// What runs the app: one for each backend.
 trait Driver<A> {
-    fn frame(&mut self, act: Option<Act>, held: Shortcut, size: (f32, f32), now: f64) -> Seen;
+    fn frame(&mut self, acts: Vec<Act>, held: Shortcut, size: (f32, f32), now: f64) -> Seen;
     fn app(&self) -> &A;
     fn app_mut(&mut self) -> &mut A;
     fn save(&mut self) -> Values;
     fn menu(&mut self, id: &str);
     fn menus(&self) -> Vec<String>;
+    fn dirty(&self) -> bool;
+    fn mark(&self) -> Option<Icon>;
+    fn has_letter(&self, style: Token, letter: char) -> bool;
 }
 
 /// How a [`Bench`] is set up. Say what the app needs, then start it.
@@ -203,6 +217,8 @@ pub struct Bench<A> {
     now: f64,
     seen: Seen,
     did: Vec<Did>,
+    /// What has happened so far in a frame of [`Bench::at_once`].
+    gathered: Option<Vec<Act>>,
 }
 
 impl<A> Bench<A> {
@@ -214,6 +230,7 @@ impl<A> Bench<A> {
             now: 0.0,
             seen: Seen::default(),
             did: Vec::new(),
+            gathered: None,
         };
         bench.settle();
         bench
@@ -228,7 +245,7 @@ impl<A> Bench<A> {
 
     /// Draws one frame.
     pub fn step(&mut self) {
-        self.act(None);
+        self.show(Vec::new());
     }
     /// Draws `count` frames.
     pub fn steps(&mut self, count: usize) {
@@ -239,10 +256,13 @@ impl<A> Bench<A> {
     /// Draws until the page stops asking for more frames, within reason.
     /// Everything that acts on the page ends with this.
     pub fn settle(&mut self) {
+        if self.gathered.is_some() {
+            return;
+        }
         let (least, most) = SETTLE;
         for count in 1..=most {
             self.step();
-            if count >= least && !self.seen.again {
+            if count >= least && self.settled() {
                 break;
             }
         }
@@ -256,19 +276,34 @@ impl<A> Bench<A> {
                 self.settle();
                 return;
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(5));
         }
         panic!("waited in vain for {what}");
     }
-    fn act(&mut self, act: Option<Act>) {
+    /// All that `act` does happens within one frame, as when the person is
+    /// faster than the screen. Nothing it does can be seen before it ends.
+    pub fn at_once(&mut self, act: impl FnOnce(&mut Self)) {
+        self.gathered = Some(Vec::new());
+        act(self);
+        let acts = self.gathered.take().unwrap_or_default();
+        self.show(acts);
+        self.settle();
+    }
+    fn act(&mut self, act: Act) {
+        match &mut self.gathered {
+            Some(acts) => acts.push(act),
+            None => self.show(vec![act]),
+        }
+    }
+    fn show(&mut self, acts: Vec<Act>) {
         self.now += PACE;
-        let mut seen = self.driver.frame(act, self.held, self.size, self.now);
+        let mut seen = self.driver.frame(acts, self.held, self.size, self.now);
         self.did.append(&mut seen.did);
         self.seen = seen;
     }
     fn acts(&mut self, acts: impl IntoIterator<Item = Act>) {
         for act in acts {
-            self.act(Some(act));
+            self.act(act);
         }
         self.settle();
     }
@@ -319,6 +354,18 @@ impl<A> Bench<A> {
     pub fn drawn(&self) -> &[Drawn] {
         &self.seen.drawn
     }
+    /// Every box painted on the page, from the back to the front.
+    pub fn painted(&self) -> &[Painted] {
+        &self.seen.painted
+    }
+    /// The page as a screen reader gets it, for the checks in
+    /// [`accessibility`](crate::testing::accessibility).
+    pub fn tree(&self) -> &TreeUpdate {
+        self.seen
+            .tree
+            .as_ref()
+            .expect("every frame describes itself")
+    }
     /// Whether `words` can be seen somewhere, in one run of text.
     pub fn shows(&self, words: &str) -> bool {
         let mut seen = self.drawn().iter().filter(|drawn| drawn.seen());
@@ -346,8 +393,12 @@ impl<A> Bench<A> {
     /// Gives the part called `name` the keyboard.
     #[track_caller]
     pub fn focus(&mut self, name: &str) {
-        let own = self.part(name).own;
-        self.acts([Act::Focus(own)]);
+        let part = self.part(name);
+        self.focus_part(&part);
+    }
+    /// Gives a part that was looked up the keyboard.
+    pub fn focus_part(&mut self, part: &Part) {
+        self.acts([Act::Focus(part.own)]);
     }
     /// Scrolls the part called `name` into view.
     #[track_caller]
@@ -378,11 +429,11 @@ impl<A> Bench<A> {
     }
     /// Two clicks as one.
     pub fn double_click(&mut self, at: Point) {
-        self.act(Some(Act::Point(at)));
+        self.act(Act::Point(at));
         // As fast as a person's, whatever a frame lasts.
         for down in [true, false, true, false] {
             self.now -= PACE * 0.9;
-            self.act(Some(Act::Button(Mouse::Main, down)));
+            self.act(Act::Button(Mouse::Main, down));
         }
         self.settle();
     }
@@ -403,13 +454,13 @@ impl<A> Bench<A> {
     }
     /// Drags from one place to another, by way of some between.
     pub fn drag(&mut self, from: Point, to: Point) {
-        self.act(Some(Act::Point(from)));
-        self.act(Some(Act::Button(Mouse::Main, true)));
+        self.act(Act::Point(from));
+        self.act(Act::Button(Mouse::Main, true));
         for step in 1..=4 {
             let part = step as f32 / 4.0;
             let (x, y) = (to.x - from.x, to.y - from.y);
             let at = Point::new(from.x + x * part, from.y + y * part);
-            self.act(Some(Act::Point(at)));
+            self.act(Act::Point(at));
         }
         self.acts([Act::Button(Mouse::Main, false)]);
     }
@@ -455,6 +506,18 @@ impl<A> Bench<A> {
     pub fn activate(&mut self) {
         self.acts([Act::Activate]);
     }
+    /// Another window comes to the front. This one is still drawn.
+    pub fn deactivate(&mut self) {
+        self.acts([Act::Deactivate]);
+    }
+    /// Whether the page stopped asking for frames, or [`Self::settle`] gave up.
+    pub fn settled(&self) -> bool {
+        self.seen.again != Some(Duration::ZERO)
+    }
+    /// How soon the page wants its next frame, if nothing happens before.
+    pub fn next_frame(&self) -> Option<Duration> {
+        self.seen.again
+    }
     /// The person closes the window. [`Self::did`] says what came of it.
     pub fn ask_to_close(&mut self) {
         self.acts([Act::AskToClose]);
@@ -482,6 +545,20 @@ impl<A> Bench<A> {
     /// have no name.
     pub fn menus(&self) -> Vec<String> {
         self.driver.menus()
+    }
+    /// The letters of `text` that no font at hand can draw in this style.
+    pub fn missing_letters(&self, style: Token, text: &str) -> Vec<char> {
+        let letters = text.chars().filter(|letter| !letter.is_whitespace());
+        let missing = letters.filter(|letter| !self.driver.has_letter(style, *letter));
+        missing.collect()
+    }
+    /// Whether a host would say that closing the app loses something.
+    pub fn dirty(&self) -> bool {
+        self.driver.dirty()
+    }
+    /// The picture beside the menus, if the app has its own.
+    pub fn mark(&self) -> Option<Icon> {
+        self.driver.mark()
     }
     /// Chooses from the app's menus by the name it goes by, not by its label.
     pub fn choose(&mut self, id: &str) {
