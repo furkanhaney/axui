@@ -7,7 +7,7 @@ use crate::design::palette::Color;
 use crate::design::typography::{FamilyRole, RealWeight, Token};
 use crate::surface::{Point, Rect, Side};
 use crate::text::backend::Align;
-use crate::text::unicode::{Layout, LayoutOptions, Look, Presentation, TextSystem};
+use crate::text::unicode::{Layout, LayoutOptions, Look, Presentation, Row, TextSystem};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::ops::Range;
@@ -89,6 +89,9 @@ pub struct Run {
     pub cut: bool,
     /// Its face has no picture for some of it.
     pub missing: bool,
+    /// Its rows letter by letter, in points from its corner, made only while
+    /// somebody listens.
+    pub rows: Option<Rc<Vec<Row>>>,
 }
 impl Run {
     /// Its box with the point of it that `anchor` names on `at`.
@@ -131,6 +134,8 @@ struct Kept {
 
 pub struct Text {
     system: TextSystem,
+    /// Somebody listens, who may go through words letter by letter.
+    heard: bool,
     runs: HashMap<Key, Kept>,
     frame: u64,
     /// Ascent and descent for a size of 1: the interface face, then mono.
@@ -150,6 +155,7 @@ impl Text {
         let metrics = [&fonts[0], &fonts[4]].map(|bytes| height(bytes));
         Self {
             system: TextSystem::new(fonts).unjoined(),
+            heard: false,
             runs: HashMap::new(),
             frame: 0,
             metrics,
@@ -159,8 +165,13 @@ impl Text {
         }
     }
 
-    /// Call once a frame.
-    pub fn next_frame(&mut self) {
+    /// Call once a frame. `heard` is whether somebody listens.
+    pub fn next_frame(&mut self, heard: bool) {
+        if heard && !self.heard {
+            // The ones made so far have no rows.
+            self.runs.clear();
+        }
+        self.heard = heard;
         if self.runs.len() > KEPT {
             let last = self.frame;
             self.runs.retain(|_, kept| kept.used == last);
@@ -273,6 +284,11 @@ impl Text {
             // Its rows stand in the whole width, so that is how wide it is.
             width = options.width;
         }
+        // Of one with a box for some letter, the rows would say the box.
+        let rows = (self.heard && unknown.is_empty()).then(|| {
+            let rows = layout.rows(0.0, usize::MAX).into_iter();
+            Rc::new(rows.map(|row| row.in_points(scale)).collect())
+        });
         let image = layout.text_image(system, asked(light));
         let missing = !unknown.is_empty();
         // The engine centres letters in a line taller than they are and cuts
@@ -291,6 +307,7 @@ impl Text {
             corner: (image.origin[0] as i32, image.origin[1] as i32 - drawn),
             cut: image.clipped || height >= TALLEST,
             missing,
+            rows,
         });
         let used = self.frame;
         let kept = Kept {
@@ -546,10 +563,10 @@ mod tests {
         for i in 0..KEPT {
             text.run(&i.to_string(), face, None, 1.0, false);
         }
-        text.next_frame();
+        text.next_frame(false);
         let again = text.run("kept", face, None, 1.0, false);
         assert!(Rc::ptr_eq(&first, &again));
-        text.next_frame();
+        text.next_frame(false);
         assert_eq!(text.runs.len(), 1);
     }
 

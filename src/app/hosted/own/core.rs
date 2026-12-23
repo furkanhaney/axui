@@ -478,7 +478,7 @@ impl State {
         self.tipped = self.tip.take().is_some();
         self.reveal = None;
         self.shown_at = ShownAt::Near;
-        self.text.next_frame();
+        self.text.next_frame(self.heard_out);
         self.keep_focus_in_front();
         self.take_events();
         self.take_ask();

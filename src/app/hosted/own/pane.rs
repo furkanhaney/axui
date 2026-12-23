@@ -5,8 +5,8 @@ use super::brush::Brush;
 use super::core::{id, Core, Id, Kind, Region, Response};
 use super::flow::Flow;
 use super::prose::{self, Piece};
-use super::said::Said;
-use super::text::Face;
+use super::said::{Said, Script};
+use super::text::{Face, Run};
 use crate::app::hosted::backend::Draw;
 use crate::design::palette::Color;
 use crate::surface::{Point, Rect, Side};
@@ -113,6 +113,21 @@ impl<'a> Pane<'a> {
         self.core.with(|s| s.region(region, self.clip))
     }
 
+    /// Words on the page, which are heard row by row. The run starts at `x`.
+    pub fn label(&mut self, rect: Rect, words: &str, run: &Run, x: f32) {
+        let (own, _) = self.sense(rect, Kind::Label, words, true);
+        // What was shortened is heard whole, and then its rows say too little.
+        if let Some(rows) = run.rows.as_ref().filter(|_| *run.words == *words) {
+            let script = Script {
+                rows: rows.clone(),
+                corner: (x, rect.y),
+                chosen: None,
+                chooses: false,
+            };
+            self.tell(own, |said| said.script = Some(script));
+        }
+    }
+
     /// Says more of a part that is on the page.
     pub fn tell(&self, id: Id, add: impl FnOnce(&mut Said)) {
         self.core.with(|s| s.say(id, add));
@@ -156,7 +171,7 @@ impl<'a> Pane<'a> {
             run
         };
         let rect = self.flow.place(run.width, run.height);
-        self.sense(rect, Kind::Label, words, true);
+        self.label(rect, words, &run, rect.x);
         brush.put(&run, Point::new(rect.x, rect.y), color);
     }
 }

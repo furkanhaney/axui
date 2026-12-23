@@ -1,6 +1,5 @@
 //! Text in any script, kept to one side of its room.
 use super::brush::Brush;
-use super::core::Kind;
 use super::pane::Pane;
 use super::prose::{self, Piece};
 use super::text::{Face, Run};
@@ -45,8 +44,8 @@ pub fn passage(pane: &mut Pane<'_>, passage: &Passage<'_>) {
         return;
     }
     let rect = pane.flow.place(width, run.height);
-    pane.sense(rect, Kind::Label, passage.text, true);
     let x = aside(rect, run.width, passage.side);
+    pane.label(rect, passage.text, &run, x);
     pane.brush().put(&run, Point::new(x, rect.y), ink);
 }
 

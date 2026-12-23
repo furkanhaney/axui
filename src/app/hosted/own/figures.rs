@@ -139,7 +139,7 @@ pub fn text_at(
         height: run.height,
         ..rect
     };
-    pane.sense(at, Kind::Label, words, true);
+    pane.label(at, words, &run, at.x);
     brush.put(&run, Point::new(at.x, at.y), ink);
 }
 
@@ -156,6 +156,6 @@ pub fn text_in_face(pane: &mut Pane<'_>, name: &str, style: Token, words: &str) 
         .filter(|width| width.is_finite());
     let Some(run) = lay(wrap) else { return };
     let rect = pane.flow.place(run.width, run.height);
-    pane.sense(rect, Kind::Label, words, true);
+    pane.label(rect, words, &run, rect.x);
     brush.put(&run, Point::new(rect.x, rect.y), palette::current().fg);
 }

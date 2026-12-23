@@ -243,3 +243,31 @@ fn only_what_changed_is_told() {
     let all = bench.core.with(|s| first.news(s, "Page")).nodes.len();
     assert!(all > 200);
 }
+
+#[test]
+fn a_label_that_wraps_is_read_row_by_row() {
+    let words = "Many words on the first row and then a few more";
+    let mut bench = bench();
+    for _ in 0..2 {
+        bench.page(&[], false, |ui| {
+            ui.region(200.0, 200.0, |ui| ui.centered(|ui| ui.label(words)));
+        });
+    }
+    let tree = heard(&bench);
+    let (id, all) = rows(&tree, words);
+    assert!(all.len() > 1);
+    assert_eq!(self::words(&all), words);
+    // It is read, and nothing of it is chosen.
+    assert!(!get(&tree, id).supports_action(Action::SetTextSelection));
+    let wide = get(&tree, id).bounds().expect("a place").width();
+    let mut below = 0.0;
+    for (_, row) in &all {
+        let place = row.bounds().expect("a place");
+        let spots = row.character_positions().expect("places");
+        assert_eq!(spots.len(), row.character_lengths().len());
+        // Centred, so as far in at one side as at the other.
+        assert!((place.x0 + place.x1 - wide).abs() < 6.0, "{place:?} {wide}");
+        assert!(place.y0 >= below);
+        below = place.y1 - 1.0;
+    }
+}
