@@ -918,6 +918,16 @@ impl Ui<'_> {
     pub fn text_in_face(&mut self, face: &str, style: Token, s: &str) {
         self.0.text_in_face(face, style, s);
     }
+    /// A word or a figure that says how something stands ("Private", "12/12"),
+    /// in a capsule tinted with its ink. It is not pressed.
+    pub fn tag(&mut self, text: &str, ink: Ink) {
+        let size = Token::Body.spec().size;
+        let (width, height) = self.text_size(size, text);
+        self.figure(width + 16., height + 4., text, |canvas, room| {
+            canvas.fill(room, room.height / 2., ink.at(41));
+            canvas.text(room.center(), size, text, ink);
+        });
+    }
     /// What something is called, then what it is, on one line of a list.
     pub fn fact(&mut self, label: &str, value: &str) {
         self.0.fact(label, value);
