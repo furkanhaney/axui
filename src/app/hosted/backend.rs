@@ -566,6 +566,14 @@ pub trait Parts: Pictures {
         items: &[Item<'_>],
         draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
     ) -> Option<String>;
+    /// Answers whether it is open. `draw` answers whether to put it away.
+    fn drop_down(
+        &mut self,
+        id: &str,
+        width: f32,
+        button: &mut dyn FnMut(&mut dyn Parts) -> bool,
+        draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
+    ) -> bool;
     fn piece(
         &mut self,
         piece: Piece<'_>,

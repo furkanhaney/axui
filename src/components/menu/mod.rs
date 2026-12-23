@@ -695,41 +695,104 @@ pub fn context(response: &egui::Response, items: &[Item<'_>]) -> Option<String> 
     chosen
 }
 
-/// The same menu under `opener`, which opens and closes it when `pressed`.
+/// The menu `items` under `opener`, which was `pressed`. Answers the id of a chosen row.
 #[cfg(feature = "app")]
 pub(crate) fn dropped(
     opener: &egui::Response,
     pressed: bool,
     items: &[Item<'_>],
 ) -> Option<String> {
-    let (ctx, id) = (opener.ctx.clone(), opener.id.with("dropped"));
-    let from = id.with("from");
     let mut chosen = None;
+    let menu = opened_under(opener, pressed);
+    let justified = egui::Layout::top_down_justified(egui::Align::Min);
+    menu.popup(opener)
+        .kind(egui::PopupKind::Menu)
+        .layout(justified)
+        .show(|ui| walked_rows(ui, items, &mut chosen));
+    menu.leave(&opener.ctx);
+    chosen
+}
+
+/// A box under `opener`, which was `pressed`, for what `draw` shows until it answers to
+/// put the box away. Answers whether it is open.
+#[cfg(feature = "app")]
+pub(crate) fn dropped_box(
+    opener: &egui::Response,
+    pressed: bool,
+    width: f32,
+    draw: impl FnOnce(&mut Ui) -> bool,
+) -> bool {
+    let menu = opened_under(opener, pressed);
+    let ctx = &opener.ctx;
+    menu.popup(opener).width(width).show(|ui| {
+        let layer = ui.layer_id();
+        if draw(ui) {
+            ui.close();
+        }
+        if !menu.was_open && !menu.by_pointer {
+            // Opened from the keyboard, its first part has it.
+            let first = ctx.viewport(|view| {
+                let mut parts = view.this_pass.widgets.get_layer(layer);
+                let first = parts.find(|part| part.enabled && part.sense.is_focusable());
+                first.map(|part| part.id)
+            });
+            if let Some(first) = first {
+                ctx.memory_mut(|memory| memory.request_focus(first));
+            }
+        }
+    });
+    menu.leave(ctx);
+    egui::Popup::is_id_open(ctx, menu.id)
+}
+
+/// What is open, or opens now, under a button.
+#[cfg(feature = "app")]
+struct Under {
+    id: Id,
+    pressed: bool,
+    was_open: bool,
+    by_pointer: bool,
+}
+
+#[cfg(feature = "app")]
+fn opened_under(opener: &egui::Response, pressed: bool) -> Under {
+    let (ctx, id) = (&opener.ctx, opener.id.with("dropped"));
     if pressed {
         let focused = ctx.memory(egui::Memory::focused);
-        ctx.data_mut(|data| data.insert_temp(from, focused));
+        ctx.data_mut(|data| data.insert_temp(id.with("from"), focused));
     }
-    let was_open = egui::Popup::is_id_open(&ctx, id);
-    let toggle = pressed.then_some(egui::SetOpenCommand::Toggle);
-    egui::Popup::from_response(opener)
-        .id(id)
-        .kind(egui::PopupKind::Menu)
-        .layout(egui::Layout::top_down_justified(egui::Align::Min))
-        .open_memory(toggle)
-        .gap(2.0)
-        .style(popup_style)
-        .frame(popup_frame())
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| walked_rows(ui, items, &mut chosen));
-    let by_keyboard = !ctx.input(|i| i.pointer.any_click());
-    if was_open && by_keyboard && !egui::Popup::is_id_open(&ctx, id) {
-        // The keyboard goes back to where it opened the menu.
+    Under {
+        id,
+        pressed,
+        was_open: egui::Popup::is_id_open(ctx, id),
+        by_pointer: ctx.input(|i| i.pointer.any_click()),
+    }
+}
+#[cfg(feature = "app")]
+impl Under {
+    fn popup<'a>(&self, opener: &'a egui::Response) -> egui::Popup<'a> {
+        let toggle = self.pressed.then_some(egui::SetOpenCommand::Toggle);
+        egui::Popup::from_response(opener)
+            .id(self.id)
+            .open_memory(toggle)
+            // The box itself is no stop for Tab.
+            .sense(egui::Sense::hover())
+            .gap(2.0)
+            .style(popup_style)
+            .frame(popup_frame())
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+    }
+    /// The keyboard goes back to where it opened the menu, once it is put away.
+    fn leave(&self, ctx: &egui::Context) {
+        if !self.was_open || self.by_pointer || egui::Popup::is_id_open(ctx, self.id) {
+            return;
+        }
+        let from = self.id.with("from");
         let held: Option<Option<egui::Id>> = ctx.data(|data| data.get_temp(from));
         if let Some(held) = held.flatten() {
             ctx.memory_mut(|memory| memory.request_focus(held));
         }
     }
-    chosen
 }
 
 /// How tall a menu grows before it scrolls.

@@ -1,10 +1,13 @@
 //! A menu's rows, under the bar or a button, or where a part was right-clicked.
+use super::brush::Brush;
 use super::core::{id, layer, Core, Id, Kind, Response};
 use super::flow::Flow;
 use super::menu_rows::Open;
 use super::pane::Pane;
+use crate::app::hosted::backend::Parts;
 use crate::app::hosted::{Key, Shortcut};
 use crate::components::menu::Item;
+use crate::design::{geometry::Radius, palette};
 use crate::surface::{Point, Rect};
 use std::time::Duration;
 
@@ -134,6 +137,25 @@ pub fn dropped(
     opener: Option<(Id, Rect)>,
     items: &[Item<'_>],
 ) -> Option<String> {
+    let below = below(core, own, pressed, opener)?;
+    if pressed {
+        opened(core, own);
+    }
+    shown(core, own, below, items)
+}
+
+/// What a menu drops from: the first thing that can be pressed among those
+/// drawn after `known` of them.
+pub fn opener(core: &Core, known: usize) -> Option<(Id, Rect)> {
+    core.with(|s| {
+        let mut new = s.regions.iter().skip(known);
+        let found = new.find(|region| region.kind == Kind::Button);
+        found.map(|region| (region.id, region.whole))
+    })
+}
+
+/// Where `own` drops from, if it is open once the button was `pressed` or not.
+fn below(core: &Core, own: Id, pressed: bool, opener: Option<(Id, Rect)>) -> Option<Rect> {
     let (part, rect) = opener?;
     let was = core.with(|s| s.context.is_some_and(|(on, _)| on == own));
     let open = was != pressed;
@@ -144,17 +166,76 @@ pub fn dropped(
             s.again(Duration::ZERO);
         }
     });
-    if pressed && open {
-        opened(core, own);
-    }
-    if !open {
-        return None;
-    }
-    let below = Rect {
-        height: rect.height + 2.0,
-        ..rect
+    let height = rect.height + 2.0;
+    open.then_some(Rect { height, ..rect })
+}
+
+/// A box under the part at `opener` for what `draw` shows until it answers to put
+/// the box away. Answers whether it is open.
+pub fn dropped_box(
+    core: &Core,
+    own: Id,
+    pressed: bool,
+    opener: Option<(Id, Rect)>,
+    width: f32,
+    draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
+) -> bool {
+    let Some(from) = below(core, own, pressed, opener) else {
+        return false;
     };
-    shown(core, own, below, items)
+    let window = core.with(|s| s.window());
+    let mut done = false;
+    core.on_layer(layer::MENU, || {
+        let pane = Pane::new(core, own, Flow::down(window), true);
+        let beside = pane.sense_as(id(own, "beside"), window, Kind::Ground, "", false);
+        // The press that opened it is not one beside it.
+        done = !pressed && (beside.held.is_some() || beside.activated());
+        let known = core.with(|s| s.measured(own).map(|sizes| sizes[0]));
+        let height = known.unwrap_or(0.0);
+        let width = width + 2.0 * PAD;
+        let under = from.bottom() + height + PAD <= window.height || from.y < height;
+        let rect = Rect {
+            x: from.x.min(window.width - width - PAD).max(0.0),
+            y: if under {
+                from.bottom()
+            } else {
+                from.y - height
+            },
+            width,
+            height,
+        };
+        pane.sense_as(id(own, "ground"), rect, Kind::Ground, "", false);
+        let (brush, pal) = (Brush::new(core, window), palette::current());
+        let radius = Radius::Inset.pt();
+        brush.fill(rect, radius, pal.panel);
+        brush.outline(rect, radius, 1.0, pal.edge);
+        let room = Rect {
+            height: f32::INFINITY,
+            ..rect.inset(PAD)
+        };
+        let first = core.with(|s| s.regions.len());
+        let content = pane.inner(id(own, "content"), Flow::down(room), &mut |parts| {
+            done |= draw(parts);
+        });
+        core.with(|s| {
+            s.measure(own, vec![content.used().1 + 2.0 * PAD]);
+            if pressed && !s.clicked_now() {
+                let mut new = s.regions.iter().skip(first);
+                let stop = new.find(|region| region.kind != Kind::Ground);
+                if let Some(stop) = stop.map(|region| region.id) {
+                    s.focus_on(stop);
+                }
+            }
+        });
+    });
+    done |= core.with(|s| s.take_key(&Shortcut::Plain, Key::Escape));
+    if done {
+        core.with(|s| {
+            s.context = None;
+            s.again(Duration::ZERO);
+        });
+    }
+    !done
 }
 
 /// Unless it was the pointer that opened the menu of `part`, the keyboard goes

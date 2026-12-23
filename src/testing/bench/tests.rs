@@ -593,65 +593,119 @@ fn a_button_drops_a_menu_that_the_keyboard_walks() {
 }
 
 #[test]
-fn columns_wrap_too() {
-    let bench = Setup::new().page((), |(), ctx| {
-        ctx.body(false, |ui| {
-            ui.region(330.0, 400.0, |ui| {
-                ui.wrapped(10.0, |ui| {
-                    for name in ["One", "Two", "Three", "Four", "Five", "Six", "Seven"] {
-                        ui.column(100.0, |ui| {
-                            ui.button(100.0, name);
-                            ui.label("under it");
-                        });
-                    }
-                });
-                ui.button(100.0, "After");
+fn a_box_drops_with_a_field_to_search() {
+    on_each(|setup| {
+        let mut bench = setup().page((String::new(), 0, false), |(query, chosen, open), ctx| {
+            ctx.body(false, |ui| {
+                *open = ui.drop_down(
+                    "project",
+                    240.0,
+                    |ui| ui.button(120.0, "Atlas"),
+                    |ui| {
+                        ui.enter(Entry::new("Find", 200.0), query);
+                        let picked = ui.button(120.0, "Pick");
+                        *chosen += usize::from(picked);
+                        picked
+                    },
+                );
+                ui.space(300.0);
+                ui.button(120.0, "Beside");
             });
         });
+        bench.press("Atlas");
+        assert!(bench.app().state.2);
+        bench.press("Find");
+        bench.type_text("sea");
+        assert_eq!(bench.app().state.0, "sea");
+        let (opener, pick) = (bench.part("Atlas").rect, bench.part("Pick").rect);
+        assert!(pick.y > opener.bottom());
+        bench.press("Pick");
+        assert!(!bench.app().state.2 && !bench.has("Pick"));
+        assert_eq!(bench.app().state.1, 1);
+        bench.press("Atlas");
+        bench.press("Atlas");
+        assert!(!bench.has("Pick"), "the button puts it away");
+        bench.press("Atlas");
+        let beside = bench.part("Beside").rect.center();
+        bench.click(beside);
+        assert!(!bench.has("Pick"), "a press beside puts it away");
+        // From the keyboard, all of it.
+        bench.focus("Atlas");
+        bench.key(Shortcut::Plain, Key::Enter);
+        let on = |bench: &Bench<_>| bench.focused().map(|part| part.name.clone());
+        assert_eq!(on(&bench).as_deref(), Some("Find"));
+        bench.key(Shortcut::Plain, Key::Tab);
+        assert_eq!(on(&bench).as_deref(), Some("Pick"));
+        bench.key(Shortcut::Plain, Key::Escape);
+        assert!(!bench.has("Pick"));
+        assert_eq!(on(&bench).as_deref(), Some("Atlas"));
     });
-    let at = |name: &str| bench.part(name).rect;
-    let (one, four) = (at("One"), at("Four"));
-    for (name, column) in [("Two", 1.0), ("Three", 2.0)] {
-        assert_eq!(at(name).y, one.y);
-        assert!((at(name).x - one.x - 110.0 * column).abs() < 0.1, "{name}");
-    }
-    assert_eq!(four.x, one.x);
-    let under = bench.named("under it")[0].rect;
-    assert!(four.y > under.bottom(), "{four:?} {under:?}");
-    assert_eq!((at("Six").y, at("Seven").x), (four.y, one.x));
-    assert!(at("After").y > at("Seven").bottom());
+}
+
+#[test]
+fn columns_wrap_too() {
+    on_each(|setup| {
+        let bench = setup().page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                ui.region(330.0, 400.0, |ui| {
+                    ui.wrapped(10.0, |ui| {
+                        for name in ["One", "Two", "Three", "Four", "Five", "Six", "Seven"] {
+                            ui.column(100.0, |ui| {
+                                ui.button(100.0, name);
+                                ui.label("under it");
+                            });
+                        }
+                    });
+                    ui.button(100.0, "After");
+                });
+            });
+        });
+        let at = |name: &str| bench.part(name).rect;
+        let (one, four) = (at("One"), at("Four"));
+        for (name, column) in [("Two", 1.0), ("Three", 2.0)] {
+            assert_eq!(at(name).y, one.y);
+            assert!((at(name).x - one.x - 110.0 * column).abs() < 0.1, "{name}");
+        }
+        assert_eq!(four.x, one.x);
+        let under = bench.named("under it")[0].rect;
+        assert!(four.y > under.bottom(), "{four:?} {under:?}");
+        assert_eq!((at("Six").y, at("Seven").x), (four.y, one.x));
+        assert!(at("After").y > at("Seven").bottom());
+    });
 }
 
 #[test]
 fn a_dialog_keeps_the_keyboard_and_is_heard_by_name() {
-    let mut bench = Setup::new().page((true, 0), |(asking, left), ctx| {
-        ctx.body(false, |ui| {
-            ui.button(120.0, "Behind");
-        });
-        if *asking {
-            let leave = ctx.dialog("quit", "Quit?", 300.0, |ui| {
-                ui.label("Your work is not saved.");
-                ui.button(120.0, "Save");
-                ui.button(120.0, "Discard");
+    on_each(|setup| {
+        let mut bench = setup().page((true, 0), |(asking, left), ctx| {
+            ctx.body(false, |ui| {
+                ui.button(120.0, "Behind");
             });
-            *left += usize::from(leave);
+            if *asking {
+                let leave = ctx.dialog("quit", "Quit?", 300.0, |ui| {
+                    ui.label("Your work is not saved.");
+                    ui.button(120.0, "Save");
+                    ui.button(120.0, "Discard");
+                });
+                *left += usize::from(leave);
+            }
+        });
+        let mut met = Vec::new();
+        for _ in 0..6 {
+            bench.key(Shortcut::Plain, Key::Tab);
+            met.push(bench.focused().map(|part| part.name.clone()));
+            assert_eq!(bench.focus_faults(), [], "{met:?}");
         }
+        let met: Vec<_> = met.iter().map(|name| name.as_deref()).collect();
+        let round = [Some("Dismiss"), Some("Save"), Some("Discard")];
+        assert_eq!(met, [round, round].concat());
+        let dialog = bench.part("Quit?");
+        assert_eq!(dialog.kind, Kind::Dialog);
+        let save = bench.part("Save").rect;
+        assert!(dialog.rect.contains(save.center()));
+        bench.key(Shortcut::Plain, Key::Escape);
+        assert_eq!(bench.app().state.1, 1);
     });
-    let mut met = Vec::new();
-    for _ in 0..6 {
-        bench.key(Shortcut::Plain, Key::Tab);
-        met.push(bench.focused().map(|part| part.name.clone()));
-        assert_eq!(bench.focus_faults(), [], "{met:?}");
-    }
-    let met: Vec<_> = met.iter().map(|name| name.as_deref()).collect();
-    let round = [Some("Dismiss"), Some("Save"), Some("Discard")];
-    assert_eq!(met, [round, round].concat());
-    let dialog = bench.part("Quit?");
-    assert_eq!(dialog.kind, Kind::Dialog);
-    let save = bench.part("Save").rect;
-    assert!(dialog.rect.contains(save.center()));
-    bench.key(Shortcut::Plain, Key::Escape);
-    assert_eq!(bench.app().state.1, 1);
 }
 
 #[test]

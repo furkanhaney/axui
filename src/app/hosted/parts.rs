@@ -1300,6 +1300,26 @@ impl Ui<'_> {
             draw.take().is_some_and(|draw| draw(&mut Ui(parts)))
         })
     }
+    /// What `draw` shows, `width` wide, in a box that drops from the button
+    /// `button` draws, once `button` answers that it was pressed. For a choice
+    /// that needs a search field or parts of its own; rows alone are a
+    /// [`Ui::menu`]. `draw` answers whether to put the box away; a press beside
+    /// it, Escape and the button do too. Answers whether it is open.
+    pub fn drop_down(
+        &mut self,
+        id: &str,
+        width: f32,
+        button: impl FnOnce(&mut Ui<'_>) -> bool,
+        draw: impl FnOnce(&mut Ui<'_>) -> bool,
+    ) -> bool {
+        let (mut button, mut draw) = (Some(button), Some(draw));
+        self.0.drop_down(
+            id,
+            width,
+            &mut |parts| button.take().is_some_and(|draw| draw(&mut Ui(parts))),
+            &mut |parts| draw.take().is_some_and(|draw| draw(&mut Ui(parts))),
+        )
+    }
     /// [`Ui::handle`] for one of a choice, such as the song that is playing.
     /// Show that it is `chosen` in the painting; this only says it aloud.
     pub fn handle_choice(

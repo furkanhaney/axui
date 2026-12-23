@@ -437,13 +437,21 @@ impl Parts for Pane<'_> {
         let own = super::core::id(self.id, ("menu", id));
         let known = self.core.with(|s| s.regions.len());
         let pressed = draw(self);
-        // What it drops from is the first thing there that can be pressed.
-        let opener = self.core.with(|s| {
-            let mut new = s.regions.iter().skip(known);
-            let found = new.find(|region| region.kind == Kind::Button);
-            found.map(|region| (region.id, region.whole))
-        });
+        let opener = super::menu::opener(self.core, known);
         super::menu::dropped(self.core, own, pressed, opener, items)
+    }
+    fn drop_down(
+        &mut self,
+        name: &str,
+        width: f32,
+        button: &mut dyn FnMut(&mut dyn Parts) -> bool,
+        draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
+    ) -> bool {
+        let own = super::core::id(self.id, ("drop down", name));
+        let known = self.core.with(|s| s.regions.len());
+        let pressed = button(self);
+        let opener = super::menu::opener(self.core, known);
+        super::menu::dropped_box(self.core, own, pressed, opener, width, draw)
     }
     fn piece(
         &mut self,
