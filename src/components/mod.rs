@@ -1034,6 +1034,8 @@ pub fn band_chip_named(
 
 /// The gap between a counted chip's name and its tally, shared by paint and measurement.
 pub(crate) const BAND_CHIP_COUNT_GAP: f32 = 7.0;
+/// The room at both ends of a band chip, together.
+pub(crate) const BAND_CHIP_PAD: f32 = 26.0;
 
 /// The width [`band_chip`] (and [`band_chip_named`]) will claim for this painted label.
 /// Band tenants measure BEFORE painting: the band cannot wrap, so a chip that cannot fit
@@ -1069,12 +1071,26 @@ pub fn band_chip_counted(
     count: crate::components::labels::Count<'_>,
     selected: bool,
 ) -> bool {
-    let count = count.0;
+    let heard = format!("{label} {}", count.0);
+    band_chip_of(ui, label, Some(count), &heard, selected).clicked()
+}
+
+/// A band chip with or without a count, which is heard as `heard`.
+pub(crate) fn band_chip_of(
+    ui: &mut egui::Ui,
+    label: &str,
+    count: Option<crate::components::labels::Count<'_>>,
+    heard: &str,
+    selected: bool,
+) -> egui::Response {
     const H: f32 = crate::components::controls::BAND_CONTROL_H;
     let name = Token::Control.layout_no_wrap(ui.painter(), label, Color32::WHITE);
-    let tally = Token::Metadata.layout_no_wrap(ui.painter(), count, Color32::WHITE);
-    let text_w = name.size().x + BAND_CHIP_COUNT_GAP + tally.size().x;
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(text_w + 26.0, H), Sense::click());
+    let tally = count.map_or(0.0, |count| {
+        let words = Token::Metadata.layout_no_wrap(ui.painter(), count.0, Color32::WHITE);
+        BAND_CHIP_COUNT_GAP + words.size().x
+    });
+    let text_w = name.size().x + tally;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(text_w + BAND_CHIP_PAD, H), Sense::click());
     let t = hover_t(ui, &resp);
     let pal = crate::design::palette::current();
     let p = ui.painter();
@@ -1112,15 +1128,17 @@ pub fn band_chip_counted(
         label,
         fg,
     );
-    Token::Metadata.paint(
-        p,
-        Pos2::new(left + name.size().x + BAND_CHIP_COUNT_GAP, rect.center().y),
-        Align2::LEFT_CENTER,
-        count,
-        dim,
-    );
-    a11y_toggle(&resp, &format!("{label} {count}"), selected);
-    resp.clicked()
+    if let Some(count) = count {
+        Token::Metadata.paint(
+            p,
+            Pos2::new(left + name.size().x + BAND_CHIP_COUNT_GAP, rect.center().y),
+            Align2::LEFT_CENTER,
+            count.0,
+            dim,
+        );
+    }
+    a11y_toggle(&resp, heard, selected);
+    resp
 }
 
 /// A single-select pill: a rounded, outlined chip that reads as pressed when `selected`.

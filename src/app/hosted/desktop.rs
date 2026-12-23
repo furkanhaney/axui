@@ -14,6 +14,7 @@ use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::{is_guest, HostContext, HostedApp};
 use crate::app::runtime::{self, Harness, KitApp};
 use crate::components::chart::ChartSpec;
+use crate::components::controls::ToolbarSplitSegment;
 use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::labels::{
     A11y, ClearLabel, Desc, Id, Placeholder, Primary, Secondary, Tooltip,
@@ -1984,7 +1985,9 @@ impl Parts for egui::Ui {
                     ..Row::default()
                 };
             }
-            Control::Act { label, kind } => components::chip(self, label, kind),
+            Control::Act { label, name, kind } => {
+                components::chip_named(self, label, A11y(name), kind)
+            }
             Control::Place {
                 icon,
                 label,
@@ -2023,12 +2026,13 @@ impl Parts for egui::Ui {
                     ..Row::default()
                 }
             }
-            Control::Chip { label, selected } => {
-                return Row {
-                    clicked: components::band_chip(self, label, selected),
-                    ..Row::default()
-                }
-            }
+            Control::Chip { chip, selected } => components::band_chip_of(
+                self,
+                chip.label,
+                chip.count.map(components::labels::Count),
+                &chip.heard(),
+                selected,
+            ),
             Control::Switch {
                 label,
                 tooltip,
@@ -2115,6 +2119,25 @@ impl Parts for egui::Ui {
     }
     fn slider_line(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
         components::settings::slider_line(self, label, stops, chosen)
+    }
+    fn split_tool(&mut self, tool: super::SplitTool<'_>) -> super::SplitPressed {
+        let segment = |icon, accessible_label, tooltip| ToolbarSplitSegment {
+            icon,
+            accessible_label,
+            tooltip,
+        };
+        let (icon, name, tooltip) = tool.end;
+        let r = components::toolbar_split_action(
+            self,
+            segment(tool.icon, tool.name, tool.tooltip),
+            tool.label,
+            segment(icon, name, tooltip),
+            tool.least,
+        );
+        super::SplitPressed {
+            main: r.primary.clicked(),
+            end: r.secondary.clicked(),
+        }
     }
     fn toggle_chip(&mut self, label: &str, on: bool) -> bool {
         components::settings::toggle_chip(self, label, on)

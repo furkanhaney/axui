@@ -31,11 +31,11 @@ pub struct ToolbarSplitSegment<'a> {
 /// This keeps a sort key and its direction together as one control while preserving two clear
 /// hit targets and accessibility names. The primary width is stable across choice labels.
 /// [`toolbar_split_action`]'s geometry, shared between paint and measurement.
-const SPLIT_HEIGHT: f32 = crate::design::geometry::Height::Control.pt();
-const SPLIT_SUFFIX_W: f32 = 32.0;
-const SPLIT_ICON: f32 = 15.0;
-const SPLIT_PAD: f32 = 11.0;
-const SPLIT_GAP: f32 = 9.0;
+pub(crate) const SPLIT_HEIGHT: f32 = crate::design::geometry::Height::Control.pt();
+pub(crate) const SPLIT_SUFFIX_W: f32 = 32.0;
+pub(crate) const SPLIT_ICON: f32 = 15.0;
+pub(crate) const SPLIT_PAD: f32 = 11.0;
+pub(crate) const SPLIT_GAP: f32 = 9.0;
 
 /// The full width [`toolbar_split_action`] will claim for this label — band tenants
 /// measure before painting so a control that cannot fit the lane is elided whole,

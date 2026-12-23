@@ -33,8 +33,9 @@ use crate::app::hosted::backend::{
     Amount, Control, Draw, Field, Nest, Parts, Quantity, Reading, Said, Spot, Words,
 };
 use crate::app::hosted::{
-    Captured, Caret, Charted, Colours, Cursor, Divider, Document, Embedded, FieldResponse, Ground,
-    Handled, Image, Landing, Mesh, Passage, Piece, Row, Span, Sweep, Touched, Trace, Waker,
+    Captured, Caret, Charted, Chip, Colours, Cursor, Divider, Document, Embedded, FieldResponse,
+    Ground, Handled, Image, Landing, Mesh, Passage, Piece, Row, Span, SplitPressed, SplitTool,
+    Sweep, Touched, Trace, Waker,
 };
 use crate::components::chart::{ChartSpec, Mode};
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -369,9 +370,8 @@ impl Parts for Pane<'_> {
                 label,
                 primary,
             } => controls::button(self, width, label, primary),
-            Control::Chip { label, selected } | Control::Tab { label, selected } => {
-                controls::chip(self, label, None, selected)
-            }
+            Control::Chip { chip, selected } => controls::chip(self, chip, selected),
+            Control::Tab { label, selected } => controls::chip(self, Chip::new(label), selected),
             Control::ListRow {
                 icon,
                 label,
@@ -407,7 +407,7 @@ impl Parts for Pane<'_> {
             }
             Control::Link { label, url } => controls::link(self, label, url),
             Control::Refusing { look, label, why } => controls::refusing(self, look, label, why),
-            Control::Act { label, kind } => controls::act(self, label, kind),
+            Control::Act { label, name, kind } => controls::act(self, label, name, kind),
             Control::Switch { label, tooltip, on } => settings::switch(self, label, tooltip, on),
             Control::SwitchLine { label, hint, on } => settings::switch_line(self, label, hint, on),
             Control::Setting {
@@ -535,6 +535,9 @@ impl Parts for Pane<'_> {
     }
     fn slider_line(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
         settings::slider_line(self, label, stops, chosen)
+    }
+    fn split_tool(&mut self, tool: SplitTool<'_>) -> SplitPressed {
+        controls::split(self, tool)
     }
     fn toggle_chip(&mut self, label: &str, on: bool) -> bool {
         settings::toggle_chip(self, label, on)

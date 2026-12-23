@@ -7,6 +7,7 @@ use super::fields::{edit, line};
 use super::flow::{Flow, Way};
 use super::icons;
 use super::pane::Pane;
+use crate::app::hosted::Chip;
 use crate::app::hosted::{Key, Shortcut};
 use crate::components::lerp_color;
 use crate::components::shell::{
@@ -161,7 +162,12 @@ fn sheet(
                 let count = facet.counts.get(i);
                 let count = count.map(|&count| numerals::short_count(count as f64));
                 let on = state.pick(f) == i;
-                if chip(&mut chips, option, count.as_deref(), on).clicked && !on {
+                let count = count.as_deref();
+                let named = Chip {
+                    count,
+                    ..Chip::new(option)
+                };
+                if chip(&mut chips, named, on).clicked && !on {
                     picked = Some((f, i));
                 }
             }

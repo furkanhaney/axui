@@ -1129,7 +1129,13 @@ impl Ui<'_> {
     }
     /// A small button that says how grave its action is.
     pub fn action_chip(&mut self, label: &str, kind: ChipKind) -> bool {
-        self.0.press(Control::Act { label, kind }).clicked
+        self.action_chip_named(label, label, kind)
+    }
+    /// [`Ui::action_chip`] whose accessible `name` says more than its label, as
+    /// "Export settings" for the "Export" beside them. The label must be part
+    /// of the name, so that it can be spoken to press the chip.
+    pub fn action_chip_named(&mut self, label: &str, name: &str, kind: ChipKind) -> bool {
+        self.0.press(Control::Act { label, name, kind }).clicked
     }
     /// [`Ui::action_chip`] that refuses while there is a reason `why`, and says
     /// it. It can still be reached and pressed, so nobody has to guess.

@@ -334,6 +334,15 @@ pub fn line<R>(
         |ui| {
             let outer = ui.max_rect();
             ui.set_min_size(Vec2::new(width, height));
+            // The control is heard inside a group with the line's own words.
+            #[cfg(feature = "accesskit")]
+            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                node.set_role(egui::accesskit::Role::Group);
+                node.set_label(label);
+                if let Some(hint) = hint {
+                    node.set_description(hint);
+                }
+            });
             let out = add_control(ui);
             // Right to left: what is left of the control is the label's, the full height of
             // the line, so the label centres on the same line as the control.

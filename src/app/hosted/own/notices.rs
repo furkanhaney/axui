@@ -49,6 +49,7 @@ pub fn notice(core: &Core, notice: &Notice<'_>) -> bool {
             parts.nest(Nest::Trailing, &mut |parts| {
                 let dismiss = Control::Act {
                     label: notice.dismiss,
+                    name: notice.dismiss,
                     kind: ChipKind::Neutral,
                 };
                 away |= parts.press(dismiss).clicked;
@@ -117,7 +118,7 @@ pub fn close_question(core: &Core, prompt: &ClosePrompt<'_>) -> Option<CloseChoi
                             parts.space(f32::from(Pad::Snug.pt()));
                         }
                         let selected = prompt.is_primary(meaning);
-                        if parts.press(Control::Chip { label, selected }).clicked {
+                        if parts.press(Control::Tab { label, selected }).clicked {
                             chosen = Some(meaning);
                         }
                     }

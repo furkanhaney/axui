@@ -369,7 +369,7 @@ pub enum Control<'a> {
         primary: bool,
     },
     Chip {
-        label: &'a str,
+        chip: super::Chip<'a>,
         selected: bool,
     },
     Switch {
@@ -386,6 +386,8 @@ pub enum Control<'a> {
     /// A small button that says how grave it is.
     Act {
         label: &'a str,
+        /// What a screen reader says.
+        name: &'a str,
         kind: ChipKind,
     },
     /// A place in a [`Panel::Nav`].
@@ -623,6 +625,7 @@ pub trait Parts: Pictures {
     fn amount_once(&mut self, amount: Amount<'_>, value: i32) -> Option<i32>;
     fn radio_line(&mut self, label: &str, hint: Option<&str>, chosen: bool) -> bool;
     fn slider_line(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize>;
+    fn split_tool(&mut self, tool: super::SplitTool<'_>) -> super::SplitPressed;
     fn toggle_chip(&mut self, label: &str, on: bool) -> bool;
     /// A slider over the fractions from 0 to `most`, as wide as its room. An
     /// arrow key moves it a hundredth of the way.

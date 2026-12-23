@@ -33,6 +33,7 @@ mod mesh;
 pub(crate) mod own;
 mod parts;
 mod registration;
+mod tools;
 use backend::{Control, Field, Keep, Nest, Page, Panel, Parts, Start, Window, Words};
 pub(in crate::app) use desktop::listed;
 pub(crate) use desktop::paint_fitted;
@@ -51,6 +52,7 @@ pub use parts::{
 };
 pub(in crate::app) use registration::Maker;
 pub use registration::{Create, Registration};
+pub use tools::{Chip, SplitPressed, SplitTool};
 
 pub trait App {
     /// Describes the page and acts on what its parts answer. A page may be
@@ -640,7 +642,12 @@ impl Ui<'_> {
         self.0.shortcuts(rows);
     }
     pub fn chip(&mut self, label: &str, selected: bool) -> bool {
-        self.0.press(Control::Chip { label, selected }).clicked
+        self.0
+            .press(Control::Chip {
+                chip: Chip::new(label),
+                selected,
+            })
+            .clicked
     }
     pub fn copy_text(&self, value: String) {
         self.0.copy_text(value);

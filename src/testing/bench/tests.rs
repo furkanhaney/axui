@@ -643,6 +643,89 @@ fn a_box_drops_with_a_field_to_search() {
 }
 
 #[test]
+fn a_chip_counts_and_two_joined_tools_answer_apart() {
+    use crate::app::hosted::{Chip, SplitTool};
+    on_each(|setup| {
+        #[derive(Default)]
+        struct Seen {
+            shown: bool,
+            turned: usize,
+            chosen: Vec<String>,
+            wide: (f32, f32),
+        }
+        let mut bench = setup().page(Seen::default(), |seen, ctx| {
+            ctx.body(false, |ui| {
+                let done = Chip::new("Completed").named("Show completed").count("12");
+                let sort = SplitTool {
+                    icon: Icon::Grid,
+                    label: "Recent",
+                    name: "Sort by Recent",
+                    tooltip: "Choose the order",
+                    end: (Icon::Close, "Newest first", "Turn it round"),
+                    least: 132.0,
+                };
+                seen.wide = (ui.chip_width(done), ui.split_tool_width(sort));
+                ui.row(|ui| {
+                    if ui.chip_with(done, seen.shown) {
+                        seen.shown = !seen.shown;
+                    }
+                    let mut turned = false;
+                    let items = [Item::action("name", "By name")];
+                    let chosen = ui.menu("sort", &items, |ui| {
+                        let pressed = ui.split_tool(sort);
+                        turned = pressed.end;
+                        pressed.main
+                    });
+                    seen.turned += usize::from(turned);
+                    seen.chosen.extend(chosen);
+                });
+            });
+        });
+        let chip = bench.part("Show completed 12").clone();
+        assert_eq!(chip.on, Some(false));
+        let (main, end) = (
+            bench.part("Sort by Recent").rect,
+            bench.part("Newest first").rect,
+        );
+        let wide = bench.app().state.wide;
+        assert!((chip.rect.width - wide.0).abs() < 1.0);
+        assert!((main.width + end.width - wide.1).abs() < 1.0);
+        assert!((main.right() - end.x).abs() < 0.1);
+        bench.press("Show completed 12");
+        assert_eq!(bench.part("Show completed 12").on, Some(true));
+        bench.press("Newest first");
+        assert_eq!(bench.app().state.turned, 1);
+        assert!(!bench.has("By name"));
+        bench.press("Sort by Recent");
+        let row = bench.part("By name").rect;
+        assert!(row.y >= main.bottom() && row.x < main.right());
+        bench.press("By name");
+        assert_eq!(bench.app().state.chosen, ["name"]);
+        assert_eq!(bench.app().state.turned, 1);
+    });
+}
+
+#[test]
+fn a_setting_is_heard_around_its_control() {
+    on_each(|setup| {
+        let bench = setup().page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                ui.setting_line("Backup", Some("Every night"), |ui| {
+                    ui.action_chip_named(
+                        "Run",
+                        "Run the backup",
+                        crate::components::ChipKind::Neutral,
+                    );
+                });
+            });
+        });
+        let line = bench.part("Backup");
+        assert_eq!(line.about.as_deref(), Some("Every night"));
+        assert!(bench.has("Run the backup"));
+    });
+}
+
+#[test]
 fn columns_wrap_too() {
     on_each(|setup| {
         let bench = setup().page((), |(), ctx| {

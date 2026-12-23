@@ -8,9 +8,10 @@ use super::pane::Pane;
 use super::said::Role;
 use super::text::{Face, Run};
 use crate::app::hosted::backend::Look;
-use crate::app::hosted::Row;
+use crate::app::hosted::{Chip, Row, SplitPressed, SplitTool};
+use crate::components::controls::{SPLIT_GAP, SPLIT_ICON, SPLIT_PAD, SPLIT_SUFFIX_W};
 use crate::components::{lerp_color, ChipKind, DialogFooter, ToolbarActionKind};
-use crate::components::{BAND_CHIP_COUNT_GAP, BAND_CONTROL_H};
+use crate::components::{BAND_CHIP_COUNT_GAP, BAND_CHIP_PAD, BAND_CONTROL_H};
 use crate::design::geometry::{Height, Radius};
 use crate::design::icons::Icon;
 use crate::design::{palette, typography::Token};
@@ -132,6 +133,62 @@ pub fn tool(pane: &mut Pane<'_>, tool: &Tool<'_>) -> Row {
     answer(&response)
 }
 
+/// Two joined buttons in one capsule.
+pub fn split(pane: &mut Pane<'_>, tool: SplitTool<'_>) -> SplitPressed {
+    let height = Height::Control.pt();
+    let words = pane
+        .brush()
+        .lay_out(Token::Control.into(), tool.label, None);
+    let needed = 2.0 * SPLIT_PAD + SPLIT_ICON + SPLIT_GAP + words.width;
+    let main_width = tool.least.max(needed);
+    let rect = pane.flow.place(main_width + SPLIT_SUFFIX_W, height);
+    let main = Rect {
+        width: main_width,
+        ..rect
+    };
+    let end = Rect {
+        x: main.right(),
+        width: SPLIT_SUFFIX_W,
+        ..rect
+    };
+    let radius = height / 2.0;
+    let pal = palette::current();
+    pane.brush().fill(rect, radius, pal.panel);
+    let mut half = |part: Rect, name: &str, tooltip: &str| {
+        let (id, response) = pane.sense(part, Kind::Button, name, false);
+        let t = warmth(pane, id, &response);
+        say(pane, part, &response, tooltip);
+        // The whole capsule, cut to this half, so only the outer end is round.
+        let brush = pane.brush().within(part);
+        if t > 0.0 {
+            brush.fill(rect, radius, lerp_color(pal.panel, pal.edge, t));
+        }
+        focus_ring(&brush, rect, radius, &response);
+        response.activated()
+    };
+    let (icon, name, tooltip) = tool.end;
+    let pressed = SplitPressed {
+        main: half(main, tool.name, tool.tooltip),
+        end: half(end, name, tooltip),
+    };
+    let brush = pane.brush();
+    brush.outline(rect, radius, 1.0, pal.edge);
+    let rule = Rect {
+        x: end.x - 0.5,
+        y: rect.y + 6.0,
+        width: 1.0,
+        height: height - 12.0,
+    };
+    brush.fill(rule, 0.0, pal.edge);
+    let picture = |middle| Rect::centered(middle, SPLIT_ICON, SPLIT_ICON);
+    let first = Point::new(rect.x + SPLIT_PAD + SPLIT_ICON / 2.0, rect.center().y);
+    icons::draw(&brush, picture(first), tool.icon, pal.fg_dim);
+    let at = first.offset(SPLIT_ICON / 2.0 + SPLIT_GAP, 0.0);
+    brush.text(at, START, Token::Control, tool.label, pal.fg);
+    icons::draw(&brush, picture(end.center()), icon, pal.fg_dim);
+    pressed
+}
+
 /// A round icon button over a picture.
 pub fn over(pane: &mut Pane<'_>, at: Point, icon: Icon, label: &str, tooltip: &str) -> Row {
     let side = Height::Chip.pt();
@@ -157,19 +214,18 @@ pub fn over(pane: &mut Pane<'_>, at: Point, icon: Icon, label: &str, tooltip: &s
 }
 
 /// A capsule that is one of several, of which one may be chosen.
-/// `count` stands after its name, a step dimmer.
-pub fn chip(pane: &mut Pane<'_>, label: &str, count: Option<&str>, selected: bool) -> Row {
+pub fn chip(pane: &mut Pane<'_>, chip: Chip<'_>, selected: bool) -> Row {
     let height = BAND_CONTROL_H;
-    let words = pane.brush().lay_out(Token::Control.into(), label, None);
-    let count = count.map(|count| pane.brush().lay_out(Token::Metadata.into(), count, None));
+    let words = pane
+        .brush()
+        .lay_out(Token::Control.into(), chip.label, None);
+    let count = chip
+        .count
+        .map(|count| pane.brush().lay_out(Token::Metadata.into(), count, None));
     let beside = |run: &Rc<Run>| BAND_CHIP_COUNT_GAP + run.width;
     let wide = words.width + count.as_ref().map_or(0.0, beside);
-    let rect = pane.flow.place(wide + 26.0, height);
-    let name = match &count {
-        Some(count) => format!("{label} {}", count.words),
-        None => label.to_owned(),
-    };
-    let (id, response) = pane.sense(rect, Kind::Button, &name, false);
+    let rect = pane.flow.place(wide + BAND_CHIP_PAD, height);
+    let (id, response) = pane.sense(rect, Kind::Button, &chip.heard(), false);
     pane.core.with(|s| s.mark(Some(selected)));
     let t = warmth(pane, id, &response);
     let pal = palette::current();
@@ -198,15 +254,15 @@ pub fn chip(pane: &mut Pane<'_>, label: &str, count: Option<&str>, selected: boo
 }
 
 /// A small button that says how grave it is.
-pub fn act(pane: &mut Pane<'_>, label: &str, kind: ChipKind) -> Row {
-    answer(&acted(pane, label, kind).2)
+pub fn act(pane: &mut Pane<'_>, label: &str, name: &str, kind: ChipKind) -> Row {
+    answer(&acted(pane, label, name, kind).2)
 }
 
 /// One that cannot act now, and says why.
 pub fn refusing(pane: &mut Pane<'_>, look: Look, label: &str, why: &str) -> Row {
     let (id, rect, response) = match look {
         Look::Primary(width) => pressed(pane, width, label, true),
-        Look::Act(kind) => acted(pane, label, kind),
+        Look::Act(kind) => acted(pane, label, label, kind),
     };
     refuse(pane, id, rect, &response, why);
     answer(&response)
@@ -231,12 +287,12 @@ pub fn refuse(pane: &Pane<'_>, id: Id, rect: Rect, response: &Response, why: &st
     }
 }
 
-fn acted(pane: &mut Pane<'_>, label: &str, kind: ChipKind) -> (Id, Rect, Response) {
+fn acted(pane: &mut Pane<'_>, label: &str, name: &str, kind: ChipKind) -> (Id, Rect, Response) {
     let height = Height::Chip.pt();
     let radius = height / 2.0;
     let words = pane.brush().lay_out(Token::Control.into(), label, None);
     let rect = pane.flow.place(words.width + 22.0, height);
-    let (id, response) = pane.sense(rect, Kind::Button, label, false);
+    let (id, response) = pane.sense(rect, Kind::Button, name, false);
     let t = warmth(pane, id, &response);
     let pal = palette::current();
     let (fill, ring, ink) = match kind {

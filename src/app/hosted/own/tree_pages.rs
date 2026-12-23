@@ -87,7 +87,17 @@ fn buttons(ui: &mut Ui<'_>) {
     ui.link("A link", "https://example.com");
     ui.segments(&[("One", true), ("Two", false)]);
     ui.toggle_chip("Chip", true);
+    ui.chip_with(Chip::new("Done").named("Show done").count("3"), true);
+    ui.split_tool(SplitTool {
+        icon: Icon::Grid,
+        label: "Recent",
+        name: "Sort by Recent",
+        tooltip: "Choose the order",
+        end: (Icon::Close, "Newest first", "Turn it round"),
+        least: 100.0,
+    });
     ui.action_chip("Act", ChipKind::Neutral);
+    ui.action_chip_named("Export", "Export the settings", ChipKind::Neutral);
     ui.choice("Colour", &["Red", "Blue"], Some(1), "None");
     ui.footer("No", "Yes");
     ui.painted(40.0, 20.0, "Painted", |_, _, _| {});
