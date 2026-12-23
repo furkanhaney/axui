@@ -50,9 +50,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod layout;
+mod nests;
 #[cfg(feature = "wgpu")]
 mod scene;
-use layout::{keyed, with_tabs};
+use layout::with_tabs;
 
 /// How far a drawing may reach past its room, for a border around it.
 const BLEED: f32 = 2.;
@@ -968,11 +969,15 @@ impl Page for egui::Context {
         }
     }
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>) {
-        components::sheet::show(self, id, title, open, |ui| draw(ui));
+        components::sheet::show(self, id, title, open, |ui| {
+            layout::of_set_width(ui, |ui| draw(ui));
+        });
     }
     fn dialog(&self, id: &str, title: &str, width: f32, draw: Draw<'_>) -> bool {
         let modal = components::panel::modal(id, width).heard_as(title);
-        modal.show(self, |ui| draw(ui)).dismissed
+        modal
+            .show(self, |ui| layout::of_set_width(ui, |ui| draw(ui)))
+            .dismissed
     }
     fn search_bar(&self, id: &str, query: &mut String, label: &str) {
         ActionBar::new(id).show(self, |bar| {
@@ -1400,207 +1405,17 @@ impl Parts for egui::Ui {
         });
     }
     fn nest(&mut self, how: Nest<'_>, draw: Draw<'_>) {
-        use egui::{Align, Layout};
-        match how {
-            Nest::Row => {
-                layout::row(self, false, draw);
-            }
-            Nest::RowTop => {
-                self.horizontal_top(|ui| draw(ui));
-            }
-            Nest::Trailing => {
-                layout::row(self, true, draw);
-            }
-            Nest::Wrapped(gap) => {
-                self.horizontal_wrapped(|ui| {
-                    if let Some(gap) = gap {
-                        ui.spacing_mut().item_spacing = Vec2::splat(gap);
-                    }
-                    draw(ui);
-                });
-            }
-            Nest::Beside => {
-                self.with_layout(Layout::left_to_right(Align::Min), |ui| draw(ui));
-            }
-            Nest::Line(width, height) => {
-                let across = Layout::left_to_right(Align::Center);
-                self.allocate_ui_with_layout(Vec2::new(width, height), across, |ui| draw(ui));
-            }
-            Nest::Region(width, height) => {
-                let down = Layout::top_down(Align::Min);
-                let size = Vec2::new(width, height);
-                self.allocate_ui_with_layout(size, down, |ui| {
-                    ui.set_min_size(size);
-                    draw(ui);
-                });
-            }
-            Nest::Stack => {
-                self.vertical(|ui| draw(ui));
-            }
-            Nest::Column(width) => {
-                // egui learns how wide a nested part is only once it is drawn.
-                let room = self.available_rect_before_wrap();
-                let begun = room.left() > self.max_rect().left() + 0.5;
-                if self.layout().main_wrap() && begun && room.width() + 0.5 < width {
-                    self.end_row();
-                }
-                self.vertical(|ui| {
-                    ui.set_width(width);
-                    draw(ui);
-                });
-            }
-            Nest::Centered => {
-                self.vertical_centered(|ui| draw(ui));
-            }
-            Nest::Enabled(on) => {
-                self.add_enabled_ui(on, |ui| draw(ui));
-            }
-            Nest::Inset { x, y, ground } => {
-                egui::Frame::NONE
-                    .fill(ground.map_or(egui::Color32::TRANSPARENT, color))
-                    .corner_radius(6.)
-                    .inner_margin(margin(x, y))
-                    .show(self, |ui| draw(ui));
-            }
-            Nest::Ruled(x, y) => {
-                let ground = self.painter().add(egui::Shape::Noop);
-                let line = egui::Frame::NONE.inner_margin(margin(x, y));
-                let shown = line.show(self, |ui| {
-                    ui.set_width(ui.available_width());
-                    draw(ui);
-                });
-                let (rect, pal) = (shown.response.rect, palette::current());
-                if self.rect_contains_pointer(rect) {
-                    let radius = Radius::Inset.pt();
-                    let shape = egui::Shape::rect_filled(rect, radius, pal.hover_ground());
-                    self.painter().set(ground, shape);
-                }
-                let edge = egui::Stroke::new(1.0, pal.edge);
-                self.painter().hline(rect.x_range(), rect.bottom(), edge);
-            }
-            Nest::Card => {
-                components::panel::raised_surface(self, |ui| draw(ui));
-            }
-            Nest::Section { icon, title } => {
-                let mut budget = components::PanelBudget::new();
-                components::settings::section_card(self, &mut budget, icon, title, |ui| draw(ui));
-            }
-            Nest::Setting { label, hint } => {
-                components::settings::line(self, label, hint, |ui| draw(ui));
-            }
-            Nest::Themed(theme) => {
-                let outer = palette::current_theme();
-                palette::set_current_theme(theme);
-                self.scope(|ui| {
-                    *ui.visuals_mut() = palette::visuals(theme);
-                    draw(ui);
-                });
-                palette::set_current_theme(outer);
-            }
-            Nest::Framed(frame) => {
-                let edge = frame.edge.map_or(egui::Stroke::NONE, |edge| {
-                    egui::Stroke::new(1., color(edge))
-                });
-                egui::Frame::NONE
-                    .fill(color(frame.ground))
-                    .stroke(edge)
-                    .corner_radius(frame.radius)
-                    .inner_margin(margin(frame.padding, frame.padding))
-                    .show(self, |ui| {
-                        ui.set_width(ui.available_width());
-                        draw(ui);
-                    });
-            }
-            Nest::Popup(padding) => {
-                let pal = palette::current();
-                egui::Frame::new()
-                    .fill(pal.panel)
-                    .stroke(egui::Stroke::new(1., pal.edge))
-                    .corner_radius(10.)
-                    .inner_margin(margin(padding, padding))
-                    .show(self, |ui| draw(ui));
-            }
-            Nest::Tip(tip) => {
-                let shown = self.scope(|ui| draw(ui)).response;
-                // Over the content, or a button in it would keep the pointer to itself.
-                self.interact(shown.rect, shown.id.with("tip"), Sense::hover())
-                    .on_hover_text(tip);
-            }
-            Nest::Sliding { id, bar } => {
-                use egui::scroll_area::ScrollBarVisibility as Bar;
-                let bar = if bar {
-                    Bar::VisibleWhenNeeded
-                } else {
-                    Bar::AlwaysHidden
-                };
-                let area = egui::ScrollArea::horizontal()
-                    .id_salt(id)
-                    .scroll_bar_visibility(bar);
-                scrolled(self, area, |ui| draw(ui));
-            }
-            Nest::Keyed(key) => {
-                keyed(self, key, draw);
-            }
-            Nest::Scroll {
-                id,
-                height,
-                shrink: true,
-            } => {
-                components::scroll::ScrollArea::vertical()
-                    .id_salt(id)
-                    .max_height(height)
-                    .min_scrolled_height(height)
-                    .show(self, |ui| draw(ui));
-            }
-            Nest::Scroll {
-                id,
-                height,
-                shrink: false,
-            } => {
-                let area = egui::ScrollArea::vertical()
-                    .id_salt(id)
-                    .auto_shrink([false, false])
-                    .max_height(height);
-                scrolled(self, area, |ui| draw(ui));
-            }
-            Nest::Log { id, height } => {
-                let area = egui::ScrollArea::vertical()
-                    .id_salt(id)
-                    .auto_shrink([false, false])
-                    .max_height(height)
-                    .stick_to_bottom(true);
-                scrolled(self, area, |ui| draw(ui));
-            }
-            Nest::Pan(id) => {
-                components::scroll::ScrollArea::both()
-                    .id_salt(id)
-                    .auto_shrink([false, false])
-                    .show(self, |ui| draw(ui));
-            }
-            Nest::Grid {
-                id,
-                columns,
-                gap,
-                striped,
-            } => {
-                self.scope(|ui| {
-                    ui.visuals_mut().faint_bg_color = palette::current().panel;
-                    egui::Grid::new(id)
-                        .num_columns(columns)
-                        .spacing(gap)
-                        .striped(striped)
-                        .show(ui, |ui| draw(ui));
-                });
-            }
-        }
+        nests::nest(self, how, draw);
     }
     fn columns(&mut self, count: usize, draw: &mut dyn FnMut(&mut dyn Parts, usize)) {
-        self.columns(count, |columns| {
-            for (i, column) in columns.iter_mut().enumerate() {
-                // A column justifies its content, which spreads a line's words;
-                // `vertical` lays them out plainly.
-                column.vertical(|ui| draw(ui, i));
-            }
+        layout::contained(self, |ui| {
+            ui.columns(count, |columns| {
+                for (i, column) in columns.iter_mut().enumerate() {
+                    // A column justifies its content, which spreads a line's
+                    // words; `vertical` lays them out plainly.
+                    column.vertical(|ui| draw(ui, i));
+                }
+            });
         });
     }
     fn rows(
@@ -2610,7 +2425,7 @@ impl Parts for egui::Ui {
             .id_salt(id)
             .auto_shrink([false, false])
             .scroll_source(NO_DRAG);
-        scrolled(self, area, |ui| draw(ui));
+        scrolled(self, area, |ui| layout::sliding(ui, |ui| draw(ui)));
     }
     fn explorer_tree(&mut self, explorer: &mut Explorer) -> ExplorerResponse {
         explorer.show_tree(self)

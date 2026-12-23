@@ -58,6 +58,11 @@ fn a_row_stands_its_parts_on_its_middle_whatever_comes_first() {
                     ui.region(40.0, *tall, |ui| ui.space(1.0));
                     ui.trailing(|ui| {
                         ui.button(60.0, "End");
+                        // It learns its height after the row learned its own.
+                        ui.row(|ui| {
+                            ui.stack(|ui| ui.region(20.0, 38.0, |ui| ui.space(1.0)));
+                            ui.region(20.0, 30.0, |ui| ui.space(1.0));
+                        });
                     });
                 });
                 ui.button(60.0, "Under");
@@ -99,5 +104,91 @@ fn a_row_tells_the_height_left_below_its_top() {
         });
         let (within, page) = bench.app().state;
         assert_eq!(within, page);
+    });
+}
+
+#[test]
+fn one_part_too_wide_moves_and_cuts_nothing_else() {
+    fn page(ui: &mut crate::app::hosted::Ui<'_>, wide: f32, part: &str) {
+        ui.row(|ui| {
+            for i in 0..4 {
+                ui.button(wide / 4.0, &format!("{part} {i}"));
+            }
+        });
+        ui.columns(2, |ui, i| {
+            let width = if i == 0 { wide } else { 30.0 };
+            ui.button(width, &format!("{part} column {i}"));
+        });
+        ui.trailing(|ui| {
+            ui.button(60.0, &format!("{part} end"));
+        });
+        ui.centered(|ui| {
+            ui.button(60.0, &format!("{part} middle"));
+        });
+        ui.wrapped(8.0, |ui| {
+            for i in 0..5 {
+                ui.button(90.0, &format!("{part} wraps {i}"));
+            }
+        });
+        ui.card(|ui| {
+            ui.fill_width();
+            ui.button(wide, &format!("{part} carded"));
+        });
+        ui.separator();
+        ui.button(ui.width(), &format!("{part} filling"));
+    }
+    on_each(|setup| {
+        // What must be the same whether the row, the card and the column are
+        // too wide or not.
+        let kept = |wide: f32| {
+            let mut bench = setup().size(400.0, 1200.0).page(wide, |wide, ctx| {
+                ctx.scroll("page", false, |ui| page(ui, *wide, "Page"));
+                ctx.dialog("d", "Asks", 300.0, |ui| page(ui, *wide, "Dialog"));
+            });
+            bench.settle();
+            let names = ["end", "middle", "wraps 0", "wraps 3", "wraps 4", "filling"];
+            let places = ["Page", "Dialog"].into_iter().flat_map(|part| {
+                let bench = &bench;
+                names.map(|name| {
+                    (
+                        format!("{part} {name}"),
+                        bench.part(&format!("{part} {name}")).rect,
+                    )
+                })
+            });
+            places.collect::<Vec<_>>()
+        };
+        let (fits, wide) = (kept(200.0), kept(700.0));
+        for ((name, a), (_, b)) in fits.iter().zip(&wide) {
+            assert!(
+                (a.x - b.x).abs() < 0.6 && (a.y - b.y).abs() < 0.6,
+                "{name}: {a:?} {b:?}"
+            );
+            assert!((a.width - b.width).abs() < 0.6, "{name}: {a:?} {b:?}");
+        }
+    });
+}
+
+#[test]
+fn what_slides_is_as_wide_as_what_is_in_it() {
+    on_each(|setup| {
+        let mut bench = setup().size(400.0, 300.0).page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                ui.sliding("names", |ui| {
+                    ui.row(|ui| {
+                        for i in 0..8 {
+                            ui.button(100.0, &format!("Name {i}"));
+                        }
+                    });
+                });
+            });
+        });
+        bench.point_at(bench.part("Name 1").rect.center());
+        for _ in 0..10 {
+            bench.wheel(-200.0, 0.0);
+        }
+        bench.settle();
+        let last = bench.part("Name 7").rect;
+        assert!(last.right() <= 400.5, "{last:?}");
     });
 }

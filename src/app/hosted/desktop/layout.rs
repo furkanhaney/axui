@@ -3,13 +3,66 @@
 use crate::app::hosted::backend::Parts;
 use egui::{Align, Layout, Vec2};
 
+/// Marks a part that floats and yet is as wide as it was made.
+const SET_WIDTH: &str = "axui.set-width";
+
+/// Marks a part that slides sideways, to whatever is in it.
+const SLIDES: &str = "axui.slides";
+
+/// Draws what is in a dialog or a sheet, which has the width it was given.
+pub fn of_set_width(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
+    marked(ui, SET_WIDTH, draw);
+}
+/// Draws what slides sideways, and so is as wide as it needs.
+pub fn sliding(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
+    marked(ui, SLIDES, draw);
+}
+fn marked(ui: &mut egui::Ui, mark: &str, draw: impl FnOnce(&mut egui::Ui)) {
+    let marked = egui::UiStackInfo::default().with_tag(mark);
+    let part = egui::UiBuilder::new().ui_stack_info(marked);
+    ui.scope_builder(part.layout(*ui.layout()), draw);
+}
+/// Whether the part being drawn may become as wide as its content.
+fn grows(ui: &egui::Ui) -> bool {
+    for part in ui.stack().iter() {
+        if part.tags().contains(SLIDES) {
+            return true;
+        }
+        if part.tags().contains(SET_WIDTH) {
+            return false;
+        }
+    }
+    ui.layer_id().order != egui::Order::Background
+}
+
+/// Draws one part of a page. What of it is wider than its room sticks out, as
+/// egui has it, but no longer widens the page for everything after it. A row
+/// may grow, since its next part goes after this one, and so may what slides
+/// or floats over the page.
+pub fn contained(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
+    if grows(ui) || ui.layout().is_horizontal() || ui.is_sizing_pass() {
+        draw(ui);
+        return;
+    }
+    let room = ui.available_rect_before_wrap();
+    let whole = egui::UiBuilder::new().max_rect(room).layout(*ui.layout());
+    let mut part = ui.new_child(whole);
+    draw(&mut part);
+    let mut used = part.min_rect();
+    used.min.x = used.left().clamp(room.left(), room.right());
+    used.max.x = used
+        .right()
+        .clamp(used.left(), room.right().max(used.left()));
+    ui.advance_cursor_after_rect(used);
+}
+
 /// How tall a row was, to stand its parts on its middle from the first.
 #[derive(Clone, Copy)]
 struct Level {
     height: f32,
-    /// The tallest part met in it at that height, which tells when it may
-    /// have become lower. Not known until it was drawn at that height once.
-    tallest: Option<f32>,
+    /// The height it last began lower with, to see whether that was enough: that
+    /// of its tallest part, as far as parts can be told apart.
+    tried: Option<f32>,
 }
 
 /// Lays `draw` out as one row, each part on the middle of its height.
@@ -22,7 +75,7 @@ pub fn row(ui: &mut egui::Ui, from_the_end: bool, draw: &mut dyn FnMut(&mut dyn 
     let id = ui.id().with(("axui.row", ui.next_auto_id()));
     let known = ui.data(|d| d.get_temp::<Level>(id)).unwrap_or(Level {
         height: least,
-        tallest: None,
+        tried: None,
     });
     let layout = if from_the_end || ui.layout().prefer_right_to_left() {
         Layout::right_to_left(Align::Center)
@@ -34,29 +87,27 @@ pub fn row(ui: &mut egui::Ui, from_the_end: bool, draw: &mut dyn FnMut(&mut dyn 
     let end = end_below(ui).unwrap_or(ui.available_rect_before_wrap().bottom());
     let row = ui
         .allocate_ui_with_layout(size, layout, |ui| {
-            let key = ui.id().with("axui.row.end");
+            let key = ui.unique_id().with("axui.row.end");
             ui.data_mut(|d| d.insert_temp(key, end));
             draw(ui);
         })
         .response;
     let height = row.rect.height();
-    let tallest = tallest_since(ui, met, &row);
-    let now = match known.tallest {
-        // It is exactly this tall: it began lower and grew.
-        _ if height > known.height + 0.5 => Level {
-            height,
-            tallest: None,
-        },
+    let tallest = tallest_since(ui, met, &row).max(least);
+    let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
+    let now = if height > known.height + 0.5 {
+        // It is exactly this tall: it began lower and grew. Or a part in it did,
+        // which stood on the wrong middle until then.
+        Level { height, ..known }
+    } else if tallest < height - 0.5 && !known.tried.is_some_and(|tried| near(tried, tallest)) {
         // It cannot be told to shrink, only begun lower. It grows from there
         // when that was too low.
-        Some(before) if (before - tallest).abs() > 0.5 => Level {
-            height: tallest.max(least),
-            tallest: None,
-        },
-        _ => Level {
-            tallest: Some(tallest),
-            ..known
-        },
+        Level {
+            height: tallest,
+            tried: Some(tallest),
+        }
+    } else {
+        known
     };
     ui.data_mut(|d| d.insert_temp(id, now));
     if (now.height - known.height).abs() > 0.5 {
@@ -70,7 +121,7 @@ pub fn end_below(ui: &egui::Ui) -> Option<f32> {
     if !ui.layout().is_horizontal() {
         return None;
     }
-    let key = ui.id().with("axui.row.end");
+    let key = ui.unique_id().with("axui.row.end");
     ui.data(|d| d.get_temp(key))
 }
 
