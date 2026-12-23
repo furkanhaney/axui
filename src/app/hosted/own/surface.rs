@@ -108,7 +108,7 @@ impl Pictures for Pane<'_> {
                 other: button != Button::Primary,
             }),
             held,
-            wheel: self.wheel(&response),
+            wheel: self.wheel(response.hover),
         }
     }
     fn hovering(&self, rect: Rect) -> Option<Point> {
@@ -120,7 +120,12 @@ impl Pictures for Pane<'_> {
         const STRAY: f32 = 6.0;
         let (id, response) = self.stand(rect, Kind::Picture, name, false);
         self.tell(id, |said| said.presses = true);
-        let wheel = self.wheel(&response);
+        // A button on the picture, such as a pin on a map, has the press but
+        // leaves the wheel to what it stands on.
+        let above = self.hovering(rect).filter(|_| self.enabled);
+        let free = self.core.with(|s| s.stroke().is_none());
+        let hover = response.hover.or(above.filter(|_| free));
+        let wheel = self.wheel(hover);
         self.core.with(|s| {
             let began = s.pressed_now();
             let dragged = s.dragged(id).is_some();
@@ -131,13 +136,13 @@ impl Pictures for Pane<'_> {
             }
             *strayed += moved.0.hypot(moved.1);
             Grab {
-                hover: response.hover,
+                hover,
                 click: response.click.filter(|_| *strayed <= STRAY),
                 double_clicked: response.double && *strayed <= STRAY,
                 dragged,
                 moved,
                 wheel,
-                zoom: response.hover.map_or(1.0, |_| s.zoom),
+                zoom: hover.map_or(1.0, |_| s.zoom),
             }
         })
     }
@@ -154,8 +159,8 @@ impl Pictures for Pane<'_> {
 
 impl Pane<'_> {
     /// How far the wheel turned over a part, which then has it to itself.
-    fn wheel(&self, response: &Response) -> f32 {
-        if response.hover.is_none() {
+    fn wheel(&self, hover: Option<Point>) -> f32 {
+        if hover.is_none() {
             return 0.0;
         }
         self.core.with(|s| std::mem::take(&mut s.wheel.1))
