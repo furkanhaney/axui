@@ -269,6 +269,7 @@ pub fn close_guard_card(ctx: &egui::Context, prompt: &ClosePrompt<'_>) -> Option
     let colors = crate::design::palette::current();
     let mut clicked = None;
     egui::Area::new(egui::Id::new(CARD_ID))
+        .sense(egui::Sense::hover())
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {

@@ -557,6 +557,38 @@ fn a_button_drops_a_menu_that_the_keyboard_walks() {
 }
 
 #[test]
+fn a_dialog_keeps_the_keyboard_and_is_heard_by_name() {
+    let mut bench = Setup::new().page((true, 0), |(asking, left), ctx| {
+        ctx.body(false, |ui| {
+            ui.button(120.0, "Behind");
+        });
+        if *asking {
+            let leave = ctx.dialog("quit", "Quit?", 300.0, |ui| {
+                ui.label("Your work is not saved.");
+                ui.button(120.0, "Save");
+                ui.button(120.0, "Discard");
+            });
+            *left += usize::from(leave);
+        }
+    });
+    let mut met = Vec::new();
+    for _ in 0..6 {
+        bench.key(Shortcut::Plain, Key::Tab);
+        met.push(bench.focused().map(|part| part.name.clone()));
+        assert_eq!(bench.focus_faults(), [], "{met:?}");
+    }
+    let met: Vec<_> = met.iter().map(|name| name.as_deref()).collect();
+    let round = [Some("Dismiss"), Some("Save"), Some("Discard")];
+    assert_eq!(met, [round, round].concat());
+    let dialog = bench.part("Quit?");
+    assert_eq!(dialog.kind, Kind::Dialog);
+    let save = bench.part("Save").rect;
+    assert!(dialog.rect.contains(save.center()));
+    bench.key(Shortcut::Plain, Key::Escape);
+    assert_eq!(bench.app().state.1, 1);
+}
+
+#[test]
 fn a_picture_marks_a_menu_row_and_shows_large_in_a_tip() {
     use crate::app::hosted::Image;
     use crate::components::menu::{MenuRow, RowMark};

@@ -177,12 +177,7 @@ fn panel_modal_exit_observed(send_escape: bool) -> bool {
 ///
 /// `close_guard.rs` reads no `Key::Escape` anywhere, so unlike the other two surfaces its
 /// only exit is reaching a chip and activating it. Two chips are declared (`"Discard"`
-/// then `"Cancel"`, the family's own `process_prompt` order). The card's own backing
-/// `egui::Area` registers an unlabelled `Sense::click()` "bring to front" stop of its own
-/// ahead of either chip (`Area::begin` — "interact right away to prevent frame-delay"), so
-/// the real Tab order this specimen must drive is three stops, not two: the area, then
-/// Discard, then Cancel. That extra unlabelled stop is a real finding, written up in
-/// `docs/wcag.md` rather than silently absorbed into this helper's assertions.
+/// then `"Cancel"`, the family's own `process_prompt` order), and they are its only stops.
 fn close_guard_exit_observed(send_enter: bool) -> bool {
     fn frame(
         ctx: &egui::Context,
@@ -222,19 +217,17 @@ fn close_guard_exit_observed(send_enter: bool) -> bool {
     let shift_tab = || vec![key_event(egui::Key::Tab, egui::Modifiers::SHIFT)];
 
     // Settle the card's own widgets into the frame before reading focus off them, then
-    // walk Tab past the area's own stop (unnamed, but real) to Discard, then to Cancel.
+    // walk Tab to Discard, then to Cancel.
     frame(&ctx, Vec::new(), &mut guard, &prompt);
-    let (_, area_stop) = frame(&ctx, tab(), &mut guard, &prompt);
     let (_, discard_stop) = frame(&ctx, tab(), &mut guard, &prompt);
     let (_, cancel_stop) = frame(&ctx, tab(), &mut guard, &prompt);
-    assert!(area_stop.is_some(), "Tab must focus the area's own stop");
     assert!(
-        discard_stop.is_some() && discard_stop != area_stop,
-        "a second Tab must reach the Discard chip, not leave focus stationary"
+        discard_stop.is_some(),
+        "the first Tab must reach the Discard chip, not leave focus stationary"
     );
     assert!(
         cancel_stop.is_some() && cancel_stop != discard_stop,
-        "a third Tab must reach the Cancel chip, not leave focus stationary"
+        "a second Tab must reach the Cancel chip, not leave focus stationary"
     );
 
     // Shift+Tab from Cancel: egui applies a `Previous` destination on the FOLLOWING frame
@@ -494,19 +487,10 @@ fn wcag_2_1_2_modal_census_matches_the_roster_exactly() {
     );
 }
 
-/// WCAG 2.2 SC 4.1.2 Name, Role, Value — the hole this ratchet's own addendum named above and
-/// left open: `wcag_4_1_2_faults` walked only [`INTERACTIVE`] roles, so the three modal
-/// surfaces' own bring-to-front pre-interact stops (`egui::Area`/`egui::Window`'s own
-/// registration, ahead of the body — the addendum's "one unannounced stop") were invisible to
-/// it. `is_focus_reachable` closes that: any node with the `Focus` action, or that currently
-/// owns `tree.focus`, now needs a name and a role other than `Role::Unknown`.
-///
-/// The differential is the point: the OLD, [`INTERACTIVE`]-only sweep ([`unnamed_controls`])
-/// reports this exact frame clean — every real control (the card's chips) is named — while the
-/// broader [`wcag_4_1_2_faults`] convicts the pre-interact stop underneath them. Real driven
-/// frame, no fabricated tree.
+/// egui gives an area a click of its own by default, which is a Tab stop with no name and
+/// no role. Areas here sense nothing, so the card's answers are its only stops.
 #[test]
-fn wcag_4_1_2_faults_catches_the_close_guard_pre_interact_stop_unnamed_controls_misses() {
+fn the_close_guard_has_no_stop_but_its_answers() {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     crate::design::typography::install_fonts(&ctx);
@@ -537,30 +521,15 @@ fn wcag_4_1_2_faults_catches_the_close_guard_pre_interact_stop_unnamed_controls_
     );
 
     let faults = crate::testing::accessibility::wcag_4_1_2_faults(&tree);
-    assert_eq!(
-        faults.len(),
-        2,
-        "the card's own backing Area registers exactly one unnamed, Role::Unknown \
-         pre-interact stop — one fault for the missing name, one for the missing role: \
-         {faults:#?}"
-    );
-    assert!(
-        faults.iter().any(|f| f.contains("no accessible name")),
-        "{faults:#?}"
-    );
-    assert!(
-        faults.iter().any(|f| f.contains("Role::Unknown")),
-        "{faults:#?}"
-    );
+    assert!(faults.is_empty(), "the card is no stop itself: {faults:#?}");
 }
 
 /// The sheet's enclosing Areas are non-operable containers: their hover sense keeps
 /// pointer blocking while the explicit named Dismiss and Close controls own activation.
 /// This repays its former four pre-interact faults without changing the detector.
-/// `panel::modal` still owes three faults: its scrim's unnamed/unknown Area stop and
-/// its empty-titled Window's missing name. That separate baseline remains unchanged.
+/// So does `panel::modal`, whose scrim and window were stops with no name.
 #[test]
-fn wcag_4_1_2_sheet_has_no_container_faults_and_modal_keeps_its_baseline() {
+fn sheets_and_modals_have_no_stop_but_their_controls() {
     // Both sheet Areas remain pointer blockers but no longer add keyboard stops.
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
@@ -628,11 +597,5 @@ fn wcag_4_1_2_sheet_has_no_container_faults_and_modal_keeps_its_baseline() {
         .accesskit_update
         .expect("a real panel::modal frame produces an AccessKit tree");
     let faults2 = crate::testing::accessibility::wcag_4_1_2_faults(&tree2);
-    assert_eq!(
-        faults2.len(),
-        3,
-        "KNOWN_FAULTY_4_1_2 · panel::modal: the scrim Area's Role::Unknown pre-interact stop \
-         (two faults) plus the empty-titled dialog Window's own missing name (one fault, its \
-         role is Role::Window, not Role::Unknown): {faults2:#?}"
-    );
+    assert!(faults2.is_empty(), "panel::modal: {faults2:#?}");
 }

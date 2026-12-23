@@ -3320,7 +3320,7 @@ mod desktop {
                     };
                     clicks += usize::from(ui.tile(low, tile("Under")));
                 });
-                left.push(page.dialog("ask", 200., |ui| ui.label("Sure?")));
+                left.push(page.dialog("ask", "Sure?", 200., |ui| ui.label("Sure?")));
             });
         }
         assert_eq!(left[..3], [false, false, true]);

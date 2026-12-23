@@ -552,7 +552,7 @@ fn a_dialog_waits_for_its_answer_and_escape_or_a_press_beside_put_it_away() {
     let mut draw = |bench: &mut Bench, events: &[Event]| {
         go(bench, events, |ctx| {
             ctx.body(false, |ui| under += usize::from(ui.button(380.0, "Page")));
-            let closed = ctx.dialog("sure", 240.0, |ui| {
+            let closed = ctx.dialog("sure", "Sure?", 240.0, |ui| {
                 ui.text(Token::Body, "Are you sure?");
                 yes += usize::from(ui.footer("No", "Yes").primary_clicked);
             });

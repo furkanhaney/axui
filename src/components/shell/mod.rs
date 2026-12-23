@@ -111,6 +111,7 @@ fn scope_sheet(
     let mut event = ShellEvent::None;
     if state.scope_open {
         let area = egui::Area::new(ui.id().with("shell-scopes"))
+            .sense(egui::Sense::hover())
             .order(egui::Order::Foreground)
             .fixed_pos(Pos2::new(anchor.left(), anchor.bottom() + 6.0));
         let inner = area.show(ui.ctx(), |ui| {
@@ -767,6 +768,7 @@ pub fn well_scoped(
         && (focused || ui.ctx().memory(|m| m.focused().is_none()))
     {
         let area = egui::Area::new(ui.id().with("shell-hits"))
+            .sense(egui::Sense::hover())
             .order(egui::Order::Foreground)
             .fixed_pos(Pos2::new(well.left() - 8.0, well.bottom() + 8.0));
         let width = (well.width() + 16.0).max(420.0);

@@ -881,6 +881,7 @@ impl Explorer {
                 egui::StrokeKind::Outside,
             );
             egui::Area::new(field_id.with("problem"))
+                .sense(egui::Sense::hover())
                 .order(egui::Order::Tooltip)
                 .fixed_pos(rect.left_bottom() + Vec2::new(0.0, 4.0))
                 .show(ui.ctx(), |ui| {

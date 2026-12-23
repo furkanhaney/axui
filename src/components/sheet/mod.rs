@@ -218,19 +218,7 @@ pub fn show(
                 });
             own
         });
-    #[cfg(feature = "accesskit")]
-    ctx.accesskit_node_builder(sheet.inner, |node| {
-        let (from, to) = (sheet.response.rect.min, sheet.response.rect.max);
-        node.set_role(egui::accesskit::Role::Dialog);
-        node.set_label(title);
-        node.set_modal();
-        node.set_bounds(egui::accesskit::Rect {
-            x0: from.x.into(),
-            y0: from.y.into(),
-            x1: to.x.into(),
-            y1: to.y.into(),
-        });
-    });
+    crate::components::dialog_node(ctx, sheet.inner, title, sheet.response.rect);
     // Clicking the backdrop raises its Area, including on the dismissal frame.
     // Keep the sheet directly above it across reopenings without raising either
     // above independent foreground popups belonging to the sheet.

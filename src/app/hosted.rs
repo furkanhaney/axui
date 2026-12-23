@@ -485,9 +485,16 @@ impl Context<'_> {
         self.0.sheet(id, title, open, &mut once(draw));
     }
     /// A question the page waits on, `width` wide. Answers whether the person
-    /// asked to leave it, with Escape or a press outside.
-    pub fn dialog(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) -> bool {
-        self.0.dialog(id, width, &mut once(draw))
+    /// asked to leave it, with Escape or a press outside. It is heard by its
+    /// `title`, which it does not draw.
+    pub fn dialog(
+        &self,
+        id: &str,
+        title: &str,
+        width: f32,
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) -> bool {
+        self.0.dialog(id, title, width, &mut once(draw))
     }
     pub fn capture(&self, h: &mut Harness) -> bool {
         self.0.capture(h, true)

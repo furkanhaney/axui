@@ -206,8 +206,8 @@ impl Page for Core {
             parts.field(Field::Search { label, focus }, query);
         });
     }
-    fn dialog(&self, id: &str, width: f32, draw: Draw<'_>) -> bool {
-        sheet::dialog(self, id, width, draw)
+    fn dialog(&self, id: &str, title: &str, width: f32, draw: Draw<'_>) -> bool {
+        sheet::dialog(self, id, title, width, draw)
     }
     fn sidebar(
         &self,

@@ -191,7 +191,7 @@ pub trait Page {
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>);
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>);
     /// Answers whether the person asked to leave.
-    fn dialog(&self, id: &str, width: f32, draw: Draw<'_>) -> bool;
+    fn dialog(&self, id: &str, title: &str, width: f32, draw: Draw<'_>) -> bool;
     fn search_bar(&self, id: &str, query: &mut String, label: &str);
     /// Answers the index of a clicked place.
     fn sidebar(

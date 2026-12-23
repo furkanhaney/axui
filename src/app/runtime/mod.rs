@@ -1343,6 +1343,7 @@ impl Shelled {
             });
         let inner = &mut self.inner;
         let shown = egui::Area::new(egui::Id::new("kit-mark-panel"))
+            .sense(egui::Sense::hover())
             .order(egui::Order::Foreground)
             .fixed_pos(anchor.left_bottom())
             .show(ctx, |ui| {

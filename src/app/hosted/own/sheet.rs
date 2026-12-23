@@ -113,7 +113,7 @@ pub fn waits(pane: &Pane<'_>, ground: Id) {
 
 /// A card in the middle of the page that it waits on. Answers whether the
 /// person pressed Escape or beside it.
-pub fn dialog(core: &Core, name: &str, width: f32, draw: Draw<'_>) -> bool {
+pub fn dialog(core: &Core, name: &str, title: &str, width: f32, draw: Draw<'_>) -> bool {
     let own = id(0, ("dialog", name));
     let layer = core.with(|s| {
         s.sheets += 1;
@@ -128,7 +128,7 @@ pub fn dialog(core: &Core, name: &str, width: f32, draw: Draw<'_>) -> bool {
         let known = core.with(|s| s.measured(own).map(|sizes| sizes[0]));
         let width = width.min(window.width - 2.0 * MARGIN);
         let rect = Rect::centered(window.center(), width, known.unwrap_or(0.0));
-        let (ground, _) = pane.sense(rect, Kind::Ground, "", false);
+        let (ground, _) = pane.sense(rect, Kind::Ground, title, false);
         waits(&pane, ground);
         let pal = palette::current();
         let radius = Radius::Overlay.pt();

@@ -194,6 +194,7 @@ pub fn modal(id: impl std::hash::Hash, width: f32) -> Modal {
         id: egui::Id::new(id),
         width,
         escape_dismisses: true,
+        title: String::new(),
     }
 }
 
@@ -202,9 +203,17 @@ pub struct Modal {
     id: egui::Id,
     width: f32,
     escape_dismisses: bool,
+    title: String,
 }
 
 impl Modal {
+    /// What it is heard as. It draws no title of its own.
+    #[must_use]
+    pub fn heard_as(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
     /// Leave Escape to the dialog's own content. The default is `true`: Escape asks to
     /// leave, and the key is consumed so a second modal cannot also claim it. Pass `false`
     /// when something inside the dialog owns the key — Studio's Preferences does, because
@@ -225,6 +234,9 @@ impl Modal {
         let scrim = egui::Area::new(self.id.with("atlas-modal-scrim"))
             .order(egui::Order::Middle)
             .fixed_pos(egui::Pos2::ZERO)
+            // The blocker below takes the clicks. An area that did would be a Tab stop of
+            // its own, with no name.
+            .sense(egui::Sense::hover())
             .show(ctx, |ui| {
                 ui.set_clip_rect(screen);
                 let response = ui.interact(
@@ -238,23 +250,29 @@ impl Modal {
                 // keyboard-focusable, page-covering click target painted no accessible
                 // name before this.
                 crate::components::a11y_label(&response, "Dismiss");
+                crate::components::focus_ring(ui.painter(), &response, 0.0);
                 response
-            })
-            .inner;
+            });
+        // The keyboard stays with the dialog: what is dimmed cannot be reached.
+        ctx.memory_mut(|memory| memory.set_modal_layer(scrim.response.layer_id));
+        let scrim = scrim.inner;
 
-        let inner = egui::Window::new("")
-            .id(self.id.with("atlas-modal-dialog"))
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
+        // An area and not a window: egui makes a window a Tab stop of its own.
+        let card = egui::Area::new(self.id.with("atlas-modal-dialog"))
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .frame(modal_dialog())
+            .default_width(self.width)
+            .sense(egui::Sense::hover())
             .show(ctx, |ui| {
-                ui.set_width(self.width);
-                body(ui)
-            })
-            .and_then(|window| window.inner);
+                let heard = ui.unique_id();
+                let framed = modal_dialog().show(ui, |ui| {
+                    ui.set_width(self.width);
+                    body(ui)
+                });
+                (framed.inner, heard)
+            });
+        let (inner, heard) = card.inner;
+        crate::components::dialog_node(ctx, heard, &self.title, card.response.rect);
 
         // After the body, so a control inside the dialog gets first refusal on the key, and
         // consumed, so a second modal in the same frame cannot also read it as its own.
@@ -262,7 +280,7 @@ impl Modal {
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
 
         ModalLayer {
-            inner,
+            inner: Some(inner),
             dismissed: scrim.clicked() || escaped,
         }
     }

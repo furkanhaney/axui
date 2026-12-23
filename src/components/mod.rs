@@ -545,6 +545,26 @@ pub fn choice_card(
     card.resp.clicked()
 }
 
+/// Says that what `heard` holds, drawn in `rect`, is a dialog the page waits on.
+pub(crate) fn dialog_node(ctx: &egui::Context, heard: egui::Id, title: &str, rect: egui::Rect) {
+    #[cfg(feature = "accesskit")]
+    ctx.accesskit_node_builder(heard, |node| {
+        node.set_role(egui::accesskit::Role::Dialog);
+        if !title.is_empty() {
+            node.set_label(title);
+        }
+        node.set_modal();
+        node.set_bounds(egui::accesskit::Rect {
+            x0: rect.min.x.into(),
+            y0: rect.min.y.into(),
+            x1: rect.max.x.into(),
+            y1: rect.max.y.into(),
+        });
+    });
+    #[cfg(not(feature = "accesskit"))]
+    let _ = (ctx, heard, title, rect);
+}
+
 /// A selectable card with a picture over a title and a short explanation: the setup page's
 /// way to choose among a few sizes or kinds when a drawing says it best (a board's grid, a
 /// puzzle's outline). The caller paints the picture into the square it is handed, in the ink

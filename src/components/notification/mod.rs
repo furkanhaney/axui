@@ -66,6 +66,7 @@ pub fn show(
     };
     let mut response = Response::default();
     let shown = egui::Area::new(id)
+        .sense(egui::Sense::hover())
         .order(egui::Order::Tooltip)
         .pivot(pivot)
         .fixed_pos(position)

@@ -305,7 +305,7 @@ fn dialog(ctx: &Context<'_>) {
     ctx.body(false, |ui| {
         ui.button(90.0, "Under");
     });
-    ctx.dialog("dialog", 240.0, |ui| {
+    ctx.dialog("dialog", "Dialog", 240.0, |ui| {
         ui.heading("Sure?");
         ui.footer("No", "Yes");
     });

@@ -945,6 +945,7 @@ impl Page for egui::Context {
             }
             Panel::Floating { id, place } => {
                 let area = egui::Area::new(egui::Id::new(id))
+                    .sense(egui::Sense::hover())
                     .order(egui::Order::Foreground)
                     .constrain_to(self.available_rect());
                 let area = match place {
@@ -966,8 +967,8 @@ impl Page for egui::Context {
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>) {
         components::sheet::show(self, id, title, open, |ui| draw(ui));
     }
-    fn dialog(&self, id: &str, width: f32, draw: Draw<'_>) -> bool {
-        let modal = components::panel::modal(id, width);
+    fn dialog(&self, id: &str, title: &str, width: f32, draw: Draw<'_>) -> bool {
+        let modal = components::panel::modal(id, width).heard_as(title);
         modal.show(self, |ui| draw(ui)).dismissed
     }
     fn search_bar(&self, id: &str, query: &mut String, label: &str) {
