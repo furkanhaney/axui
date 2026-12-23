@@ -196,14 +196,14 @@ impl<A: App> eframe::App for Hosted<A> {
         if ctx.input(|i| i.events.iter().any(back)) {
             self.0.on_activate(&Context(ctx, None));
         }
+        // Asked before the page is drawn, so its question is there this frame.
+        // A press on the title bar's own button comes during the frame and is
+        // only a command until the window hears it, so look again after.
+        let asked = self.hear_close(ctx);
         let window = Framed(frame.into());
         self.0.frame(&Context(ctx, Some(&window)));
-        // The title bar's own button only sends the command, which the window
-        // hears of a frame later.
-        let closing = ctx.input(|i| i.viewport().close_requested())
-            || ctx.viewport(|v| v.commands.contains(&egui::ViewportCommand::Close));
-        if closing && !self.0.may_close() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        if !asked {
+            self.hear_close(ctx);
         }
     }
     /// `RASAT_HOVER=x,y` rests the pointer there for a screenshot of what a
@@ -235,6 +235,18 @@ impl<A: App> eframe::App for Hosted<A> {
             guest.on_exit();
         }
         self.0.on_exit();
+    }
+}
+impl<A: App> Hosted<A> {
+    /// Put a request to close the window to the app, and stay open if it says
+    /// no. True when there was a request.
+    fn hear_close(&mut self, ctx: &egui::Context) -> bool {
+        let closing = ctx.input(|i| i.viewport().close_requested())
+            || ctx.viewport(|v| v.commands.contains(&egui::ViewportCommand::Close));
+        if closing && !self.0.may_close() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        closing
     }
 }
 impl<A: App> KitApp for Hosted<A> {
