@@ -348,7 +348,11 @@ impl Editor {
                     left.push(event);
                     s.drop_focus();
                 }
-                Did::Leave => s.drop_focus(),
+                Did::Leave => {
+                    // The sheet that the field is in closes with it.
+                    left.push(event);
+                    s.drop_focus();
+                }
             }
         }
         s.heard = left;
