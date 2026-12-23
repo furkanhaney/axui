@@ -2,7 +2,7 @@
 //! backend: each of these was once drawn differently by one of them.
 use super::tests::on_each;
 use super::*;
-use crate::app::hosted::{Caret, Document, Input};
+use crate::app::hosted::{Caret, Corner, Document, Input, Mesh};
 use crate::design::palette;
 use crate::surface::{Ink, Pictures as _, Readout, Surface as _, Tile, Tone};
 
@@ -556,5 +556,74 @@ fn a_row_in_a_low_line_keeps_to_its_height() {
         }
         let gap = place("Below").y - 30.0;
         assert!(gap < 12.0, "the line grew: {gap}");
+    });
+}
+
+#[test]
+fn a_grab_target_has_the_wheel_to_itself_and_the_page_still_hears_it() {
+    on_each(|setup| {
+        // A grab target or a stroke target, what it was told, what the page
+        // heard before and after it.
+        for grab in [true, false] {
+            let mut bench = setup().page((grab, [0.0; 3]), |(grab, turned), ctx| {
+                turned[0] += ctx.wheel();
+                ctx.body(false, |ui| {
+                    ui.scroll("page", 200.0, |ui| {
+                        let room = ui.claim(200.0, 150.0);
+                        turned[1] += if *grab {
+                            ui.grab_target(room, "Map").wheel
+                        } else {
+                            ui.stroke_target(room, "Map").wheel
+                        };
+                        ui.region(200.0, 400.0, |ui| _ = ui.button(80.0, "Below"));
+                    });
+                });
+                turned[2] += ctx.wheel();
+            });
+            let below = |bench: &Bench<_>| bench.part("Below").rect.y;
+            let start = below(&bench);
+            bench.point_at(bench.part("Map").rect.center());
+            bench.wheel(0.0, -40.0);
+            for _ in 0..20 {
+                bench.settle();
+            }
+            let turned = bench.app().state.1;
+            assert!(
+                turned.iter().all(|by| (by + 40.0).abs() < 0.5),
+                "{turned:?}"
+            );
+            let went = below(&bench) - start;
+            let expected = if grab { 0.0 } else { -40.0 };
+            assert!((went - expected).abs() < 0.6, "{grab}: {went}");
+        }
+    });
+}
+
+#[test]
+fn a_mesh_that_wears_a_picture_is_counted_as_one() {
+    on_each(|setup| {
+        let image = Image::new(2, 2, vec![255; 16]).expect("four pixels");
+        let bench = setup().page(image, |image, ctx| {
+            let corner = |x: f32, y: f32| Corner {
+                at: Point::new(BOARD.x + x * BOARD.width, BOARD.y + y * BOARD.height),
+                on: Point::new(x, y),
+                ink: Ink::STRONG,
+            };
+            let corners = vec![
+                corner(0.0, 0.0),
+                corner(1.0, 0.0),
+                corner(1.0, 1.0),
+                corner(0.0, 1.0),
+            ];
+            let mesh = Mesh::new(corners, vec![[0, 1, 2], [0, 2, 3]]).expect("a mesh");
+            ctx.body(false, |ui| {
+                ui.mesh(BOARD.inset(10.0), &mesh, Some(image));
+                ui.mesh(BOARD, &mesh, None);
+            });
+        });
+        let [shown] = bench.pictures() else {
+            panic!("{:?}", bench.pictures());
+        };
+        assert_eq!((shown.rect, shown.clip), (BOARD, BOARD.inset(10.0)));
     });
 }

@@ -139,7 +139,7 @@ impl Page for Core {
         }
     }
     fn wheel(&self) -> f32 {
-        self.with(|s| s.wheel.1)
+        self.with(|s| s.rolled)
     }
     fn set_title(&self, title: &str) {
         self.with(|s| {

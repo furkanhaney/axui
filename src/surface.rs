@@ -404,6 +404,7 @@ pub struct Stroke {
     /// and even once it has left the target. None ends the stroke.
     pub held: Option<Point>,
     /// How far the wheel turned over the target, in points: down is negative.
+    /// What the target stands on may scroll by it too.
     pub wheel: f32,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -428,6 +429,8 @@ pub struct Grab {
     /// How far that drag moved since the last frame, across and then down.
     pub moved: (f32, f32),
     /// How far the wheel turned over the target, in points: down is negative.
+    /// A host may ease a notch over several frames in
+    /// `axui::app::hosted::Context::wheel`; here it comes at once.
     pub wheel: f32,
     /// The factor a pinch, or the wheel with Ctrl, asks to zoom by; 1 is none.
     pub zoom: f32,
@@ -457,7 +460,8 @@ pub trait Pictures: Surface {
     /// the pointer, such as filling squares in a grid.
     fn stroke_target(&mut self, rect: Rect, name: &str) -> Stroke;
     /// A [`Pictures::target`] for a picture larger than its room, such as a
-    /// map, that is dragged and zoomed.
+    /// map, that is dragged and zoomed. It has the wheel to itself while the
+    /// pointer is on it: what it stands on does not scroll.
     fn grab_target(&mut self, rect: Rect, name: &str) -> Grab;
     /// Names one part of a picture, such as a board's cell, for assistive
     /// technology and for whoever rests the pointer on it. It draws nothing

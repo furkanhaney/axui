@@ -421,8 +421,9 @@ impl Context<'_> {
     pub fn held(&self) -> Held {
         self.0.held()
     }
-    /// How far the wheel turned this frame, wherever the pointer is: down is
-    /// negative. Over one board, use what its stroke says.
+    /// How far the wheel turned this frame, in points: down is negative. This
+    /// is all of it, wherever the pointer is and whoever has it, such as a part
+    /// that scrolls or a grab target. Over one board, use what its stroke says.
     pub fn wheel(&self) -> f32 {
         self.0.wheel()
     }

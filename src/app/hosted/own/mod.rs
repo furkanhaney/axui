@@ -50,7 +50,7 @@ mod document;
 mod document_tests;
 mod editor;
 mod explorer;
-mod facets;
+pub(crate) mod facets;
 mod fields;
 mod figures;
 mod filters;

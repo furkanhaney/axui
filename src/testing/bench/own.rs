@@ -5,6 +5,7 @@ use super::{
 };
 use crate::app::hosted::own::clipboard::Copied;
 use crate::app::hosted::own::core::{Command, Output, Shot};
+use crate::app::hosted::own::facets::Corner;
 use crate::app::hosted::own::input::{Button, Event, Mods, Press};
 use crate::app::hosted::own::list::{Item as Shown, Shape};
 use crate::app::hosted::own::raster::{Area, Round};
@@ -336,18 +337,43 @@ fn painted(items: &[Shown], scale: f32) -> Vec<Painted> {
 fn pictures(items: &[Shown], scale: f32) -> Vec<Picture> {
     let mut found = Vec::new();
     for (at, item) in items.iter().enumerate() {
-        let Shape::Picture(image, round, _) = &item.shape else {
-            continue;
+        let (image, rect) = match &item.shape {
+            Shape::Picture(image, round, _) => (image, placed(round, scale)),
+            // A mesh that wears a picture.
+            Shape::Facets(facets) => match &facets.picture {
+                Some(image) => (image, around(&facets.corners, scale)),
+                None => continue,
+            },
+            _ => continue,
         };
         found.push(Picture {
             own: std::sync::Arc::as_ptr(image) as usize as u64,
-            rect: placed(round, scale),
+            rect,
             clip: place(item.clip, scale),
             crisp: image.crisp,
             above: painted(&items[..at], scale).len(),
         });
     }
     found
+}
+/// The room corners in pixels take.
+fn around(corners: &[Corner], scale: f32) -> Rect {
+    let mut points = corners.iter().map(|corner| corner.at);
+    let first = points.next().unwrap_or_default();
+    let (least, most) = points.fold((first, first), |(least, most), (x, y)| {
+        let least: (f32, f32) = least;
+        let most: (f32, f32) = most;
+        (
+            (least.0.min(x), least.1.min(y)),
+            (most.0.max(x), most.1.max(y)),
+        )
+    });
+    rect_of(
+        least.0 / scale,
+        least.1 / scale,
+        (most.0 - least.0) / scale,
+        (most.1 - least.1) / scale,
+    )
 }
 fn placed(round: &Round, scale: f32) -> Rect {
     let (width, height) = (round.right - round.left, round.bottom - round.top);

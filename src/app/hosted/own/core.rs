@@ -292,6 +292,8 @@ pub struct State {
     /// What is left of this frame's wheel, across and down. The innermost
     /// part that can scroll takes it.
     pub wheel: (f32, f32),
+    /// How far it turned down, whoever has taken it.
+    pub rolled: f32,
     pub zoom: f32,
     /// How far the pointer went since the last frame.
     pub moved: (f32, f32),
@@ -427,6 +429,7 @@ impl State {
             ring: None,
             tip_shows: None,
             wheel: (0.0, 0.0),
+            rolled: 0.0,
             zoom: 1.0,
             moved: (0.0, 0.0),
             trail: Vec::new(),
@@ -544,6 +547,7 @@ impl State {
         self.focus_moved = false;
         self.tabbed_from = None;
         self.wheel = (0.0, 0.0);
+        self.rolled = 0.0;
         self.zoom = 1.0;
         self.trail.clear();
         self.turned = 0.0;
@@ -681,6 +685,7 @@ impl State {
             Event::Wheel(across, down) => {
                 self.wheel.0 += across;
                 self.wheel.1 += down;
+                self.rolled += down;
             }
             Event::Zoom(by) => self.zoom *= by,
             Event::Turn(_, _, down) if self.mods.command => self.turned += down,

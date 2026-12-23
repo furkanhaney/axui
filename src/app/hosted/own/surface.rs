@@ -111,7 +111,9 @@ impl Pictures for Pane<'_> {
                 other: button != Button::Primary,
             }),
             held,
-            wheel: self.wheel(response.hover),
+            wheel: response
+                .hover
+                .map_or(0.0, |_| self.core.with(|s| s.wheel.1)),
         }
     }
     fn hovering(&self, rect: Rect) -> Option<Point> {
@@ -129,7 +131,8 @@ impl Pictures for Pane<'_> {
         let above = self.hovering(rect).filter(|_| self.enabled);
         let free = self.core.with(|s| s.stroke().is_none());
         let hover = response.hover.or(above.filter(|_| free));
-        let wheel = self.wheel(hover);
+        // It has the wheel to itself.
+        let wheel = hover.map_or(0.0, |_| self.core.with(|s| std::mem::take(&mut s.wheel.1)));
         self.core.with(|s| {
             let began = s.pressed_now();
             let dragged = s.dragged(id).is_some();
@@ -169,13 +172,6 @@ impl Pane<'_> {
             let seen = overlap(rect, self.clip);
             self.core.with(|s| s.ring = Some((s.layer, seen)));
         }
-    }
-    /// How far the wheel turned over a part, which then has it to itself.
-    fn wheel(&self, hover: Option<Point>) -> f32 {
-        if hover.is_none() {
-            return 0.0;
-        }
-        self.core.with(|s| std::mem::take(&mut s.wheel.1))
     }
 }
 

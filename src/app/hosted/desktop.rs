@@ -55,6 +55,7 @@ mod nests;
 #[cfg(feature = "wgpu")]
 mod scene;
 mod target;
+mod wheel;
 use layout::with_tabs;
 
 /// How far a drawing may reach past its room, for a border around it.
@@ -829,7 +830,7 @@ impl Page for egui::Context {
         }
     }
     fn wheel(&self) -> f32 {
-        self.input(|i| i.smooth_scroll_delta.y)
+        wheel::turned(self)
     }
     fn set_title(&self, title: &str) {
         let id = egui::Id::new("axui-window-title");
@@ -2694,6 +2695,9 @@ impl Pictures for egui::Ui {
         let point = |p: egui::Pos2| Point::new(p.x, p.y);
         let hover = resp.hover_pos().map(point);
         let (wheel, zoom) = self.input(|i| (i.raw_scroll_delta.y, i.zoom_delta()));
+        if hover.is_some() {
+            wheel::take(self.ctx());
+        }
         let moved = if resp.dragged() {
             resp.drag_delta()
         } else {
