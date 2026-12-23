@@ -23,6 +23,9 @@ const FINEST: usize = 12;
 
 /// Its label, then the number and its unit. Answers whether it changed.
 pub fn quantity(pane: &mut Pane<'_>, shown: &Quantity<'_>, value: &mut f64) -> bool {
+    if shown.alone {
+        return pane.number_only(shown, value);
+    }
     let own = pane.next_id();
     let known = pane.expected(own);
     let known = match known[..] {
@@ -55,6 +58,7 @@ pub fn number(
         step: 1.0,
         unit,
         wording: None,
+        alone: false,
     };
     let mut exact = f64::from(*value);
     quantity(pane, &shown, &mut exact);
@@ -277,6 +281,7 @@ mod tests {
             step,
             unit: "",
             wording: None,
+            alone: false,
         };
         assert_eq!(within(300.0, &shown(1.0)), 255.0);
         assert_eq!((places(1.0), places(0.5), places(0.01)), (0, 1, 2));

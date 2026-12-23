@@ -36,7 +36,7 @@
 //!   button named by its label, and a readout exposes its name and value.
 
 /// A rectangle in logical points, from its top left corner.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
     pub x: f32,
     pub y: f32,

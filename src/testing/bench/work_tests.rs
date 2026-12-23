@@ -1,7 +1,7 @@
 //! A picture that is worked on, on both backends.
 use super::tests::on_each;
 use super::{Bench, Mouse, Page};
-use crate::app::hosted::{Button, Key, Opened, Pull, Shortcut, Work};
+use crate::app::hosted::{Button, Find, Key, Opened, Place, Pull, Shortcut, Wording, Work};
 use crate::components::menu::{Item, MenuRow};
 use crate::surface::{Point, Rect};
 
@@ -202,5 +202,135 @@ fn a_picture_too_large_for_the_card_is_shown_all_the_same() {
         let shown = bench.pictures();
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].rect, BOARD);
+    });
+}
+
+/// Two parts over the page, the second kept off the first.
+#[derive(Default)]
+struct Over {
+    first: Option<Rect>,
+    second: Option<Rect>,
+    contrast: f64,
+    open: bool,
+    sheet: bool,
+    pressed: usize,
+}
+
+#[test]
+fn parts_over_the_page_say_where_they_stand_and_stay_under_a_sheet() {
+    on_each(|setup| {
+        let mut bench = setup().page(Over::default(), |over, ctx| {
+            ctx.body(false, |_| {});
+            let under = Place::Under(Point::new(50.0, 60.0));
+            let first = ctx.floating("first", under, |ui| {
+                ui.region(120.0, 70.0, |ui| {
+                    over.pressed += usize::from(ui.button(80.0, "Under"));
+                });
+            });
+            let above = Place::Over(Point::new(first.right() + 8.0, 200.0));
+            let second = ctx.floating("second", above, |ui| {
+                ui.region(90.0, 40.0, |ui| ui.label("Second"));
+            });
+            (over.first, over.second) = (Some(first), Some(second));
+            ctx.sheet("sheet", "Sheet", &mut over.sheet, |ui| ui.label("On top"));
+        });
+        bench.settle();
+        let rect = |x, y, width, height| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let over = &bench.app().state;
+        assert_eq!(over.first, Some(rect(50.0, 60.0, 120.0, 70.0)));
+        assert_eq!(over.second, Some(rect(178.0, 160.0, 90.0, 40.0)));
+        let button = bench.part("Under").rect.center();
+        bench.click(button);
+        assert_eq!(bench.app().state.pressed, 1);
+        bench.app_mut().state.sheet = true;
+        bench.settle();
+        bench.click(button);
+        assert_eq!(bench.app().state.pressed, 1, "the sheet lies over it");
+    });
+}
+
+#[test]
+fn a_number_whose_label_is_elsewhere_is_heard_by_it_and_a_fold_keeps_its_note() {
+    on_each(|setup| {
+        let mut bench = setup().page(Over::default(), |over, ctx| {
+            ctx.body(false, |ui| {
+                ui.fold_noted("View", "Active", &mut over.open, |ui| {
+                    let wording = Wording {
+                        show: &|v| format!("{v:.1}"),
+                        read: &|s| s.parse().ok(),
+                    };
+                    ui.quantity_alone("Contrast", &mut over.contrast, 0.0..=4.0, 0.1, wording);
+                });
+            });
+        });
+        assert!(bench.shows("Active") && !bench.has("Contrast"));
+        bench.press("View");
+        bench.settle();
+        assert!(bench.app().state.open && bench.shows("Active"));
+        assert!(bench.has("Contrast") && !bench.shows("Contrast"));
+        bench.fill("Contrast", "2.5");
+        bench.settle();
+        assert_eq!(bench.app().state.contrast, 2.5);
+    });
+}
+
+/// A search with what it found under it, and what was gone to.
+#[derive(Default)]
+struct Finder {
+    words: String,
+    field: Rect,
+    list: Rect,
+    focused: bool,
+    down: usize,
+    bar: Rect,
+}
+
+#[test]
+fn a_search_of_the_pages_own_has_its_words_and_hangs_a_list_under_itself() {
+    on_each(|setup| {
+        let mut bench = setup().page(Finder::default(), |finder, ctx| {
+            ctx.body(false, |ui| {
+                ui.row(|ui| {
+                    let find = Find {
+                        hint: "Search\u{2026}",
+                        clear: Some("Clear filter"),
+                        ..Find::new("Search everything")
+                    };
+                    let field = ui.find(200.0, find, &mut finder.words);
+                    (finder.field, finder.focused) = (field.rect, field.focused);
+                    ui.region(50.0, 30.0, |ui| finder.bar = ui.room());
+                });
+            });
+            if finder.focused && ctx.consume(Shortcut::Plain, Key::ArrowDown) {
+                finder.down += 1;
+            }
+            if !finder.words.is_empty() {
+                let under = Point::new(finder.field.x, finder.field.bottom() + 5.0);
+                finder.list = ctx.floating("found", Place::Under(under), |ui| {
+                    ui.region(240.0, 60.0, |ui| ui.label("Tasks"));
+                });
+            }
+        });
+        bench.settle();
+        let before = bench.app().state.field;
+        assert_eq!((before.width, before.height), (200.0, 30.0));
+        assert!(bench.app().state.bar.x >= before.right());
+        assert!(!bench.app().state.focused);
+        bench.fill("Search everything", "ta");
+        bench.settle();
+        assert!(bench.shows("Tasks") && bench.app().state.focused);
+        bench.key(Shortcut::Plain, Key::ArrowDown);
+        let finder = &bench.app().state;
+        assert_eq!((finder.field, finder.down), (before, 1));
+        assert_eq!(finder.list.x, before.x);
+        assert_eq!(finder.list.y, before.bottom() + 5.0);
+        bench.press("Clear filter");
+        bench.settle();
+        assert!(bench.app().state.words.is_empty() && !bench.shows("Tasks"));
     });
 }

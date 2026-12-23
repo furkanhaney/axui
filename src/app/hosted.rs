@@ -11,7 +11,7 @@ use crate::components::{DialogFooter, ToolbarActionKind};
 use crate::design::icons::Icon;
 use crate::design::{theme::Theme, typography::Token};
 use crate::surface::{
-    Canvas, Grab, Pictures, Point, Pointer, Readout, Rect, Stroke, Surface, Tile,
+    Canvas, Grab, Ink, Pictures, Point, Pointer, Readout, Rect, Stroke, Surface, Tile,
 };
 use crate::text::strings::Lang;
 use std::ffi::OsString;
@@ -48,9 +48,9 @@ pub use image::Image;
 pub use listing::{Divider, Ground, Landing, Load, Piece, Sweep, Touched};
 pub use mesh::{Corner, Mesh};
 pub use parts::{
-    Button, By, Captured, Caret, Charted, Colours, Cursor, Document, Embedded, Entry, Frame, Given,
-    Handled, Held, Notice, OpenTab, Passage, Place, Row, Slid, Span, Taken, Thing, Trace, Waker,
-    Wording,
+    Button, By, Captured, Caret, Charted, Colours, Cursor, Document, Embedded, Entry, Find, Frame,
+    Given, Handled, Held, Notice, OpenTab, Passage, Place, Row, Slid, Span, Taken, Thing, Trace,
+    Waker, Wording,
 };
 pub(in crate::app) use registration::Maker;
 pub use registration::{Create, Registration};
@@ -192,6 +192,49 @@ impl Host<'_> {
 pub enum Edge {
     Top,
     Bottom,
+}
+
+/// A side of the page a [`Strip`] stands on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wall {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+/// What a [`Context::strip`] looks like on this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strip {
+    pub wall: Wall,
+    /// Its width, or its height at the top or bottom.
+    pub size: f32,
+    pub ground: Ink,
+    /// Whether a line parts it from the page.
+    pub ruled: bool,
+}
+
+impl Strip {
+    /// The part at the edge of a strip that stands on `rect` by which it is
+    /// pulled. It lies mostly on the strip, to leave the page beside it alone,
+    /// but a strip that is all but shut has no room for it.
+    fn grab(self, rect: Rect) -> Rect {
+        const PAGE: f32 = 3.0;
+        const ALL: f32 = 10.0;
+        let size = match self.wall {
+            Wall::Top | Wall::Bottom => rect.height,
+            Wall::Left | Wall::Right => rect.width,
+        };
+        let on = size.min(ALL - PAGE);
+        let mut grab = rect;
+        match self.wall {
+            Wall::Top => (grab.y, grab.height) = (rect.bottom() - on, ALL),
+            Wall::Bottom => (grab.y, grab.height) = (rect.y + on - ALL, ALL),
+            Wall::Left => (grab.x, grab.width) = (rect.right() - on, ALL),
+            Wall::Right => (grab.x, grab.width) = (rect.x + on - ALL, ALL),
+        }
+        grab
+    }
 }
 
 /// The page, while a frame is drawn.
@@ -392,6 +435,20 @@ impl Context<'_> {
     pub fn band(&self, id: &str, edge: Edge, draw: impl FnOnce(&mut Ui<'_>)) {
         self.panel(Panel::Band { id, edge }, draw);
     }
+    /// A strip down or across a side of the page whose size is the app's to
+    /// say, and whose edge the person can pull. It answers the size they are
+    /// pulling it to for as long as they hold it, and stays as it is until the
+    /// app gives it another: so an app can let it rest at some sizes, shut it
+    /// when it is pushed small enough and open it again when it is pulled.
+    /// `draw` gets all of it, without padding, and what does not fit is cut.
+    pub fn strip(&self, id: &str, strip: Strip, draw: impl FnOnce(&mut Ui<'_>)) -> Option<f32> {
+        let mut draw = Some(draw);
+        self.0.strip(id, strip, &mut |parts| {
+            if let Some(draw) = draw.take() {
+                draw(&mut Ui(parts));
+            }
+        })
+    }
     pub fn close(&self) {
         self.0.close();
     }
@@ -538,6 +595,10 @@ pub struct FieldResponse {
     /// The keyboard went elsewhere this frame, by Enter, Tab or a click: the
     /// moment to check or keep what was typed.
     pub left: bool,
+    /// The keyboard is in it.
+    pub focused: bool,
+    /// Where it stands, to hang something under it.
+    pub rect: Rect,
 }
 impl Ui<'_> {
     fn nest(&mut self, how: Nest<'_>, draw: impl FnOnce(&mut Ui<'_>)) {

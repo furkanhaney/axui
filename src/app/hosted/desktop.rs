@@ -8,7 +8,7 @@ use super::{
     App, Button, By, Captured, Caret, Charted, Choice, Colours, Context, Cursor, Divider, Document,
     Edge, Embedded, Entry, FieldResponse, Given, Ground, Handled, Held, Host, Image, Input, Key,
     KeyMove, Landing, Load, Mesh, Notice, OpenTab, Opened, Passage, Piece, Place, Row, Saved,
-    Shortcut, Span, Sweep, Taken, Thing, Touched, Trace, Typed, Ui, Waker, Work,
+    Shortcut, Span, Strip, Sweep, Taken, Thing, Touched, Trace, Typed, Ui, Waker, Work,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::{is_guest, HostContext, HostedApp};
@@ -54,6 +54,7 @@ mod layout;
 mod nests;
 #[cfg(feature = "wgpu")]
 mod scene;
+mod strip;
 mod target;
 mod wheel;
 mod work;
@@ -861,6 +862,34 @@ impl Page for egui::Context {
     fn record(&self, harness: &mut Harness, seek: &mut dyn FnMut(f64)) -> bool {
         harness.record(self, seek)
     }
+    fn floating(&self, id: &str, place: Place, draw: Draw<'_>) -> Rect {
+        let area = egui::Area::new(egui::Id::new(id))
+            .sense(egui::Sense::hover())
+            .order(egui::Order::Middle)
+            .constrain_to(self.available_rect());
+        let (up, down) = (egui::Align2::LEFT_BOTTOM, egui::Align2::LEFT_TOP);
+        let area = match place {
+            Place::BottomRight(x, y) => area.anchor(egui::Align2::RIGHT_BOTTOM, [-x, -y]),
+            Place::TopLeft(x, y) => area.anchor(down, [x, y]),
+            Place::BottomLeft(x, y) => area.anchor(up, [x, -y]),
+            Place::TopRight(x, y) => area.anchor(egui::Align2::RIGHT_TOP, [-x, y]),
+            Place::Centred(p) => area
+                .pivot(egui::Align2::CENTER_CENTER)
+                .fixed_pos([p.x, p.y]),
+            Place::Under(p) => area.pivot(down).fixed_pos([p.x, p.y]),
+            Place::Over(p) => area.pivot(up).fixed_pos([p.x, p.y]),
+        };
+        let rect = area.show(self, |ui| draw(ui)).response.rect;
+        Rect {
+            x: rect.left(),
+            y: rect.top(),
+            width: rect.width(),
+            height: rect.height(),
+        }
+    }
+    fn strip(&self, id: &str, strip: Strip, draw: Draw<'_>) -> Option<f32> {
+        strip::show(self, id, strip, draw)
+    }
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>) {
         match panel {
             Panel::Band { id, edge } => {
@@ -953,22 +982,6 @@ impl Page for egui::Context {
                     .show(self, |ui| {
                         components::page::scroll_column(ui, id, None, |ui| draw(ui));
                     });
-            }
-            Panel::Floating { id, place } => {
-                let area = egui::Area::new(egui::Id::new(id))
-                    .sense(egui::Sense::hover())
-                    .order(egui::Order::Foreground)
-                    .constrain_to(self.available_rect());
-                let area = match place {
-                    Place::BottomRight(x, y) => area.anchor(egui::Align2::RIGHT_BOTTOM, [-x, -y]),
-                    Place::TopLeft(x, y) => area.anchor(egui::Align2::LEFT_TOP, [x, y]),
-                    Place::BottomLeft(x, y) => area.anchor(egui::Align2::LEFT_BOTTOM, [x, -y]),
-                    Place::TopRight(x, y) => area.anchor(egui::Align2::RIGHT_TOP, [-x, y]),
-                    Place::Centred(p) => area
-                        .pivot(egui::Align2::CENTER_CENTER)
-                        .fixed_pos([p.x, p.y]),
-                };
-                area.show(self, |ui| draw(ui));
             }
             Panel::Explorer(explorer) => {
                 explorer.pane().show(self, |ui, _| draw(ui));
@@ -1848,13 +1861,15 @@ impl Parts for egui::Ui {
                 icon,
                 label,
                 selected,
-            } => {
-                let clicked = components::nav_item_icon(self, label, Some(icon), selected, 0.);
-                return Row {
-                    clicked,
-                    ..Row::default()
-                };
-            }
+                folded,
+            } => components::nav_item_icon_collapsible_response(
+                self,
+                label,
+                Some(icon),
+                selected,
+                0.,
+                folded,
+            ),
             Control::ListRow {
                 icon,
                 label,
@@ -2045,6 +2060,9 @@ impl Parts for egui::Ui {
         if let Some(wording) = wording {
             field = field.worded(wording.show, wording.read);
         }
+        if quantity.alone {
+            field = field.alone();
+        }
         field
             .unit(quantity.unit)
             .speed(quantity.step)
@@ -2075,22 +2093,24 @@ impl Parts for egui::Ui {
                 r
             }
             Field::Plain(entry) => plain_field(self, entry, text),
-            Field::Search { label, focus } => {
-                let width = components::action_bar::search_width(self);
-                let (name, clear) = (
-                    A11y(label),
-                    ClearLabel(crate::text::strings::Word::ClearSearch.text()),
-                );
-                let r =
-                    components::search_field(self, text, width, name, clear, Placeholder(label));
+            Field::Search { find, width } => {
+                let in_bar = width.is_none();
+                let width = width.unwrap_or_else(|| components::action_bar::search_width(self));
+                let clear = find.clear;
+                let clear = clear.unwrap_or(crate::text::strings::Word::ClearSearch.text());
+                let (name, clear) = (A11y(find.label), ClearLabel(clear));
+                let hint = Placeholder(find.hint);
+                let r = components::search_field(self, text, width, name, clear, hint);
                 // The editor inside can leave the cursor short of the field's edge.
                 // Down a column there is nothing beside it to keep clear.
                 if self.layout().is_horizontal() {
                     let short = r.rect.right() - self.cursor().min.x;
                     self.add_space(short.max(0.));
                 }
-                components::action_bar::search_ends(self, r.rect.right());
-                if focus {
+                if in_bar {
+                    components::action_bar::search_ends(self, r.rect.right());
+                }
+                if find.focus {
                     r.request_focus();
                 }
                 r
@@ -2100,6 +2120,13 @@ impl Parts for egui::Ui {
             changed: r.changed(),
             submitted: r.lost_focus() && self.input(|i| i.key_pressed(egui::Key::Enter)),
             left: r.lost_focus(),
+            focused: r.has_focus(),
+            rect: Rect {
+                x: r.rect.left(),
+                y: r.rect.top(),
+                width: r.rect.width(),
+                height: r.rect.height(),
+            },
         }
     }
     fn wheel_sizes(&mut self, points: &mut f32) {

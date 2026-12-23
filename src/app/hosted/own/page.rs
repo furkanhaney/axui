@@ -5,7 +5,8 @@ use super::{explorer, filters, notices, sheet, sidebar, tabs};
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::hosted::backend::{Draw, Field, Page, Panel};
 use crate::app::hosted::{
-    Held, Image, Input, Key, KeyMove, Notice, OpenTab, Shortcut, Thing, Typed, Waker,
+    Find, Held, Image, Input, Key, KeyMove, Notice, OpenTab, Place, Shortcut, Strip, Thing, Typed,
+    Waker,
 };
 use crate::app::runtime::{Film, Harness};
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -14,7 +15,7 @@ use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::tabs::{TabMenu, TabRailResponse};
 use crate::design::icons::Icon;
 use crate::design::{palette, theme::Theme};
-use crate::surface::Canvas;
+use crate::surface::{Canvas, Rect};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -202,6 +203,13 @@ impl Page for Core {
         done
     }
 
+    fn floating(&self, name: &str, place: Place, draw: Draw<'_>) -> Rect {
+        let page = self.with(|s| s.free);
+        self.fitted(id(0, ("floating", name)), page, place, draw)
+    }
+    fn strip(&self, name: &str, strip: Strip, draw: Draw<'_>) -> Option<f32> {
+        self.pulled(id(0, ("strip", name)), strip, draw)
+    }
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>) {
         self.divide(panel, draw);
     }
@@ -211,7 +219,11 @@ impl Page for Core {
     fn search_bar(&self, name: &str, query: &mut String, label: &str) {
         self.actions(id(0, ("actions", name)), &mut |parts| {
             let focus = false;
-            parts.field(Field::Search { label, focus }, query);
+            let find = Find {
+                focus,
+                ..Find::new(label)
+            };
+            parts.field(Field::Search { find, width: None }, query);
         });
     }
     fn dialog(&self, id: &str, title: &str, width: f32, draw: Draw<'_>) -> bool {

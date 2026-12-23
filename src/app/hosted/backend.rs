@@ -10,9 +10,9 @@
 //! [`Host`]: super::Host
 use super::{
     Captured, Caret, Charted, Choice, Colours, Cursor, Divider, Document, Edge, Embedded, Entry,
-    FieldResponse, Frame, Ground, Handled, Held, Image, Input, Key, KeyMove, Landing, Mesh, Notice,
-    OpenTab, Opened, Passage, Piece, Place, Registration, Row, Saved, Shortcut, Span, Sweep, Thing,
-    Touched, Trace, Typed, Waker, Wording, Work,
+    FieldResponse, Find, Frame, Ground, Handled, Held, Image, Input, Key, KeyMove, Landing, Mesh,
+    Notice, OpenTab, Opened, Passage, Piece, Place, Registration, Row, Saved, Shortcut, Span,
+    Strip, Sweep, Thing, Touched, Trace, Typed, Waker, Wording, Work,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
@@ -134,10 +134,6 @@ pub enum Panel<'a> {
         width: f32,
         between: (f32, f32),
     },
-    Floating {
-        id: &'a str,
-        place: Place,
-    },
     /// Where the Explorer stands, holding something else.
     Explorer(&'a Explorer),
 }
@@ -191,6 +187,10 @@ pub trait Page {
     fn capture(&self, harness: &mut Harness, ready: bool) -> bool;
     fn record(&self, harness: &mut Harness, seek: &mut dyn FnMut(f64)) -> bool;
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>);
+    /// Answers where it stands.
+    fn floating(&self, id: &str, place: Place, draw: Draw<'_>) -> Rect;
+    /// Answers the size its edge is being pulled to.
+    fn strip(&self, id: &str, strip: Strip, draw: Draw<'_>) -> Option<f32>;
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>);
     /// Answers whether the person asked to leave.
     fn dialog(&self, id: &str, title: &str, width: f32, draw: Draw<'_>) -> bool;
@@ -392,11 +392,13 @@ pub enum Control<'a> {
         name: &'a str,
         kind: ChipKind,
     },
-    /// A place in a [`Panel::Nav`].
+    /// A place in a [`Panel::Nav`], or on a strip.
     Place {
         icon: Icon,
         label: &'a str,
         selected: bool,
+        /// Only its icon shows.
+        folded: bool,
     },
     ListRow {
         icon: Option<Icon>,
@@ -431,6 +433,8 @@ pub struct Quantity<'a> {
     pub unit: &'a str,
     /// How it is shown and read, if not as a plain number.
     pub wording: Option<Wording<'a>>,
+    /// The page has written the label elsewhere.
+    pub alone: bool,
 }
 
 /// A slider that shows its value, as wide as its room.
@@ -448,8 +452,8 @@ pub enum Field<'a> {
     Labelled { label: &'a str, limit: usize },
     /// It shows its hint while empty; its label is only its accessible name.
     Plain(Entry<'a>),
-    /// A search, as wide as an action bar gives one.
-    Search { label: &'a str, focus: bool },
+    /// A search, as wide as an action bar gives one when no width is said.
+    Search { find: Find<'a>, width: Option<f32> },
 }
 
 /// What a [`Parts::painted`] button is said to be, and whether it is on.

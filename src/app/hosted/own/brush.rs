@@ -19,15 +19,6 @@ pub const MIDDLE: Anchor = (0.5, 0.5);
 pub const START: Anchor = (0.0, 0.5);
 pub const END: Anchor = (1.0, 0.5);
 
-/// A side of the window a strip can be taken from.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Wall {
-    Top,
-    Bottom,
-    Left,
-    Right,
-}
-
 #[derive(Clone, Copy)]
 pub struct Brush<'a> {
     pub core: &'a Core,

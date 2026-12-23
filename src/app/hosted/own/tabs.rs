@@ -1,6 +1,6 @@
 //! The documents that are open, on a rail over the page: chosen, closed and
 //! dragged to another place, to the look of `components::tabs`.
-use super::brush::{Wall, MIDDLE, START};
+use super::brush::{MIDDLE, START};
 use super::controls::{focus_ring, say, warmth};
 use super::core::{id, Core, Id, Kind, ShownAt};
 use super::flow::{Flow, Way};
@@ -9,6 +9,7 @@ use super::menu;
 use super::pane::Pane;
 use super::scroll::{self, Bar, Ways};
 use crate::app::hosted::OpenTab;
+use crate::app::hosted::Wall;
 use crate::components::tabs::{
     tab_menu_items, HorizontalTab, HorizontalTabAction, TabCommand, TabMenu, TabRailResponse,
     CLOSE_SLOT, DIRTY_SLOT, HORIZONTAL_TAB_RAIL_HEIGHT as HEIGHT, MARK_SIZE, MARK_SLOT,

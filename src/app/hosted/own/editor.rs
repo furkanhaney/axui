@@ -51,6 +51,14 @@ pub struct Edited {
     pub changed: bool,
     pub submitted: bool,
     pub left: bool,
+    pub focused: bool,
+    /// Where the whole field stands, for one that says.
+    pub rect: Rect,
+}
+impl Edited {
+    pub fn on(self, rect: Rect) -> Self {
+        Self { rect, ..self }
+    }
 }
 
 /// The masks last drawn, and what they show.
@@ -234,6 +242,7 @@ impl Editor {
         }
         let has = s.has_focus(id);
         edited.left = self.had && !has;
+        edited.focused = has;
         self.had = has;
         edited
     }
