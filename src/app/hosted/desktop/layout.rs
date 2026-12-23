@@ -97,6 +97,9 @@ pub fn row(ui: &mut egui::Ui, from_the_end: bool, draw: &mut dyn FnMut(&mut dyn 
             let key = ui.unique_id().with("axui.row.end");
             ui.data_mut(|d| d.insert_temp(key, end));
             draw(ui);
+            // Another page's part may have this id next, and would take the row
+            // for the one it stands in.
+            ui.data_mut(|d| d.remove::<f32>(key));
         })
         .response;
     if strip(ui).is_some() {
@@ -219,6 +222,32 @@ fn parts_since(ui: &egui::Ui, met: usize, row: &egui::Response) -> Vec<egui::Rec
             .map(|part| part.rect)
             .collect()
     })
+}
+
+/// Draws the button that something drops from, and answers its place and whether
+/// it was pressed. In a row that wraps it is a part of that row like any other: a
+/// room of its own would begin in what is left of a line and not move down whole.
+pub fn opener(
+    ui: &mut egui::Ui,
+    key: (&str, &str),
+    draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
+) -> (egui::Response, bool) {
+    if !ui.layout().main_wrap() {
+        let drawn = ui.push_id(key, |ui| ui.scope(|ui| draw(ui)).inner);
+        return (drawn.response, drawn.inner);
+    }
+    let layer = ui.layer_id();
+    let met = so_far(ui);
+    let pressed = draw(ui);
+    let place = ui.ctx().viewport(|v| {
+        let parts = v.this_pass.widgets.get_layer(layer).skip(met);
+        parts
+            .map(|part| part.rect)
+            .reduce(|all, rect| all.union(rect))
+    });
+    let place = place.unwrap_or_else(|| ui.cursor());
+    let id = ui.id().with(key);
+    (ui.interact(place, id, egui::Sense::hover()), pressed)
 }
 
 /// Draws parts whose state goes with `key`, where they would be without it.
@@ -353,5 +382,26 @@ mod tests {
             passes = out.platform_output.num_completed_passes;
         }
         assert_eq!(passes, 1, "it is still looking for its height");
+    }
+
+    /// Two pages in turn may give their parts the same ids.
+    #[test]
+    fn a_row_leaves_nothing_behind_for_the_next_page() {
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        for first in [true, true, false] {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut part = ui.new_child(egui::UiBuilder::new().id_salt("same"));
+                    let mut within = None;
+                    if first {
+                        row(&mut part, false, &mut |_| ());
+                    } else {
+                        part.horizontal(|ui| within = end_below(ui));
+                    }
+                    assert_eq!(within, None);
+                });
+            });
+        }
     }
 }

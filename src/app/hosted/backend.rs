@@ -168,7 +168,8 @@ pub trait Page {
     fn density(&self) -> f32;
     fn paint_over(&self, id: &str, paint: &mut dyn FnMut(&mut dyn Canvas));
     fn close(&self);
-    fn notice(&self, notice: &Notice<'_>) -> bool;
+    /// Answers the index of the one sent away. `id` is of the whole stack.
+    fn notices(&self, id: &str, notices: &[Notice<'_>]) -> Option<usize>;
     fn filter_band(
         &self,
         mark: Icon,
@@ -185,6 +186,7 @@ pub trait Page {
     fn wheel(&self) -> f32;
     fn set_title(&self, title: &str);
     fn dropped_files(&self) -> Vec<PathBuf>;
+    fn files_over(&self) -> usize;
     fn close_question(&self, prompt: &ClosePrompt<'_>) -> Option<CloseChoice>;
     fn capture(&self, harness: &mut Harness, ready: bool) -> bool;
     fn record(&self, harness: &mut Harness, seek: &mut dyn FnMut(f64)) -> bool;
@@ -532,7 +534,8 @@ pub trait Parts: Pictures {
     fn reveal(&mut self, rect: Rect);
     fn reveal_first(&mut self, rect: Rect);
     fn thumbnail(&mut self, rect: Rect, name: &str, image: Option<&Image>, initial: char) -> bool;
-    fn checkbox(&mut self, label: &str, on: &mut bool) -> bool;
+    /// With a reason `why`, it does not change.
+    fn checkbox(&mut self, label: &str, why: Option<&str>, on: &mut bool) -> bool;
     fn spinner(&mut self, label: &str);
     /// Answers whether it is open now.
     fn fold(&mut self, title: &str, status: Option<&str>, open: &mut bool) -> bool;

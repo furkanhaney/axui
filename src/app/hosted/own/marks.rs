@@ -1,7 +1,7 @@
 //! Small parts: a box to tick, a ring that turns, and a heading that folds
 //! what is under it.
 use super::brush::{overlap, END, START};
-use super::controls::{focus_ring, warmth};
+use super::controls::{focus_ring, refuse, warmth};
 use super::core::{id, Kind};
 use super::flow::ROW;
 use super::pane::Pane;
@@ -14,7 +14,7 @@ use crate::surface::{Point, Rect};
 use std::time::Duration;
 
 /// Answers whether it changed.
-pub fn checkbox(pane: &mut Pane<'_>, label: &str, on: &mut bool) -> bool {
+pub fn checkbox(pane: &mut Pane<'_>, label: &str, why: Option<&str>, on: &mut bool) -> bool {
     /// The desktop toolkit's own.
     const BOX: f32 = 14.0;
     const APART: f32 = 4.0;
@@ -27,7 +27,7 @@ pub fn checkbox(pane: &mut Pane<'_>, label: &str, on: &mut bool) -> bool {
     pane.core.with(|s| s.mark(Some(*on)));
     pane.tell(own, |said| said.role = Some(Role::CheckBox));
     let t = warmth(pane, own, &response);
-    let changed = response.activated();
+    let changed = why.is_none() && response.activated();
     *on ^= changed;
     let pal = palette::current();
     let brush = pane.brush();
@@ -47,6 +47,9 @@ pub fn checkbox(pane: &mut Pane<'_>, label: &str, on: &mut bool) -> bool {
     }
     let words = Point::new(tick.right() + APART, rect.center().y - run.height / 2.0);
     brush.put(&run, words, pal.fg_dim);
+    if let Some(why) = why {
+        refuse(pane, own, rect, &response, why);
+    }
     focus_ring(&brush, rect, Radius::Inset.pt(), &response);
     changed
 }

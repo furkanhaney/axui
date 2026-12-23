@@ -313,6 +313,8 @@ pub struct State {
     /// Shift, Ctrl, Alt and Command as they are held.
     pub held_keys: [bool; 4],
     pub dropped: Vec<PathBuf>,
+    /// How many files are held over the window.
+    pub files_over: usize,
     /// The part the keyboard's focus just came to, for what scrolls to show.
     pub reveal: Option<Rect>,
     pub shown_at: ShownAt,
@@ -441,6 +443,7 @@ impl State {
             buttons: [false; 3],
             held_keys: [false; 4],
             dropped: Vec::new(),
+            files_over: 0,
             reveal: None,
             port: None,
             shown_at: ShownAt::Near,

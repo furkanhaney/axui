@@ -1009,7 +1009,12 @@ impl Ui<'_> {
     }
     /// A box to tick. Answers whether it changed.
     pub fn checkbox(&mut self, label: &str, on: &mut bool) -> bool {
-        self.0.checkbox(label, on)
+        self.0.checkbox(label, None, on)
+    }
+    /// [`Ui::checkbox`] that refuses while there is a reason `why`, and says it.
+    /// It can still be reached, so nobody has to guess.
+    pub fn checkbox_unless(&mut self, why: Option<&str>, label: &str, on: &mut bool) -> bool {
+        self.0.checkbox(label, why, on)
     }
     /// Turns while something is being waited for; `label` says what.
     pub fn spinner(&mut self, label: &str) {

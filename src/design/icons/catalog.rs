@@ -86,6 +86,8 @@ pub enum Icon {
     ArrowUp,
     /// Compact toolbar direction: downward arrow, without implying next/forward navigation.
     ArrowDown,
+    /// What a button that drops something ends in.
+    ChevronDown,
     /// Entities: a label tag with its eyelet.
     Tag,
     /// Campaign: a pennant on a pole.
@@ -233,7 +235,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 104] = [
+    pub const ALL: [Self; 105] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -280,6 +282,7 @@ impl Icon {
         Self::SortDesc,
         Self::ArrowUp,
         Self::ArrowDown,
+        Self::ChevronDown,
         Self::Tag,
         Self::Flag,
         Self::Modules,
@@ -390,6 +393,7 @@ impl Icon {
             Self::SortDesc => "SortDesc",
             Self::ArrowUp => "ArrowUp",
             Self::ArrowDown => "ArrowDown",
+            Self::ChevronDown => "ChevronDown",
             Self::Tag => "Tag",
             Self::Flag => "Flag",
             Self::Modules => "Modules",

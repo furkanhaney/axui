@@ -13,9 +13,25 @@ use crate::design::{palette, typography::Token};
 use crate::surface::{Ink, Rect};
 use std::time::Duration;
 
-/// Shows a notice at the bottom right of what the panels leave. Answers
-/// whether it was sent away.
-pub fn notice(core: &Core, notice: &Notice<'_>) -> bool {
+/// Shows notices at the bottom right of what the panels leave, the last at the
+/// bottom, as many as there is height for. Answers which was sent away.
+pub fn stack(core: &Core, notices: &[Notice<'_>]) -> Option<usize> {
+    const APART: f32 = 6.0;
+    let (mut away, mut below) = (None, 0.0);
+    for (index, one) in notices.iter().enumerate().rev() {
+        if notice(core, one, below) {
+            away = Some(index);
+        }
+        if one.remaining != Some(Duration::ZERO) {
+            let own = id(0, ("notice", one.id));
+            below += core.with(|s| s.measured(own).map_or(0.0, |sizes| sizes[1])) + APART;
+        }
+    }
+    away
+}
+
+/// One of them, `below` over the corner. Answers whether it was sent away.
+fn notice(core: &Core, notice: &Notice<'_>, below: f32) -> bool {
     /// Between the notice and the page's edges.
     const MARGIN: f32 = 12.0;
     const WIDEST: f32 = 420.0;
@@ -27,7 +43,7 @@ pub fn notice(core: &Core, notice: &Notice<'_>) -> bool {
     }
     .inset(MARGIN);
     let over = notice.remaining == Some(Duration::ZERO);
-    if over || page.width < 48.0 || page.height < 32.0 {
+    if over || page.width < 48.0 || page.height - below < 32.0 {
         return false;
     }
     if let Some(remaining) = notice.remaining {
@@ -35,7 +51,7 @@ pub fn notice(core: &Core, notice: &Notice<'_>) -> bool {
     }
     let place = Place::BottomRight(
         window.right() - page.right(),
-        window.bottom() - page.bottom(),
+        window.bottom() - page.bottom() + below,
     );
     let width = page.width.min(WIDEST);
     let own = id(0, ("notice", notice.id));

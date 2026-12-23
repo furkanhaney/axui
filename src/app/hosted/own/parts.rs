@@ -233,8 +233,8 @@ impl Parts for Pane<'_> {
         self.core
             .with(|s| (s.reveal, s.shown_at) = (Some(rect), ShownAt::Top));
     }
-    fn checkbox(&mut self, label: &str, on: &mut bool) -> bool {
-        marks::checkbox(self, label, on)
+    fn checkbox(&mut self, label: &str, why: Option<&str>, on: &mut bool) -> bool {
+        marks::checkbox(self, label, why, on)
     }
     fn spinner(&mut self, label: &str) {
         marks::spinner(self, label);

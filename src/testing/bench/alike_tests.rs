@@ -720,3 +720,130 @@ fn a_fact_and_a_shortcut_are_each_heard_as_one() {
         }
     });
 }
+
+#[test]
+fn a_button_that_drops_something_wraps_like_any_other() {
+    use crate::components::menu::Item;
+    on_each(|setup| {
+        let mut bench = setup().size(320.0, 400.0).page(None, |chosen, ctx| {
+            ctx.body(false, |ui| {
+                ui.wrapped(8.0, |ui| {
+                    ui.button(180.0, "First");
+                    let items = [Item::action("near", "Near")];
+                    if let Some(id) = ui.menu("move", &items, |ui| ui.button(160.0, "Move")) {
+                        *chosen = Some(id);
+                    }
+                    ui.button(100.0, "Between");
+                    ui.drop_down(
+                        "more",
+                        160.0,
+                        |ui| ui.button(170.0, "More"),
+                        |ui| ui.button(100.0, "Inside"),
+                    );
+                });
+            });
+        });
+        let place = |bench: &Bench<_>, name: &str| bench.part(name).rect;
+        let (first, moved) = (place(&bench, "First"), place(&bench, "Move"));
+        let (between, more) = (place(&bench, "Between"), place(&bench, "More"));
+        assert!(moved.y >= first.bottom(), "{first:?} {moved:?}");
+        assert!((moved.x - first.x).abs() < 0.5, "{first:?} {moved:?}");
+        assert!((between.y - moved.y).abs() < 0.5 && between.x >= moved.right() + 7.5);
+        assert!(more.y >= between.bottom() && (more.x - first.x).abs() < 0.5);
+        bench.press("Move");
+        assert!(place(&bench, "Near").y >= moved.bottom());
+        bench.press("Near");
+        assert_eq!(bench.app().state.as_deref(), Some("near"));
+        bench.press("More");
+        assert!(place(&bench, "Inside").y >= more.bottom());
+        bench.press("Inside");
+        assert!(!bench.has("Inside"));
+    });
+}
+
+#[test]
+fn notices_stand_over_each_other_and_are_sent_away_one_by_one() {
+    use crate::app::hosted::Notice;
+    on_each(|setup| {
+        let all = vec!["Saved", "Copied", "Sent"];
+        let mut bench = setup().size(600.0, 500.0).page(all, |all, ctx| {
+            ctx.body(false, |ui| ui.label("Page"));
+            let notices: Vec<_> = all
+                .iter()
+                .map(|&message| Notice {
+                    id: message,
+                    message,
+                    error: (message == "Copied").then_some("Error"),
+                    dismiss: "Dismiss",
+                    remaining: None,
+                })
+                .collect();
+            if let Some(index) = ctx.notices(&notices) {
+                all.remove(index);
+            }
+        });
+        bench.settle();
+        let away = bench.parts().iter().filter(|part| part.name == "Dismiss");
+        let mut places: Vec<f32> = away.map(|part| part.rect.y).collect();
+        assert_eq!(places.len(), 3);
+        places.sort_by(f32::total_cmp);
+        assert!(places.windows(2).all(|y| y[1] - y[0] > 30.0), "{places:?}");
+        assert!(bench.shows("Error"));
+        bench.click(crate::surface::Point::new(545.0, places[1] + 8.0));
+        assert_eq!(bench.app().state, ["Saved", "Sent"]);
+    });
+}
+
+#[test]
+fn a_box_that_cannot_be_ticked_says_why_and_stays_as_it_is() {
+    on_each(|setup| {
+        let mut bench = setup().page(true, |on, ctx| {
+            ctx.body(false, |ui| {
+                ui.checkbox_unless(Some("Nothing has masks yet."), "With masks", on);
+                ui.checkbox_unless(None, "Free", on);
+            });
+        });
+        assert_eq!(bench.part("With masks").on, Some(true));
+        bench.press("With masks");
+        assert!(bench.app().state);
+        assert_eq!(bench.part("With masks").on, Some(true));
+        assert!(bench.shows("Nothing has masks yet."));
+        bench.press("Free");
+        assert!(!bench.app().state);
+        assert_eq!(bench.part("With masks").on, Some(false));
+    });
+}
+
+#[test]
+fn files_are_counted_while_they_are_held_over_the_window() {
+    on_each(|setup| {
+        let mut bench = setup().page((0, 0), |(over, dropped), ctx| {
+            *over = ctx.files_over();
+            *dropped += ctx.dropped_files().len();
+            ctx.body(false, |ui| ui.label("Page"));
+        });
+        bench.hold_files(2);
+        assert_eq!(bench.app().state, (2, 0));
+        bench.hold_files(0);
+        assert_eq!(bench.app().state, (0, 0));
+        bench.hold_files(1);
+        bench.drop_files(vec!["a.png".into()]);
+        assert_eq!(bench.app().state, (0, 1));
+    });
+}
+
+#[test]
+fn a_dialog_keeps_inside_a_narrow_window() {
+    on_each(|setup| {
+        let bench = setup().size(360.0, 400.0).page((), |(), ctx| {
+            ctx.body(false, |ui| ui.label("Page"));
+            ctx.dialog("wide", "Wide", 600.0, |ui| {
+                let width = ui.width();
+                ui.button(width, "Across");
+            });
+        });
+        let across = bench.part("Across").rect;
+        assert!(across.x >= 0.0 && across.right() <= 360.0, "{across:?}");
+        assert!(across.width > 280.0, "{across:?}");
+    });
+}
