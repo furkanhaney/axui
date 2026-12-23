@@ -645,7 +645,8 @@ impl Ui<'_> {
     pub fn footer(&mut self, secondary: &str, primary: &str) -> DialogFooter {
         self.0.footer(secondary, primary)
     }
-    /// A sheet's list of keys and what they do.
+    /// A sheet's list of keys and what they do. Each is heard as one text,
+    /// "Ctrl+N: New".
     pub fn shortcuts(&mut self, rows: &[(&str, &str)]) {
         self.0.shortcuts(rows);
     }

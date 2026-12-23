@@ -1687,7 +1687,9 @@ impl Parts for egui::Ui {
             .add(egui::Shape::Mesh(ready));
     }
     fn fact(&mut self, label: &str, value: &str) {
-        components::label_value_row(self, label, value);
+        components::told::as_one(self, &format!("{label}: {value}"), |ui| {
+            components::label_value_row(ui, label, value);
+        });
     }
     fn separator(&mut self) {
         let centred = self.layout().vertical_align() == egui::Align::Center;

@@ -6,13 +6,6 @@ use accesskit::{NodeId, Role, TreeUpdate};
 
 /// Where ours is not the desktop's, and why.
 const KNOWN: &[&str] = &[
-    // What belongs together is one part.
-    r#"words: - Label "Size""#,
-    r#"words: - Label "4 KB""#,
-    r#"words: - Label "Ctrl+N""#,
-    r#"words: - Label "New""#,
-    r#"words: + Label "Size: 4 KB""#,
-    r#"words: + Label "Ctrl+N: New""#,
     // The slider has the name already.
     r#"numbers: - Label "Slider""#,
     // Its words are its name.
@@ -73,6 +66,9 @@ fn heard(tree: &TreeUpdate) -> Vec<Heard> {
             .iter()
             .find(|(own, _)| *own == id)
             .expect("a child");
+        if node.is_hidden() {
+            return;
+        }
         let label = node.label().filter(|name| !name.is_empty());
         let name = label.or(node.value()).unwrap_or_default();
         let holds = matches!(

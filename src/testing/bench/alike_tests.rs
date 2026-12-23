@@ -5,6 +5,7 @@ use super::*;
 use crate::app::hosted::{Caret, Corner, Document, Input, Mesh};
 use crate::design::palette;
 use crate::surface::{Ink, Pictures as _, Readout, Surface as _, Tile, Tone};
+use egui::accesskit::Role;
 
 /// Where the middle of a part is, from the top.
 fn middle<A: App + 'static>(bench: &Bench<A>, name: &str) -> f32 {
@@ -625,5 +626,78 @@ fn a_mesh_that_wears_a_picture_is_counted_as_one() {
             panic!("{:?}", bench.pictures());
         };
         assert_eq!((shown.rect, shown.clip), (BOARD, BOARD.inset(10.0)));
+    });
+}
+
+#[test]
+fn a_line_that_wraps_stands_its_small_parts_on_its_middle() {
+    on_each(|setup| {
+        let bench = setup().size(400.0, 500.0).page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                ui.wrapped(6.0, |ui| {
+                    ui.button(100.0, "First");
+                    ui.region(200.0, 60.0, |ui| _ = ui.button(120.0, "Tall"));
+                    // The next line, where the small one comes first again.
+                    ui.button(100.0, "Second");
+                    ui.region(200.0, 90.0, |ui| _ = ui.button(120.0, "Taller"));
+                });
+                ui.button(100.0, "Under");
+            });
+        });
+        // A region hangs its part from its top.
+        for (small, tall, height) in [("First", "Tall", 60.0), ("Second", "Taller", 90.0)] {
+            let top = bench.part(tall).rect.y;
+            let off = middle(&bench, small) - (top + height / 2.0);
+            assert!(off.abs() < 1.0, "{small}: {off}");
+        }
+        assert!(bench.part("Second").rect.y > bench.part("Tall").rect.bottom());
+    });
+}
+
+#[test]
+fn a_tip_around_several_parts_is_told_of_a_group_around_them() {
+    on_each(|setup| {
+        let bench = setup().page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                ui.tip("Both at once", |ui| {
+                    ui.button(80.0, "One");
+                    ui.button(80.0, "Two");
+                });
+                ui.tip("Only this", |ui| _ = ui.button(80.0, "Three"));
+            });
+        });
+        let nodes = &bench.tree().nodes;
+        let find = |name: &str| nodes.iter().find(|(_, node)| node.label() == Some(name));
+        let around = |name: &str| {
+            let (id, _) = find(name).expect("a part");
+            let holds = nodes.iter().find(|(_, node)| node.children().contains(id));
+            let (_, holds) = holds.expect("what it stands in");
+            (holds.role(), holds.description().map(str::to_owned))
+        };
+        let group = (Role::Group, Some("Both at once".to_owned()));
+        assert_eq!((around("One"), around("Two")), (group.clone(), group));
+        assert_ne!(around("Three").0, Role::Group);
+        let about = |name: &str| bench.part(name).about;
+        assert_eq!((about("One"), about("Two")), (None, None));
+        assert_eq!(about("Three").as_deref(), Some("Only this"));
+    });
+}
+
+#[test]
+fn a_fact_and_a_shortcut_are_each_heard_as_one() {
+    on_each(|setup| {
+        // Narrow enough, the action goes under its keys.
+        for width in [600.0, 190.0] {
+            let bench = setup().size(width, 400.0).page((), |(), ctx| {
+                ctx.body(false, |ui| {
+                    ui.fact("Size", "4 KB");
+                    ui.shortcuts(&[("Ctrl+N", "New"), ("Ctrl+O", "Open")]);
+                });
+            });
+            let words = bench.parts().iter().filter(|p| p.kind == Kind::Words);
+            let words: Vec<_> = words.map(|p| p.name.as_str()).collect();
+            assert_eq!(words, ["Size: 4 KB", "Ctrl+N: New", "Ctrl+O: Open"]);
+            assert!(bench.shows("4 KB") && bench.shows("Open"));
+        }
     });
 }

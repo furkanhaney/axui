@@ -1,6 +1,6 @@
 //! A part of a page with parts in it, over egui: rows, columns, cards and what
 //! scrolls.
-use super::layout::{contained, keyed, row, sliding};
+use super::layout::{contained, keyed, row, sliding, wrapped};
 use super::{margin, scrolled};
 use crate::app::hosted::backend::{Draw, Nest};
 use crate::components::{self, painting::color};
@@ -25,12 +25,7 @@ pub fn lay(ui: &mut egui::Ui, how: Nest<'_>, draw: Draw<'_>) {
             row(ui, true, draw);
         }
         Nest::Wrapped(gap) => {
-            ui.horizontal_wrapped(|ui| {
-                if let Some(gap) = gap {
-                    ui.spacing_mut().item_spacing = Vec2::splat(gap);
-                }
-                draw(ui);
-            });
+            wrapped(ui, gap, draw);
         }
         Nest::Beside => {
             ui.with_layout(Layout::left_to_right(Align::Min), |ui| draw(ui));
@@ -137,9 +132,7 @@ pub fn lay(ui: &mut egui::Ui, how: Nest<'_>, draw: Draw<'_>) {
                 .show(ui, |ui| draw(ui));
         }
         Nest::Tip(tip) => {
-            let met = components::told::so_far(ui);
-            let shown = ui.scope(|ui| draw(ui)).response;
-            components::told::describe_one(ui, met, tip);
+            let shown = components::told::about(ui, tip, |ui| draw(ui));
             // Over the content, or a button in it would keep the pointer to itself.
             ui.interact(shown.rect, shown.id.with("tip"), Sense::hover())
                 .on_hover_text(tip);

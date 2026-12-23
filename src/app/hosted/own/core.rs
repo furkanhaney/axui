@@ -946,14 +946,59 @@ impl State {
             region.describe(words);
         }
     }
-    /// Says a tip of the part that came after the first `met`, when it is the
-    /// only one: of several, none is what the tip is about.
-    pub fn about_only(&mut self, met: usize, words: &str) {
+    /// Says a tip of the parts that came after the first `met`: of the only one,
+    /// or of a group around them, which gets the id `own`.
+    pub fn about_all(&mut self, met: usize, own: Id, rect: Rect, words: &str) {
         let since = self.regions.iter_mut().skip(met);
         let mut named = since.filter(|r| !r.name.is_empty());
         if let (Some(only), None) = (named.next(), named.next()) {
             only.describe(words);
+            return;
         }
+        let around = self.around.last().copied().unwrap_or(ROOT);
+        let several = self.regions[met..].iter().any(|r| !r.name.is_empty());
+        let Some(first) = self.regions.get(met).filter(|_| several).cloned() else {
+            return;
+        };
+        for region in &mut self.regions[met..] {
+            if region.parent == around {
+                region.parent = own;
+            }
+        }
+        // It comes where the first of them did.
+        let mut said = Said::role(Role::Group);
+        said.about = Some(words.to_owned());
+        self.regions.push(Region {
+            id: own,
+            rect,
+            whole: rect,
+            kind: Kind::Group,
+            name: String::new(),
+            focusable: false,
+            clear: true,
+            chosen: None,
+            parent: around,
+            said,
+            ..first
+        });
+    }
+    /// Has the parts that came after the first `met` heard as one, and answers
+    /// the room they take.
+    pub fn as_one(&mut self, met: usize) -> Option<Rect> {
+        let since = self.regions.iter_mut().skip(met);
+        let places = since.map(|region| {
+            region.said.unheard = true;
+            region.whole
+        });
+        places.reduce(|a, b| {
+            let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+            Rect {
+                x,
+                y,
+                width: a.right().max(b.right()) - x,
+                height: a.bottom().max(b.bottom()) - y,
+            }
+        })
     }
     /// Says a tip of the last part put at exactly `rect`.
     pub fn about_at(&mut self, rect: Rect, words: &str) {

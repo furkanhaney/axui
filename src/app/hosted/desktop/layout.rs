@@ -72,11 +72,7 @@ struct Level {
 /// taller part is left standing high. This row starts out as tall as it was
 /// the last time, and has the page drawn again at once when it was wrong.
 pub fn row(ui: &mut egui::Ui, from_the_end: bool, draw: &mut dyn FnMut(&mut dyn Parts)) {
-    let mut least = ui.spacing().interact_size.y;
-    if ui.layout().is_horizontal() {
-        // In a row it has no more than that row's height, which may be a low one.
-        least = least.min(ui.available_rect_before_wrap().height());
-    }
+    let least = low(ui);
     let id = ui.id().with(("axui.row", ui.next_auto_id()));
     let known = ui.data(|d| d.get_temp::<Level>(id)).unwrap_or(Level {
         height: least,
@@ -120,6 +116,70 @@ pub fn row(ui: &mut egui::Ui, from_the_end: bool, draw: &mut dyn FnMut(&mut dyn 
     }
 }
 
+/// Lays `draw` out in lines, each part on the middle of its line.
+///
+/// egui centres a part on the line as it is so far, as in a row, and a line is
+/// never lower than the one before it. So they begin as tall as it takes for
+/// every line that a small part begins.
+pub fn wrapped(ui: &mut egui::Ui, gap: Option<f32>, draw: &mut dyn FnMut(&mut dyn Parts)) {
+    let least = low(ui);
+    let id = ui.id().with(("axui.wrapped", ui.next_auto_id()));
+    let known = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(least);
+    let layout = if ui.layout().prefer_right_to_left() {
+        Layout::right_to_left(Align::Center)
+    } else {
+        Layout::left_to_right(Align::Center)
+    };
+    let met = so_far(ui);
+    let size = Vec2::new(ui.available_size_before_wrap().x, known);
+    let whole = ui
+        .allocate_ui_with_layout(size, layout.with_main_wrap(true), |ui| {
+            if let Some(gap) = gap {
+                ui.spacing_mut().item_spacing = Vec2::splat(gap);
+            }
+            draw(ui);
+        })
+        .response;
+    let needed = begins(&parts_since(ui, met, &whole), least);
+    if (needed - known).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(id, needed));
+        ui.ctx()
+            .request_discard("the lines of a row found their height");
+    }
+}
+
+/// How tall the first line has to begin for the small parts of every line to be
+/// on its middle: as tall as the tallest line that begins with a lower part.
+fn begins(parts: &[egui::Rect], least: f32) -> f32 {
+    let mut height = least;
+    let (mut first, mut tallest, mut bottom) = (0.0, 0.0_f32, f32::NEG_INFINITY);
+    let mut close = |first: f32, tallest: f32| {
+        if first < tallest - 0.5 {
+            height = height.max(tallest);
+        }
+    };
+    for part in parts {
+        if part.top() >= bottom - 0.5 {
+            close(first, tallest);
+            (first, tallest) = (part.height(), 0.0);
+        }
+        tallest = tallest.max(part.height());
+        bottom = bottom.max(part.bottom());
+    }
+    close(first, tallest);
+    height
+}
+
+/// How low a row may be: a line of controls, or the row it is in where that is
+/// lower.
+fn low(ui: &egui::Ui) -> f32 {
+    let least = ui.spacing().interact_size.y;
+    if ui.layout().is_horizontal() {
+        return least.min(ui.available_rect_before_wrap().height());
+    }
+    least
+}
+
 /// Where the page around a row ends, for a part of that row. The row's own room
 /// is only as tall as it was, and a part that filled that would hold it there.
 pub fn end_below(ui: &egui::Ui) -> Option<f32> {
@@ -133,13 +193,18 @@ pub fn end_below(ui: &egui::Ui) -> Option<f32> {
 /// The height of the tallest part that came after the first `met` and lies in
 /// `row`. What scrolls or was cut off in it does not.
 fn tallest_since(ui: &egui::Ui, met: usize, row: &egui::Response) -> f32 {
+    let parts = parts_since(ui, met, row);
+    parts.iter().map(egui::Rect::height).fold(0.0, f32::max)
+}
+/// Where the parts are that came after the first `met` and lie in `row`.
+fn parts_since(ui: &egui::Ui, met: usize, row: &egui::Response) -> Vec<egui::Rect> {
     let around = row.rect.expand(0.5);
     ui.ctx().viewport(|v| {
         let parts = v.this_pass.widgets.get_layer(ui.layer_id()).skip(met);
         parts
             .filter(|part| part.id != row.id && around.contains_rect(part.rect))
-            .map(|part| part.rect.height())
-            .fold(0.0, f32::max)
+            .map(|part| part.rect)
+            .collect()
     })
 }
 

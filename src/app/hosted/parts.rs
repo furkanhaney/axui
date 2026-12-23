@@ -824,7 +824,9 @@ impl Ui<'_> {
     pub fn popup(&mut self, padding: f32, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::Popup(padding), draw);
     }
-    /// Says `tip` while the pointer rests on what `draw` puts here.
+    /// Says `tip` while the pointer rests on what `draw` puts here. Assistive
+    /// technology has it as the description of the one part drawn, or of a group
+    /// around them where there are several.
     pub fn tip(&mut self, tip: &str, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::Tip(tip), draw);
     }
@@ -832,7 +834,8 @@ impl Ui<'_> {
     pub fn row_top(&mut self, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::RowTop, draw);
     }
-    /// A row that wraps, with `gap` between its parts both ways.
+    /// A row that wraps, with `gap` between its parts both ways. Each part
+    /// stands on the middle of its line.
     pub fn wrapped(&mut self, gap: f32, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::Wrapped(Some(gap)), draw);
     }
@@ -967,7 +970,8 @@ impl Ui<'_> {
             canvas.text(room.center(), size, text, ink);
         });
     }
-    /// What something is called, then what it is, on one line of a list.
+    /// What something is called, then what it is, on one line of a list. The two
+    /// are heard as one text, "Size: 4 KB".
     pub fn fact(&mut self, label: &str, value: &str) {
         self.0.fact(label, value);
     }

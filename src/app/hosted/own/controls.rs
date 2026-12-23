@@ -447,16 +447,20 @@ pub fn shortcuts(pane: &mut Pane<'_>, rows: &[(&str, &str)]) {
         if i > 0 {
             pane.flow.space(if stacked { 8.0 } else { 4.0 });
         }
+        let name = format!("{chord}: {action}");
         if stacked {
+            let met = pane.core.with(|s| s.regions.len());
             pane.write(mono, chord, Token::Mono.color(pal));
             pane.write(body, action, pal.fg_dim);
+            if let Some(rect) = pane.core.with(|s| s.as_one(met)) {
+                pane.sense(rect, Kind::Label, &name, true);
+            }
             continue;
         }
         let action_room = room - keys - COLUMN;
         let words = brush.lay_out(body, action, Some(action_room));
         let chord_run = brush.lay_out(mono, chord, None);
         let rect = pane.flow.place(room, words.height.max(chord_run.height));
-        let name = format!("{chord}: {action}");
         pane.sense(rect, Kind::Label, &name, true);
         let corner = Point::new(rect.x, rect.y);
         brush.put(&chord_run, corner, Token::Mono.color(pal));

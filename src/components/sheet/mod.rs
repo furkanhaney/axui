@@ -80,25 +80,27 @@ pub fn shortcut_list(ui: &mut egui::Ui, rows: &[(&str, &str)]) {
         if i > 0 {
             ui.add_space(if stacked { 8.0 } else { 4.0 });
         }
-        let action = egui::Label::new(Token::Body.rich(*action, pal).color(pal.fg_dim)).wrap();
-        if stacked {
-            ui.label(Token::Mono.rich(*keys, pal));
-            ui.add(action);
-        } else {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                ui.allocate_ui_with_layout(
-                    Vec2::new(key_width, 0.0),
-                    egui::Layout::left_to_right(egui::Align::Min),
-                    |ui| {
-                        ui.set_min_width(key_width);
-                        ui.label(Token::Mono.rich(*keys, pal));
-                    },
-                );
-                ui.add_space(GAP);
-                ui.add(action);
-            });
-        }
+        crate::components::told::as_one(ui, &format!("{keys}: {action}"), |ui| {
+            let shown = egui::Label::new(Token::Body.rich(*action, pal).color(pal.fg_dim)).wrap();
+            if stacked {
+                ui.label(Token::Mono.rich(*keys, pal));
+                ui.add(shown);
+            } else {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(key_width, 0.0),
+                        egui::Layout::left_to_right(egui::Align::Min),
+                        |ui| {
+                            ui.set_min_width(key_width);
+                            ui.label(Token::Mono.rich(*keys, pal));
+                        },
+                    );
+                    ui.add_space(GAP);
+                    ui.add(shown);
+                });
+            }
+        });
     }
 }
 

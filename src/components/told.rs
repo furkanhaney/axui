@@ -2,9 +2,7 @@
 //! which has no words for these. Call them after the part has its name.
 #[cfg(feature = "accesskit")]
 use egui::accesskit::{Node, Role};
-#[cfg(feature = "app")]
-use egui::Rect;
-use egui::{Id, Response};
+use egui::{Id, Rect, Response};
 
 #[cfg(feature = "accesskit")]
 fn tell(ctx: &egui::Context, id: Id, say: impl FnOnce(&mut Node)) {
@@ -60,22 +58,90 @@ pub(crate) fn describe(ctx: &egui::Context, id: Id, words: &str) {
     let _ = (ctx, id, words);
 }
 
-/// How many parts the layer has yet, for [`describe_one`].
-#[cfg(feature = "app")]
+/// How many parts the layer has yet.
 pub(crate) fn so_far(ui: &egui::Ui) -> usize {
     let layer = ui.layer_id();
     ui.ctx()
         .viewport(|v| v.this_pass.widgets.get_layer(layer).count())
 }
 
-/// Describes the part drawn after the first `met`, when it is the only one: of
-/// several, none is what the tip is about.
+/// Draws what a tip is about, and says the tip of it: of the one part drawn, or
+/// of a group around them where there are several.
 #[cfg(feature = "app")]
-pub(crate) fn describe_one(ui: &egui::Ui, met: usize, words: &str) {
+pub(crate) fn about(ui: &mut egui::Ui, words: &str, draw: impl FnOnce(&mut egui::Ui)) -> Response {
+    let met = so_far(ui);
+    // Parts find the group they are in as they are drawn, so whether there is
+    // one is known from the last time.
+    let several = ui.next_auto_id().with("axui.told.several");
+    let known = ui.data(|d| d.get_temp::<bool>(several)).unwrap_or(false);
+    let shown = ui.scope(|ui| {
+        if known {
+            group(ui, words);
+        }
+        draw(ui);
+    });
+    let (own, rect) = (shown.response.id, shown.response.rect);
     let ids = spoken(ui, met, |_| true);
-    if let [only] = ids[..] {
+    let ids: Vec<Id> = ids.into_iter().filter(|&id| id != own).collect();
+    let now = ids.len() > 1;
+    if known {
+        enclose(ui, own, rect);
+    } else if let [only] = ids[..] {
         describe(ui.ctx(), only, words);
     }
+    if now != known {
+        ui.data_mut(|d| d.insert_temp(several, now));
+        ui.ctx().request_discard("a tip found what it is about");
+    }
+    shown.response
+}
+#[cfg(feature = "app")]
+fn group(ui: &egui::Ui, words: &str) {
+    #[cfg(feature = "accesskit")]
+    tell(ui.ctx(), ui.unique_id(), |node| {
+        node.set_role(Role::Group);
+        node.set_description(words);
+    });
+    #[cfg(not(feature = "accesskit"))]
+    let _ = (ui, words);
+}
+/// Says where a part is that was told of before it was laid out.
+fn enclose(ui: &egui::Ui, id: Id, rect: egui::Rect) {
+    #[cfg(feature = "accesskit")]
+    tell(ui.ctx(), id, |node| {
+        node.set_bounds(egui::accesskit::Rect {
+            x0: rect.min.x.into(),
+            y0: rect.min.y.into(),
+            x1: rect.max.x.into(),
+            y1: rect.max.y.into(),
+        });
+    });
+    #[cfg(not(feature = "accesskit"))]
+    let _ = (ui, id, rect);
+}
+
+/// Draws words that belong together, such as a name and its value, and has them
+/// heard as one text: `words`.
+pub(crate) fn as_one(ui: &mut egui::Ui, words: &str, draw: impl FnOnce(&mut egui::Ui)) {
+    let met = so_far(ui);
+    let shown = ui.scope(|ui| {
+        #[cfg(feature = "accesskit")]
+        tell(ui.ctx(), ui.unique_id(), |node| {
+            node.set_role(Role::Label);
+            node.set_value(words);
+        });
+        draw(ui);
+    });
+    let own = shown.response.id;
+    enclose(ui, own, shown.response.rect);
+    #[cfg(feature = "accesskit")]
+    for id in spoken(ui, met, |_| true) {
+        if id != own {
+            tell(ui.ctx(), id, Node::set_hidden);
+        }
+    }
+    #[cfg(not(feature = "accesskit"))]
+    let _ = (words, met);
 }
 
 /// Describes the last part put at exactly `rect`.
@@ -87,7 +153,6 @@ pub(crate) fn describe_at(ui: &egui::Ui, rect: Rect, words: &str) {
     }
 }
 
-#[cfg(feature = "app")]
 fn spoken(ui: &egui::Ui, met: usize, at: impl Fn(Rect) -> bool) -> Vec<Id> {
     let layer = ui.layer_id();
     let ids: Vec<Id> = ui.ctx().viewport(|v| {
