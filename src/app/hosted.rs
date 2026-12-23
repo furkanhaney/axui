@@ -117,6 +117,12 @@ pub trait App {
     fn on_exit(&mut self) {}
     /// The host is writing what the app wants kept between runs.
     fn save(&self, _saved: &mut Saved<'_>) {}
+    /// Whether a window of the app's own keeps, between runs, where its pages
+    /// were scrolled and how wide its panels were left. Answer false for an app
+    /// that keeps such things itself.
+    fn keeps_layout(&self) -> bool {
+        true
+    }
     /// How often a window of the app's own calls [`App::save`] while it is
     /// open. A host with several apps has its own pace.
     fn save_every(&self) -> Duration {
@@ -310,7 +316,8 @@ impl Context<'_> {
         self.0.panel(panel, &mut once(draw));
     }
     /// Whether this shortcut was pressed; it is then nobody else's.
-    /// [`Shortcut::Command`] with C or X is also the system's Copy or Cut.
+    /// [`Shortcut::Command`] with C, X or V is also the system's Copy, Cut or
+    /// Paste. Let a text field have its own: see [`Context::typing`].
     pub fn consume(&self, modifier: Shortcut, key: Key) -> bool {
         self.0.consume(modifier, key)
     }

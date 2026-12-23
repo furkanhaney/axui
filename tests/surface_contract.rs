@@ -994,6 +994,37 @@ mod desktop {
     }
 
     #[test]
+    fn the_systems_paste_is_the_paste_shortcut_and_is_taken_once() {
+        use axui::app::hosted::{Context, Key, Shortcut};
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            events: vec![Event::Paste("a file".into())],
+            ..Default::default()
+        };
+        let mut taken = [false; 2];
+        let _ = ctx.run(input, |ctx| {
+            let page = Context::from(ctx);
+            taken = [(); 2].map(|()| page.consume(Shortcut::Command, Key::V));
+        });
+        assert_eq!(taken, [true, false]);
+    }
+
+    #[test]
+    fn an_app_says_whether_its_window_keeps_its_layout() {
+        use axui::app::hosted::{host, App, Context};
+        struct Keeps(bool);
+        impl App for Keeps {
+            fn frame(&mut self, _: &Context<'_>) {}
+            fn keeps_layout(&self) -> bool {
+                self.0
+            }
+        }
+        for keeps in [true, false] {
+            assert_eq!(host(Keeps(keeps)).persist_egui_memory(), keeps);
+        }
+    }
+
+    #[test]
     fn alt_with_the_command_key_is_a_shortcut_of_its_own() {
         let press = |alt| {
             let ctx = egui::Context::default();

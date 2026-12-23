@@ -222,6 +222,9 @@ impl<A: App> eframe::App for Hosted<A> {
             input.events.push(egui::Event::PointerMoved(place));
         }
     }
+    fn persist_egui_memory(&self) -> bool {
+        self.0.keeps_layout()
+    }
     fn auto_save_interval(&self) -> Duration {
         self.0.save_every()
     }
@@ -606,11 +609,13 @@ impl Page for egui::Context {
         if key == Key::Other {
             return false;
         }
-        // The window's toolkit reports these two as what they mean.
+        // The window's toolkit reports these three as what they mean.
         let meant = |e: &egui::Event| {
             matches!(
                 (key, e),
-                (Key::C, egui::Event::Copy) | (Key::X, egui::Event::Cut)
+                (Key::C, egui::Event::Copy)
+                    | (Key::X, egui::Event::Cut)
+                    | (Key::V, egui::Event::Paste(_))
             )
         };
         let system = matches!(modifier, Shortcut::Command)
