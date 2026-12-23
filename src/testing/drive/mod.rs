@@ -19,6 +19,8 @@
 //! code), and the one that needed no new abstraction to close. Feature-gated on `accesskit`
 //! with `a11y`, whose predicates it reads.
 
+use crate::components::painting::native;
+use crate::surface::Rect;
 use egui::accesskit::TreeUpdate;
 
 pub use egui::{Key, Modifiers};
@@ -52,14 +54,19 @@ impl Screen {
     }
 
     /// The screen as the rect the `a11y` fits-screen sweeps take.
-    pub fn rect(self) -> egui::Rect {
-        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(self.width, self.height))
+    pub fn rect(self) -> Rect {
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            width: self.width,
+            height: self.height,
+        }
     }
 
     /// One frame's input: this screen, nothing else.
     pub fn raw_input(self) -> egui::RawInput {
         egui::RawInput {
-            screen_rect: Some(self.rect()),
+            screen_rect: Some(native(self.rect())),
             ..Default::default()
         }
     }
@@ -129,7 +136,7 @@ pub fn tree_of_compact(screen: Screen, app: &mut impl eframe::App) -> TreeUpdate
 /// Named, interactive nodes in `tree`, as `(label, rect)` — the controls a person, or a
 /// label-driven test, can actually find and act on. Containers and static text are not
 /// controls, so they never "overlap" in any sense that matters.
-pub fn named_controls(tree: &TreeUpdate) -> Vec<(String, egui::Rect)> {
+pub fn named_controls(tree: &TreeUpdate) -> Vec<(String, Rect)> {
     tree.nodes
         .iter()
         .filter(|(_, node)| {
@@ -141,10 +148,12 @@ pub fn named_controls(tree: &TreeUpdate) -> Vec<(String, egui::Rect)> {
             let name = node.label().unwrap_or_default().to_owned();
             Some((
                 name,
-                egui::Rect::from_min_max(
-                    egui::pos2(b.x0 as f32, b.y0 as f32),
-                    egui::pos2(b.x1 as f32, b.y1 as f32),
-                ),
+                Rect {
+                    x: b.x0 as f32,
+                    y: b.y0 as f32,
+                    width: (b.x1 - b.x0) as f32,
+                    height: (b.y1 - b.y0) as f32,
+                },
             ))
         })
         .collect()
@@ -160,8 +169,9 @@ pub fn overlap_faults(tree: &TreeUpdate) -> Vec<String> {
         for j in (i + 1)..controls.len() {
             let (a, ra) = &controls[i];
             let (b, rb) = &controls[j];
-            let x = ra.intersect(*rb);
-            if x.width() > 0.0 && x.height() > 0.0 {
+            let across = ra.right().min(rb.right()) - ra.x.max(rb.x);
+            let down = ra.bottom().min(rb.bottom()) - ra.y.max(rb.y);
+            if across > 0.0 && down > 0.0 {
                 faults.push(format!("{a:?} {ra:?} overlaps {b:?} {rb:?}"));
             }
         }
@@ -231,7 +241,7 @@ impl Session {
         mut paint: impl FnMut(&egui::Context),
     ) -> egui::FullOutput {
         let input = egui::RawInput {
-            screen_rect: Some(self.screen.rect()),
+            screen_rect: Some(native(self.screen.rect())),
             events,
             ..Default::default()
         };
@@ -314,7 +324,7 @@ impl Session {
             },
             |(_, rect)| rect.center(),
         );
-        self.tap(center, paint)
+        self.tap(crate::components::painting::at(center), paint)
     }
 
     /// The last tree a frame produced. Panics if no frame has run yet — a session that has

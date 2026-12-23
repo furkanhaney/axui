@@ -42,11 +42,19 @@ fn overlapping_controls_are_named_as_a_pair() {
 
 #[test]
 fn screens_are_the_harness_sizes() {
-    assert_eq!(Screen::DESK.rect().size(), egui::vec2(1280.0, 900.0));
-    assert_eq!(Screen::PHONE.rect().size(), egui::vec2(420.0, 760.0));
+    let size = |width, height| crate::surface::Rect {
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+    };
+    assert_eq!(Screen::DESK.rect(), size(1280.0, 900.0));
+    assert_eq!(Screen::PHONE.rect(), size(420.0, 760.0));
     assert_eq!(
         Screen::new(3.0, 4.0).raw_input().screen_rect,
-        Some(Screen::new(3.0, 4.0).rect())
+        Some(crate::components::painting::native(
+            Screen::new(3.0, 4.0).rect()
+        ))
     );
 }
 

@@ -1353,10 +1353,7 @@ fn switcher_grows_with_async_results_and_scrolls_only_for_screen_overflow() {
             .find(|(label, _)| label == name)
             .expect("every row is available")
             .1;
-        assert!(
-            row.top() >= HEIGHT && row.bottom() <= 900.0,
-            "{name}: {row:?}"
-        );
+        assert!(row.y >= HEIGHT && row.bottom() <= 900.0, "{name}: {row:?}");
     }
 
     let mut short =
@@ -1371,7 +1368,7 @@ fn switcher_grows_with_async_results_and_scrolls_only_for_screen_overflow() {
         .expect("real overflow uses shared controls")
         .1;
     assert!(
-        end.top() >= HEIGHT && end.bottom() <= 260.0,
+        end.y >= HEIGHT && end.bottom() <= 260.0,
         "controls stay on screen: {end:?}"
     );
     short.tap_named("Scroll to bottom", paint);
@@ -1383,7 +1380,7 @@ fn switcher_grows_with_async_results_and_scrolls_only_for_screen_overflow() {
         .expect("last row reachable")
         .1;
     assert!(
-        last.top() >= HEIGHT && last.bottom() <= 260.0,
+        last.y >= HEIGHT && last.bottom() <= 260.0,
         "last row fits after jumping: {last:?}"
     );
 }

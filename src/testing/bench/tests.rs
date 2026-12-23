@@ -137,7 +137,12 @@ fn a_window_has_its_bar_and_closes_unless_the_app_objects() {
         bench.next_frame() > Some(Duration::ZERO),
         "the bar looks at settings"
     );
+    // The bar's empty middle moves the window.
+    bench.point_at(Point::new(500.0, 12.0));
     bench.did();
+    bench.hold(Mouse::Main);
+    bench.let_go(Mouse::Main);
+    assert_eq!(bench.did(), [Did::DraggedWindow]);
     bench.ask_to_close();
     assert_eq!(bench.did(), [Did::Closed]);
     bench.app_mut().unsaved = true;

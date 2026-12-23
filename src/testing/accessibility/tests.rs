@@ -1,4 +1,5 @@
 use super::*;
+use crate::design::icons::logical;
 
 fn wcag_component_specimen(toggle: bool, level: f64, text: &str) -> TreeUpdate {
     let mut level = level;
@@ -1073,7 +1074,7 @@ fn wcag_2_4_focus_specimen_drives_focus_and_paints_a_shared_visible_indicator() 
         assert_wcag_2_4_11(
             &render.tree,
             expected,
-            render.screen,
+            logical(render.screen),
             &[],
             "kit focus specimen",
         );
@@ -1103,13 +1104,24 @@ fn wcag_2_4_focus_contract_rejects_missing_indicator_and_an_author_overlay() {
         )),
         "the red 2.4.11 witness must be an actual post-control paint, not invented geometry"
     );
-    let obscured = focus_not_obscured_faults(&covered.tree, expected, covered.screen, &[obscurer]);
+    let obscured = focus_not_obscured_faults(
+        &covered.tree,
+        expected,
+        logical(covered.screen),
+        &[logical(obscurer)],
+    );
     assert_eq!(obscured.len(), 1, "a full author overlay is red");
     assert!(obscured[0].contains("entirely covered"), "{obscured:#?}");
 
     let partial = egui::Rect::from_min_max(obscurer.min, obscurer.center());
     assert!(
-        focus_not_obscured_faults(&clear.tree, expected, clear.screen, &[partial]).is_empty(),
+        focus_not_obscured_faults(
+            &clear.tree,
+            expected,
+            logical(clear.screen),
+            &[logical(partial)]
+        )
+        .is_empty(),
         "SC 2.4.11 minimum permits a meaningful visible fragment; enhanced is a separate criterion"
     );
 }
@@ -1354,12 +1366,16 @@ fn a_column_that_fits_the_phone_reports_nothing() {
         }
         crate::components::settings::toggle_chip(ui, "Smooth edges", true);
     });
-    let faults = fits_screen_faults(&tree, phone_screen());
+    let faults = fits_screen_faults(&tree, logical(phone_screen()));
     assert!(
         faults.is_empty(),
         "a column of five controls inside a 420x760 screen has nothing to report: {faults:#?}"
     );
-    assert_fits_screen(&tree, phone_screen(), "the kit's own column at 420x760");
+    assert_fits_screen(
+        &tree,
+        logical(phone_screen()),
+        "the kit's own column at 420x760",
+    );
 }
 
 /// The gate must FAIL on a control past the edge, or it proves nothing — and the message
@@ -1374,7 +1390,7 @@ fn a_control_pushed_off_the_edge_fails_and_says_which_one() {
         // scrolls sideways on a phone, so the tail of it cannot be tapped at all.
         crate::components::button_secondary(ui, 700.0, "Export as PNG");
     });
-    let faults = fits_screen_faults(&tree, phone_screen());
+    let faults = fits_screen_faults(&tree, logical(phone_screen()));
     assert_eq!(
         faults.len(),
         1,
@@ -1385,7 +1401,7 @@ fn a_control_pushed_off_the_edge_fails_and_says_which_one() {
         "the message must name the offending control and the edge it crossed: {faults:#?}"
     );
     let panic = std::panic::catch_unwind(|| {
-        assert_fits_screen(&tree, phone_screen(), "Paint · phone 420x760");
+        assert_fits_screen(&tree, logical(phone_screen()), "Paint · phone 420x760");
     })
     .expect_err("a control off the screen must fail the assertion, not pass it");
     let message = panic
@@ -1417,7 +1433,7 @@ fn two_controls_in_the_same_pixels_fail_and_name_both() {
         );
         crate::components::button_secondary(&mut over, 150.0, "Redo");
     });
-    let faults = fits_screen_faults(&tree, phone_screen());
+    let faults = fits_screen_faults(&tree, logical(phone_screen()));
     assert_eq!(faults.len(), 1, "one collision, one fault: {faults:#?}");
     assert!(
         faults[0].contains("\"Redo\"") && faults[0].contains("\"Undo\""),
@@ -1437,7 +1453,7 @@ fn the_fit_sweep_reports_a_nameless_control_rather_than_stepping_over_it() {
             .rect_filled(rect, 4.0, egui::Color32::DARK_GRAY);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, ""));
     });
-    let faults = fits_screen_faults(&tree, phone_screen());
+    let faults = fits_screen_faults(&tree, logical(phone_screen()));
     assert_eq!(faults.len(), 1, "{faults:#?}");
     assert!(
         faults[0].contains("Button") && faults[0].contains("no accessible name"),
@@ -1453,7 +1469,7 @@ fn an_empty_frame_is_a_broken_rig_not_a_surface_that_fits() {
     let tree = phone_tree(|ui| {
         ui.label("A heading, which nobody operates");
     });
-    assert_fits_screen(&tree, phone_screen(), "an empty page");
+    assert_fits_screen(&tree, logical(phone_screen()), "an empty page");
 }
 
 /// The About page's own row, reduced: a fixed label column and a value beside it. `ui.horizontal`
@@ -1476,12 +1492,16 @@ fn a_page_whose_text_fits_reports_nothing() {
         fact_row(ui, "Processor", "Ryzen 9");
         ui.label("About this machine");
     });
-    let faults = text_fits_screen_faults(&tree, phone_screen());
+    let faults = text_fits_screen_faults(&tree, logical(phone_screen()));
     assert!(
         faults.is_empty(),
         "three short strings inside a 420x760 screen have nothing to report: {faults:#?}"
     );
-    assert_text_fits_screen(&tree, phone_screen(), "the kit's own facts at 420x760");
+    assert_text_fits_screen(
+        &tree,
+        logical(phone_screen()),
+        "the kit's own facts at 420x760",
+    );
 }
 
 /// The gate must FAIL on a label past the edge, and the message must carry the WORDS — a
@@ -1503,7 +1523,7 @@ fn a_label_wider_than_the_phone_fails_and_the_message_carries_its_text() {
         .count();
     assert_eq!(runs, 1, "the tree must carry the run this sweep steps over");
 
-    let faults = text_fits_screen_faults(&tree, phone_screen());
+    let faults = text_fits_screen_faults(&tree, logical(phone_screen()));
     assert_eq!(
         faults.len(),
         1,
@@ -1521,7 +1541,7 @@ fn a_label_wider_than_the_phone_fails_and_the_message_carries_its_text() {
     );
 
     let panic = std::panic::catch_unwind(|| {
-        assert_text_fits_screen(&tree, phone_screen(), "About · phone 420x760");
+        assert_text_fits_screen(&tree, logical(phone_screen()), "About · phone 420x760");
     })
     .expect_err("text off the screen must fail the assertion, not pass it");
     let message = panic
@@ -1544,7 +1564,7 @@ fn the_control_sweep_walks_past_the_clipped_label_the_text_sweep_catches() {
         crate::components::button_secondary(ui, 200.0, "Copy");
         fact_row(ui, "Hardware", LONG_VALUE);
     });
-    let controls = fits_screen_faults(&tree, phone_screen());
+    let controls = fits_screen_faults(&tree, logical(phone_screen()));
     assert!(
         controls.is_empty(),
         "the control sweep has nothing to say about a page whose every CONTROL fits — that \
@@ -1552,7 +1572,7 @@ fn the_control_sweep_walks_past_the_clipped_label_the_text_sweep_catches() {
     );
     assert_every_control_named(&tree, "About · phone 420x760");
 
-    let text = text_fits_screen_faults(&tree, phone_screen());
+    let text = text_fits_screen_faults(&tree, logical(phone_screen()));
     assert_eq!(
         text.len(),
         1,
@@ -1567,7 +1587,7 @@ fn a_button_whose_caption_leaves_the_screen_is_text_as_well_as_a_control() {
     let tree = phone_tree(|ui| {
         crate::components::button_secondary(ui, 700.0, "Export as PNG");
     });
-    let faults = text_fits_screen_faults(&tree, phone_screen());
+    let faults = text_fits_screen_faults(&tree, logical(phone_screen()));
     assert_eq!(faults.len(), 1, "{faults:#?}");
     assert!(faults[0].contains("Export as PNG"), "{faults:#?}");
 }
@@ -1583,7 +1603,11 @@ fn a_frame_with_nothing_to_read_is_a_broken_rig_not_a_page_that_fits() {
             .rect_filled(rect, 4.0, egui::Color32::DARK_GRAY);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, ""));
     });
-    assert_text_fits_screen(&tree, phone_screen(), "a page with nothing to read");
+    assert_text_fits_screen(
+        &tree,
+        logical(phone_screen()),
+        "a page with nothing to read",
+    );
 }
 
 /// A fault message quotes a label whole and a DOCUMENT cut: a multiline editor's value is
@@ -1707,7 +1731,7 @@ fn the_text_sweep_cannot_see_a_painted_line_until_it_is_declared() {
     let painted = phone_tree(|ui| {
         painted_line_page(ui, false);
     });
-    let before = text_fits_screen_faults(&painted, phone_screen());
+    let before = text_fits_screen_faults(&painted, logical(phone_screen()));
     assert!(
         before.is_empty(),
         "a string painted through `Token::paint` reaches no tree node, so the sweep must be \
@@ -1716,12 +1740,12 @@ fn the_text_sweep_cannot_see_a_painted_line_until_it_is_declared() {
     );
     // The vacuous pass, in one line: the gate the family adopted, run over a visibly broken
     // frame, green.
-    assert_text_fits_screen(&painted, phone_screen(), "painted · phone 420x760");
+    assert_text_fits_screen(&painted, logical(phone_screen()), "painted · phone 420x760");
 
     let declared = phone_tree(|ui| {
         painted_line_page(ui, true);
     });
-    let after = text_fits_screen_faults(&declared, phone_screen());
+    let after = text_fits_screen_faults(&declared, logical(phone_screen()));
     assert_eq!(
         after.len(),
         1,
@@ -1743,7 +1767,11 @@ fn the_assertion_the_painted_line_passed_fails_once_the_line_declares_itself() {
     let tree = phone_tree(|ui| {
         painted_line_page(ui, true);
     });
-    assert_text_fits_screen(&tree, phone_screen(), "Store ▸ card · phone 420x760");
+    assert_text_fits_screen(
+        &tree,
+        logical(phone_screen()),
+        "Store ▸ card · phone 420x760",
+    );
 }
 
 /// Declaring changes only the tree: the independent core paints identical
@@ -1820,7 +1848,7 @@ fn a_declared_painted_line_is_a_label_in_the_tree_not_a_control() {
     let tree = phone_tree(|ui| {
         painted_line_page(ui, true);
     });
-    let controls = fits_screen_faults(&tree, phone_screen());
+    let controls = fits_screen_faults(&tree, logical(phone_screen()));
     assert!(
         controls.is_empty(),
         "declaring text must not add anything a person operates: {controls:#?}"
@@ -1865,12 +1893,12 @@ fn a_scaled_painted_value_is_judged_at_the_size_it_was_drawn() {
             );
         })
     };
-    let small = text_fits_screen_faults(&dial(1.0), phone_screen());
+    let small = text_fits_screen_faults(&dial(1.0), logical(phone_screen()));
     assert!(
         small.is_empty(),
         "the value fits the phone at its own size: {small:#?}"
     );
-    let large = text_fits_screen_faults(&dial(4.0), phone_screen());
+    let large = text_fits_screen_faults(&dial(4.0), logical(phone_screen()));
     assert_eq!(
         large.len(),
         1,
@@ -1947,7 +1975,11 @@ fn both_columns_of_the_kit_row_reach_the_tree_as_text() {
             "the row's own {word:?} column must be a text node the sweep can walk"
         );
     }
-    assert_text_fits_screen(&tree, phone_screen(), "the kit's own fact row at 420x760");
+    assert_text_fits_screen(
+        &tree,
+        logical(phone_screen()),
+        "the kit's own fact row at 420x760",
+    );
 }
 
 // ---------------------------------------------------------------------------------------
@@ -2202,7 +2234,7 @@ fn a_window_that_stopped_saying_what_it_shows_fails_the_text_roster() {
     assert_every_control_named(&silent, "Melody ▸ silent window");
     let desk = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
     assert!(
-        fits_screen_faults(&silent, desk).is_empty(),
+        fits_screen_faults(&silent, logical(desk)).is_empty(),
         "and it fits, and it is named, and it shows no song — that is the whole finding"
     );
     let missing = missing_text(&silent, &["Doğa İçin Çal", "bar 1"]);
