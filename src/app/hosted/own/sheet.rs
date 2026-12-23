@@ -8,7 +8,7 @@ use super::icons;
 use super::pane::Pane;
 use super::said::Role;
 use super::scroll::{self, Bar, Ways};
-use crate::app::hosted::backend::Draw;
+use crate::app::hosted::backend::{Draw, FirstWords};
 use crate::app::hosted::{Key, Shortcut};
 use crate::design::geometry::{Height, Pad, Radius};
 use crate::design::{icons::Icon, palette, typography::Token};
@@ -113,8 +113,8 @@ pub fn waits(pane: &Pane<'_>, ground: Id) {
 
 /// A card in the middle of the page that it waits on. Answers whether the
 /// person pressed Escape or beside it.
-pub fn dialog(core: &Core, name: &str, width: f32, draw: Draw<'_>) -> bool {
-    let own = id(0, ("dialog", name));
+pub fn dialog(core: &Core, key: &str, name: Option<&str>, width: f32, draw: Draw<'_>) -> bool {
+    let own = id(0, ("dialog", key));
     let layer = core.with(|s| {
         s.sheets += 1;
         layer::SHEET + s.sheets - 1
@@ -128,7 +128,7 @@ pub fn dialog(core: &Core, name: &str, width: f32, draw: Draw<'_>) -> bool {
         let known = core.with(|s| s.measured(own).map(|sizes| sizes[0]));
         let width = width.min(window.width - 2.0 * MARGIN);
         let rect = Rect::centered(window.center(), width, known.unwrap_or(0.0));
-        let (ground, _) = pane.sense(rect, Kind::Ground, "", false);
+        let (ground, _) = pane.sense(rect, Kind::Ground, name.unwrap_or_default(), false);
         waits(&pane, ground);
         let pal = palette::current();
         let radius = Radius::Overlay.pt();
@@ -139,7 +139,13 @@ pub fn dialog(core: &Core, name: &str, width: f32, draw: Draw<'_>) -> bool {
             ..rect.inset(INSET)
         };
         let inner = || pane.inner(id(own, "content"), Flow::down(room), draw);
+        let begins = |words| core.with(|s| std::mem::replace(&mut s.first_words, words));
+        let outer = begins(FirstWords::Awaited);
         let used = core.inside(ground, inner).used();
+        let heading = begins(outer).heading();
+        if let Some(heading) = heading.filter(|_| name.is_none()) {
+            core.with(|s| s.call(ground, &heading));
+        }
         core.with(|s| s.measure(own, vec![used.1 + 2.0 * INSET]));
         outside.click.is_some() || core.with(|s| s.take_key(&Shortcut::Plain, Key::Escape))
     })

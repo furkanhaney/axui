@@ -16,6 +16,7 @@ use super::said::{Role, Said};
 use super::scroll::Scrolled;
 use super::table::Memory;
 use super::text::Text;
+use crate::app::hosted::backend::FirstWords;
 use crate::app::hosted::{Given, Input, Key, KeyMove, Load, Shortcut, Taken, Trace, Typed, Waker};
 use crate::components::pane::PaneDrag;
 use crate::surface::{Point, Rect};
@@ -246,6 +247,8 @@ pub struct State {
     pub layer: u8,
     /// The sheets drawn so far this frame.
     pub sheets: u8,
+    /// What the dialog being drawn begins with.
+    pub first_words: FirstWords,
     pub items: Vec<Item>,
     pub regions: Vec<Region>,
     pub out: Output,
@@ -373,6 +376,7 @@ impl State {
             },
             layer: layer::PAGE,
             sheets: 0,
+            first_words: FirstWords::default(),
             items: Vec::new(),
             regions: Vec::new(),
             out: Output::default(),

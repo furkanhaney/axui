@@ -267,6 +267,19 @@ pub fn a11y_label(resp: &egui::Response, label: &str) {
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, resp.enabled(), label));
 }
 
+/// Says that `ui` is a dialog the page waits on, and what it is called.
+#[cfg_attr(not(feature = "accesskit"), allow(unused_variables))]
+pub(crate) fn a11y_dialog(ui: &egui::Ui, name: Option<&str>) {
+    #[cfg(feature = "accesskit")]
+    ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+        node.set_role(egui::accesskit::Role::Dialog);
+        node.set_modal();
+        if let Some(name) = name {
+            node.set_label(name);
+        }
+    });
+}
+
 /// Like [`a11y_label`] but for a toggle/selectable control, carrying its selected state so a
 /// screen reader announces "selected"/"not selected".
 pub fn a11y_toggle(resp: &egui::Response, label: &str, selected: bool) {

@@ -484,9 +484,21 @@ impl Context<'_> {
         self.0.sheet(id, title, open, &mut once(draw));
     }
     /// A question the page waits on, `width` wide. Answers whether the person
-    /// asked to leave it, with Escape or a press outside.
+    /// asked to leave it, with Escape or a press outside. A screen reader calls
+    /// it by the heading it begins with; for one that begins with something
+    /// else there is [`Context::dialog_named`].
     pub fn dialog(&self, id: &str, width: f32, draw: impl FnOnce(&mut Ui<'_>)) -> bool {
-        self.0.dialog(id, width, &mut once(draw))
+        self.0.dialog(id, None, width, &mut once(draw))
+    }
+    /// [`Context::dialog`] with a name for who hears it. It is not shown.
+    pub fn dialog_named(
+        &self,
+        id: &str,
+        name: &str,
+        width: f32,
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) -> bool {
+        self.0.dialog(id, Some(name), width, &mut once(draw))
     }
     pub fn capture(&self, h: &mut Harness) -> bool {
         self.0.capture(h, true)

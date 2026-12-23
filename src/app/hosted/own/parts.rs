@@ -143,6 +143,7 @@ impl Parts for Pane<'_> {
 
     fn words(&mut self, kind: Words, text: &str) {
         let pal = palette::current();
+        self.core.with(|s| s.first_words.hear(&kind, text));
         let (token, color) = match kind {
             Words::Styled(token, None) => (token, token.color(pal)),
             Words::Styled(token, Some(ink)) => (token, colors::of(ink)),

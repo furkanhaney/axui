@@ -1,8 +1,8 @@
 //! Hosted apps over egui and eframe. Everything that ties
 //! [`super`] to a toolkit is in this file.
 use super::backend::{
-    Amount, Control, Draw, Field, Keep, Nest, Page, Panel, Parts, Quantity, Reading, Resident,
-    Spot, Start, Window, Words,
+    Amount, Control, Draw, Field, FirstWords, Keep, Nest, Page, Panel, Parts, Quantity, Reading,
+    Resident, Spot, Start, Window, Words,
 };
 use super::{
     App, Button, By, Captured, Caret, Charted, Colours, Context, Cursor, Divider, Document, Edge,
@@ -962,9 +962,16 @@ impl Page for egui::Context {
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>) {
         components::sheet::show(self, id, title, open, |ui| draw(ui));
     }
-    fn dialog(&self, id: &str, width: f32, draw: Draw<'_>) -> bool {
+    fn dialog(&self, id: &str, name: Option<&str>, width: f32, draw: Draw<'_>) -> bool {
+        let begins = |words| self.data_mut(|data| std::mem::replace(first_words(data), words));
         let modal = components::panel::modal(id, width);
-        modal.show(self, |ui| draw(ui)).dismissed
+        let shown = modal.show(self, |ui| {
+            let outer = begins(FirstWords::Awaited);
+            draw(ui);
+            let heading = begins(outer).heading();
+            components::a11y_dialog(ui, name.or(heading.as_deref()));
+        });
+        shown.dismissed
     }
     fn search_bar(&self, id: &str, query: &mut String, label: &str) {
         ActionBar::new(id).show(self, |bar| {
@@ -1185,6 +1192,10 @@ const NO_DRAG: egui::scroll_area::ScrollSource = egui::scroll_area::ScrollSource
     drag: false,
     mouse_wheel: true,
 };
+
+fn first_words(data: &mut egui::util::IdTypeMap) -> &mut FirstWords {
+    data.get_temp_mut_or_default(egui::Id::new("axui-first-words"))
+}
 
 impl Parts for egui::Ui {
     fn room(&self) -> Rect {
@@ -1608,6 +1619,7 @@ impl Parts for egui::Ui {
     }
     fn words(&mut self, kind: Words, text: &str) {
         let pal = palette::current();
+        self.data_mut(|data| first_words(data).hear(&kind, text));
         match kind {
             Words::Plain => {
                 self.colored_label(pal.fg_dim, text);

@@ -1768,6 +1768,45 @@ mod desktop {
         &found.unwrap_or_else(|| panic!("no {label}")).1
     }
 
+    /// A dialog is heard by the name it was given, else by the heading it
+    /// begins with. A heading further on belongs to a part of it.
+    #[test]
+    fn a_dialog_says_what_it_is_called() {
+        let called = |show: &dyn Fn(&Context<'_>)| {
+            let ctx = egui::Context::default();
+            axui::design::typography::install_fonts(&ctx);
+            ctx.enable_accesskit();
+            let mut out = egui::FullOutput::default();
+            for _ in 0..2 {
+                out = ctx.run(egui::RawInput::default(), |ctx| show(&Context::from(ctx)));
+            }
+            let tree = out.platform_output.accesskit_update.expect("a tree");
+            let dialog = |n: &&(_, egui::accesskit::Node)| {
+                n.1.role() == egui::accesskit::Role::Dialog && n.1.is_modal()
+            };
+            let (_, node) = tree.nodes.iter().find(dialog).expect("a dialog");
+            node.label().map(str::to_owned)
+        };
+        let name = called(&|page| {
+            page.dialog_named("ask", "Leave", 200., |ui| ui.heading("Sure?"));
+        });
+        assert_eq!(name.as_deref(), Some("Leave"));
+        let name = called(&|page| {
+            page.dialog("ask", 200., |ui| {
+                ui.text(Token::SectionTitle, "Sure?");
+                ui.heading("Not this");
+            });
+        });
+        assert_eq!(name.as_deref(), Some("Sure?"));
+        let name = called(&|page| {
+            page.dialog("ask", 200., |ui| {
+                ui.label("Expected");
+                ui.heading("e");
+            });
+        });
+        assert_eq!(name, None);
+    }
+
     #[test]
     fn a_box_is_ticked_and_a_fold_opens_from_the_keyboard() {
         let ctx = egui::Context::default();

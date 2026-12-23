@@ -191,7 +191,9 @@ pub trait Page {
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>);
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>);
     /// Answers whether the person asked to leave.
-    fn dialog(&self, id: &str, width: f32, draw: Draw<'_>) -> bool;
+    /// `name` is what it is called when heard; without one it goes by its
+    /// [`FirstWords`].
+    fn dialog(&self, id: &str, name: Option<&str>, width: f32, draw: Draw<'_>) -> bool;
     fn search_bar(&self, id: &str, query: &mut String, label: &str);
     /// Answers the index of a clicked place.
     fn sidebar(
@@ -309,6 +311,43 @@ pub enum Words {
     Styled(Token, Option<Ink>),
     Section,
     LongSection,
+}
+
+/// Whether a dialog that was given no name begins with a heading, which then
+/// is its name. Anything else it begins with settles that it has none: a later
+/// heading belongs to a part of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum FirstWords {
+    Awaited,
+    Heading(String),
+    #[default]
+    Settled,
+}
+impl FirstWords {
+    pub fn hear(&mut self, kind: &Words, text: &str) {
+        if *self != Self::Awaited {
+            return;
+        }
+        let heading = match kind {
+            Words::Heading | Words::GuideTitle | Words::Title => true,
+            Words::Written(style) | Words::Styled(style, _) => matches!(
+                style,
+                Token::ScreenTitle | Token::SectionTitle | Token::CardTitle
+            ),
+            _ => false,
+        };
+        *self = if heading {
+            Self::Heading(text.into())
+        } else {
+            Self::Settled
+        };
+    }
+    pub fn heading(self) -> Option<String> {
+        match self {
+            Self::Heading(words) => Some(words),
+            _ => None,
+        }
+    }
 }
 
 /// Something to press.

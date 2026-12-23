@@ -294,3 +294,35 @@ Window Page
         (Some(false), Some(true))
     );
 }
+
+#[test]
+fn a_dialog_says_what_it_is_called() {
+    let called = |show: &dyn Fn(&Context<'_>)| {
+        let mut bench = Bench::new();
+        for _ in 0..2 {
+            bench.frame(&[], show);
+        }
+        let tree = bench.core.with(|s| super::tree::tree(s, ""));
+        let mut nodes = tree.nodes.iter();
+        let (_, node) = nodes.find(|(_, n)| n.is_modal()).expect("a dialog");
+        node.label().map(str::to_owned)
+    };
+    let name = called(&|page| {
+        page.dialog_named("ask", "Leave", 200., |ui| ui.heading("Sure?"));
+    });
+    assert_eq!(name.as_deref(), Some("Leave"));
+    let name = called(&|page| {
+        page.dialog("ask", 200., |ui| {
+            ui.text(Token::SectionTitle, "Sure?");
+            ui.heading("Not this");
+        });
+    });
+    assert_eq!(name.as_deref(), Some("Sure?"));
+    let name = called(&|page| {
+        page.dialog("ask", 200., |ui| {
+            ui.label("Expected");
+            ui.heading("e");
+        });
+    });
+    assert_eq!(name, None);
+}
