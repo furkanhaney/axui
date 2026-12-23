@@ -237,6 +237,8 @@ struct TextKey {
     color: Color32,
     wrap_width: Option<f32>,
     max_rows: usize,
+    /// Where each row stands in the wrapping width; it says nothing without one.
+    side: egui::Align,
 }
 struct PaintedText {
     texture: TextureHandle,
@@ -265,7 +267,16 @@ pub(crate) fn paint_token(
     if !scale.is_finite() || scale <= 0.0 {
         return Rect::from_min_size(pos, Vec2::ZERO);
     }
-    let run = text_run(painter, text, token, color, scale, None, usize::MAX);
+    let run = text_run(
+        painter,
+        text,
+        token,
+        color,
+        scale,
+        None,
+        usize::MAX,
+        egui::Align::Min,
+    );
     let rect = anchor.anchor_size(pos, run.size());
     run.paint(painter, rect.min, color);
     rect
@@ -308,6 +319,7 @@ impl TextRun {
                 self.key.scale,
                 self.key.wrap_width,
                 self.key.max_rows,
+                self.key.side,
             )
             .paint(painter, pos, color);
         }
@@ -331,6 +343,7 @@ pub(crate) fn text_run(
     scale: f32,
     wrap_width: Option<f32>,
     max_rows: usize,
+    side: egui::Align,
 ) -> TextRun {
     let ctx = painter.ctx();
     let density = ctx.pixels_per_point();
@@ -342,6 +355,7 @@ pub(crate) fn text_run(
         color,
         wrap_width,
         max_rows,
+        side,
     };
     let cache_id = egui::Id::new("rasat-unicode-painted-text");
     let cached = ctx.data_mut(|d| {
@@ -374,12 +388,23 @@ pub(crate) fn text_run(
         // Align within the original wrapping width. Reflowing at the measured
         // advance width would move trailing spaces and can introduce extra rows.
         let mut layout = measure;
-        layout.align_left(&mut system);
+        use crate::text::backend::Align;
+        let wrapped = wrap_width.filter(|_| side != egui::Align::Min);
+        layout.align(
+            &mut system,
+            match side {
+                egui::Align::Center if wrapped.is_some() => Align::Center,
+                egui::Align::Max if wrapped.is_some() => Align::Right,
+                _ => Align::Left,
+            },
+        );
         let image = layout.text_image(&mut system, color.to_srgba_unmultiplied());
-        let size = Vec2::new(
+        let mut size = Vec2::new(
             image.bounds[2] - image.bounds[0],
             image.bounds[3] - image.bounds[1],
         ) / density;
+        // Rows with a side of their own take the whole width.
+        size.x = size.x.max(wrapped.unwrap_or(0.0));
         let image_size = Vec2::new(image.raster.width as f32, image.raster.height as f32) / density;
         let bytes = image.raster.pixels.len();
         let clipped = image.clipped;

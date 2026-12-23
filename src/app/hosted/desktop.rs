@@ -2699,8 +2699,13 @@ fn shaped(
 ) -> (crate::text::controls::TextRun, egui::Color32) {
     let ink = color(passage.ink);
     let (style, scale) = (passage.style, passage.scale);
-    let run =
-        style.wrapped_text_run_scaled(painter, passage.text, ink, width, passage.lines, scale);
+    let side = match passage.side {
+        Side::Start => egui::Align::Min,
+        Side::Middle => egui::Align::Center,
+        Side::End => egui::Align::Max,
+    };
+    let lines = passage.lines;
+    let run = style.wrapped_text_run_scaled(painter, passage.text, ink, width, lines, scale, side);
     (run, ink)
 }
 /// Where a part of `size` starts when it keeps to one side of `room`'s top.
