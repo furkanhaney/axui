@@ -1,6 +1,7 @@
 //! The bench on Axui's own backend, without the window that shows it.
 use super::{
-    desktop, rect_of, Act, Did, Drawn, Driver, Guest, Layer, Mouse, Painted, Picture, Seen, Values,
+    desktop, rect_of, Act, Did, Drawn, Driver, Guest, Layer, Mouse, Painted, Part, Picture, Seen,
+    Values,
 };
 use crate::app::hosted::own::clipboard::Copied;
 use crate::app::hosted::own::core::{Output, Shot};
@@ -18,7 +19,7 @@ use crate::design::theme::Theme;
 use crate::design::typography::Token;
 use crate::surface::Rect;
 use egui::accesskit::{Action, ActionRequest, Affine, NodeId, Role, TreeUpdate};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::time::Duration;
 
@@ -140,6 +141,8 @@ impl<A> Own<A> {
                 self.page.activate();
                 vec![Event::Front(true)]
             }
+            // Known to whoever hands over what comes after it.
+            Act::Hold(_) => Vec::new(),
             Act::AskToClose => return Some(self.close()),
         };
         self.page
@@ -192,7 +195,7 @@ impl<A> Own<A> {
             let tree = flat(tree(s, ""));
             let waits = s.waiting() || out.unsettled;
             Seen {
-                parts: desktop::parts(&tree),
+                parts: parts(&tree),
                 drawn: s.items.iter().filter_map(|i| drawn(i, s.scale)).collect(),
                 painted: painted(&s.items, s.scale),
                 pictures: pictures(&s.items, s.scale),
@@ -212,15 +215,20 @@ impl<A> Own<A> {
 
 impl<A> Driver<A> for Own<A> {
     fn frame(&mut self, acts: Vec<Act>, held: Shortcut, size: (f32, f32), now: f64) -> Seen {
-        let mods = mods(held);
+        let mut mods = mods(held);
         let mac = cfg!(target_os = "macos");
         self.page.core.with(|s| {
             s.mods = mods;
             let command = mods.command;
             s.held_keys = [mods.shift, command && !mac, mods.alt, command && mac];
         });
-        let given = acts.into_iter().map(|act| self.give(act, mods));
-        let closed: Vec<Did> = given.flatten().collect();
+        let mut closed = Vec::new();
+        for act in acts {
+            if let Act::Hold(held) = act {
+                mods = self::mods(held);
+            }
+            closed.extend(self.give(act, mods));
+        }
         let out = self.page.frame(size, now);
         let mut seen = self.seen(&out);
         seen.did.extend(closed);
@@ -232,6 +240,9 @@ impl<A> Driver<A> for Own<A> {
     }
     fn in_front(&mut self) {
         self.page.return_to();
+    }
+    fn exit(&mut self) {
+        self.page.inside.exit();
     }
     fn wear(&mut self, theme: Theme) {
         palette::set_current_theme(theme.id());
@@ -370,6 +381,16 @@ fn layer(item: &Shown, scale: f32) -> Option<Layer> {
         rect: place(visible, scale),
         hollow: matches!(item.shape, Shape::Edge(..)),
     })
+}
+
+/// The rows that words stand in are for who reads letter by letter.
+fn parts(tree: &TreeUpdate) -> Vec<Part> {
+    let rows = tree.nodes.iter();
+    let rows = rows.filter(|(_, node)| node.role() == Role::TextRun);
+    let rows: BTreeSet<u64> = rows.map(|(id, _)| id.0).collect();
+    let mut parts = desktop::parts(tree);
+    parts.retain(|part| !rows.contains(&part.own));
+    parts
 }
 
 /// The tree with every place in points of the window, as the checks of

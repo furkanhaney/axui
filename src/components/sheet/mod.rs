@@ -158,6 +158,7 @@ pub fn show(
         // The Area positions and blocks; its explicit children own all actions.
         .sense(Sense::hover())
         .show(ctx, |ui| {
+            let own = ui.unique_id();
             ui.set_max_width(w);
             ui.set_max_height(max_h);
             egui::Frame::NONE
@@ -215,7 +216,21 @@ pub fn show(
                             });
                         });
                 });
+            own
         });
+    #[cfg(feature = "accesskit")]
+    ctx.accesskit_node_builder(sheet.inner, |node| {
+        let (from, to) = (sheet.response.rect.min, sheet.response.rect.max);
+        node.set_role(egui::accesskit::Role::Dialog);
+        node.set_label(title);
+        node.set_modal();
+        node.set_bounds(egui::accesskit::Rect {
+            x0: from.x.into(),
+            y0: from.y.into(),
+            x1: to.x.into(),
+            y1: to.y.into(),
+        });
+    });
     // Clicking the backdrop raises its Area, including on the dismissal frame.
     // Keep the sheet directly above it across reopenings without raising either
     // above independent foreground popups belonging to the sheet.

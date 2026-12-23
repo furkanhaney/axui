@@ -30,6 +30,8 @@ pub trait Runs<A> {
     /// The host brings the page to the front of its window.
     fn return_to(&mut self, core: &Core);
     fn may_close(&mut self) -> bool;
+    /// The window ends.
+    fn exit(&mut self);
     fn app(&self) -> &A;
     fn app_mut(&mut self) -> &mut A;
     fn save(&mut self, values: &mut Kept);
@@ -66,6 +68,9 @@ impl<A: App> Runs<A> for Alone<A> {
     }
     fn may_close(&mut self) -> bool {
         self.app.may_close()
+    }
+    fn exit(&mut self) {
+        self.app.on_exit();
     }
     fn app(&self) -> &A {
         &self.app
@@ -116,6 +121,9 @@ impl<G> Runs<G> for Lodged<G> {
     /// The window is not a guest's to keep.
     fn may_close(&mut self) -> bool {
         true
+    }
+    fn exit(&mut self) {
+        self.resident.on_exit();
     }
     fn app(&self) -> &G {
         &self.guest
