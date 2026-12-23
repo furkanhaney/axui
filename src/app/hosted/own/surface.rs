@@ -195,6 +195,7 @@ fn token(style: Style) -> Token {
     match style {
         Style::Display => Token::Display,
         Style::Title => Token::ScreenTitle,
+        Style::Section => Token::SectionTitle,
         Style::Heading => Token::CardTitle,
         Style::Overline => Token::Overline,
         Style::Control => Token::Control,

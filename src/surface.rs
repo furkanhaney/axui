@@ -278,6 +278,8 @@ pub enum Style {
     /// A digit or letter that is the picture's own subject.
     Display,
     Title,
+    /// The name of a part of the page, or the figure on a tile.
+    Section,
     /// A short heading inside a picture.
     Heading,
     /// Small spaced capitals, for a tag or the name over a group.
