@@ -557,6 +557,36 @@ fn a_button_drops_a_menu_that_the_keyboard_walks() {
 }
 
 #[test]
+fn columns_wrap_too() {
+    let bench = Setup::new().page((), |(), ctx| {
+        ctx.body(false, |ui| {
+            ui.region(330.0, 400.0, |ui| {
+                ui.wrapped(10.0, |ui| {
+                    for name in ["One", "Two", "Three", "Four", "Five", "Six", "Seven"] {
+                        ui.column(100.0, |ui| {
+                            ui.button(100.0, name);
+                            ui.label("under it");
+                        });
+                    }
+                });
+                ui.button(100.0, "After");
+            });
+        });
+    });
+    let at = |name: &str| bench.part(name).rect;
+    let (one, four) = (at("One"), at("Four"));
+    for (name, column) in [("Two", 1.0), ("Three", 2.0)] {
+        assert_eq!(at(name).y, one.y);
+        assert!((at(name).x - one.x - 110.0 * column).abs() < 0.1, "{name}");
+    }
+    assert_eq!(four.x, one.x);
+    let under = bench.named("under it")[0].rect;
+    assert!(four.y > under.bottom(), "{four:?} {under:?}");
+    assert_eq!((at("Six").y, at("Seven").x), (four.y, one.x));
+    assert!(at("After").y > at("Seven").bottom());
+}
+
+#[test]
 fn a_dialog_keeps_the_keyboard_and_is_heard_by_name() {
     let mut bench = Setup::new().page((true, 0), |(asking, left), ctx| {
         ctx.body(false, |ui| {

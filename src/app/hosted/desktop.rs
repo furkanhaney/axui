@@ -1433,6 +1433,12 @@ impl Parts for egui::Ui {
                 self.vertical(|ui| draw(ui));
             }
             Nest::Column(width) => {
+                // egui learns how wide a nested part is only once it is drawn.
+                let room = self.available_rect_before_wrap();
+                let begun = room.left() > self.max_rect().left() + 0.5;
+                if self.layout().main_wrap() && begun && room.width() + 0.5 < width {
+                    self.end_row();
+                }
                 self.vertical(|ui| {
                     ui.set_width(width);
                     draw(ui);
