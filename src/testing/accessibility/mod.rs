@@ -74,9 +74,8 @@
 //!   which `Ui` it is inside. A screen reader announces it at window level rather than in its
 //!   panel's run. Correct reading order needs a built widget.
 
-use egui::accesskit::{Action, Node, NodeId, Toggled};
 /// What the checks here are written in, so that a test needs no other crate.
-pub use egui::accesskit::{Live, Role, TreeUpdate};
+pub use egui::accesskit::{Action, Live, Node, NodeId, Role, Toggled, TreeUpdate};
 
 /// The roles a person OPERATES. Purely presentational nodes stay out: the gate is "nothing
 /// you can operate is nameless", not "every node has prose", and a label that names a static

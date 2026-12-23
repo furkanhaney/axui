@@ -147,6 +147,8 @@ impl<'a, T: egui::emath::Numeric> NumberField<'a, T> {
                         .custom_parser(move |text| read(text).filter(|v| v.is_finite()));
                 }
                 let mut response = ui.add(field);
+                let inset = crate::design::geometry::Radius::Inset;
+                crate::components::focus_ring(ui.painter(), &response, inset);
                 // Accessibility actions also enter through the numeric backend;
                 // validate here as well as in the text parser.
                 let accepted = ui.is_enabled() && edited.to_f64().is_finite() && edited != previous;

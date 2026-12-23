@@ -1,12 +1,15 @@
 //! The bench on the desktop's toolkit, and how any backend's description of
 //! the page becomes [`Part`]s.
-use super::{rect_of, Act, Did, Drawn, Driver, Guest, Kind, Mouse, Painted, Part, Seen, Values};
+use super::{
+    rect_of, Act, Did, Drawn, Driver, Guest, Kind, Layer, Mouse, Painted, Part, Seen, Values,
+};
 use crate::app::hosted::{App, Host, Hosted, Key, Registration, Shortcut};
 use crate::app::runtime::hosting::{HostContext, HostedApp};
 use crate::app::runtime::{AppSpec, Harness, KitApp, Shelled};
 use crate::components::menu::Item;
 use crate::components::titlebar::Mark;
 use crate::design::icons::Icon;
+use crate::design::theme::Theme;
 use crate::design::typography::Token;
 use crate::surface::Rect;
 use egui::accesskit::{Action, ActionRequest, Node, NodeId, Role, Toggled, TreeUpdate};
@@ -204,17 +207,34 @@ fn modifiers(held: Shortcut) -> egui::Modifiers {
     }
 }
 
-impl<A: 'static> Driver<A> for Desktop {
-    fn frame(&mut self, acts: Vec<Act>, held: Shortcut, size: (f32, f32), now: f64) -> Seen {
-        let screen = egui::vec2(size.0, size.1);
-        let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
+fn screen(size: (f32, f32)) -> egui::Rect {
+    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size.0, size.1))
+}
+
+/// What leaves a page of this size, or is on top of something else.
+pub(super) fn fit_faults(tree: &TreeUpdate, size: (f32, f32)) -> Vec<String> {
+    use crate::testing::accessibility::{fits_screen_faults, text_fits_screen_faults};
+    let mut faults = fits_screen_faults(tree, screen(size));
+    faults.extend(text_fits_screen_faults(tree, screen(size)));
+    faults
+}
+
+impl Desktop {
+    fn input(&self, size: (f32, f32), now: f64) -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(screen(size)),
             time: Some(now),
             predicted_dt: 1.0 / 60.0,
-            modifiers: modifiers(held),
             focused: self.focused,
             ..Default::default()
-        };
+        }
+    }
+}
+
+impl<A: 'static> Driver<A> for Desktop {
+    fn frame(&mut self, acts: Vec<Act>, held: Shortcut, size: (f32, f32), now: f64) -> Seen {
+        let mut input = self.input(size, now);
+        input.modifiers = modifiers(held);
         let asked = acts.iter().any(|act| matches!(act, Act::AskToClose));
         for act in acts {
             self.give(act, &mut input);
@@ -225,6 +245,18 @@ impl<A: 'static> Driver<A> for Desktop {
             Window::Barred(bar) => eframe::App::update(&mut **bar, ctx, frame),
         });
         seen(out, asked)
+    }
+    fn behind(&mut self, size: (f32, f32), now: f64) -> Seen {
+        let input = self.input(size, now);
+        let page = self.window.page_mut();
+        let out = self.ctx.run(input, |ctx| page.background_tick(ctx));
+        seen(out, false)
+    }
+    fn in_front(&mut self) {
+        self.window.page_mut().on_activate(&self.ctx);
+    }
+    fn wear(&mut self, theme: Theme) {
+        theme.apply(&self.ctx);
     }
     fn app(&self) -> &A {
         let guest: &dyn Any = &self.guest;
@@ -298,16 +330,18 @@ fn seen(out: egui::FullOutput, asked: bool) -> Seen {
     } else if closes {
         did.push(Did::Closed);
     }
-    let (mut drawn, mut painted) = (Vec::new(), Vec::new());
+    let (mut drawn, mut painted, mut layers) = (Vec::new(), Vec::new(), Vec::new());
     for egui::epaint::ClippedShape { clip_rect, shape } in &out.shapes {
         words(shape, *clip_rect, &mut drawn);
         boxes(shape, *clip_rect, &mut painted);
+        cover(shape, *clip_rect, &mut layers);
     }
     let tree = out.platform_output.accesskit_update;
     Seen {
         parts: tree.as_ref().map(parts).unwrap_or_default(),
         drawn,
         painted,
+        layers,
         tree,
         did,
         again: root
@@ -336,6 +370,21 @@ fn boxes(shape: &egui::Shape, clip: egui::Rect, painted: &mut Vec<Painted>) {
             });
         }
         _ => {}
+    }
+}
+
+fn cover(shape: &egui::Shape, clip: egui::Rect, layers: &mut Vec<Layer>) {
+    if let egui::Shape::Vec(shapes) = shape {
+        shapes.iter().for_each(|shape| cover(shape, clip, layers));
+        return;
+    }
+    let visible = shape.visual_bounding_rect().intersect(clip);
+    if visible.is_positive() {
+        let clear = |shape: &egui::epaint::RectShape| shape.fill == egui::Color32::TRANSPARENT;
+        layers.push(Layer {
+            rect: place(visible),
+            hollow: matches!(shape, egui::Shape::Rect(shape) if clear(shape)),
+        });
     }
 }
 

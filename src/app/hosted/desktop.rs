@@ -1721,7 +1721,8 @@ impl Parts for egui::Ui {
         self.scroll_to_rect(native(rect), Some(egui::Align::TOP));
     }
     fn checkbox(&mut self, label: &str, on: &mut bool) -> bool {
-        egui::Ui::checkbox(self, on, label).changed()
+        let tick = egui::Ui::checkbox(self, on, label);
+        ringed(self, tick).changed()
     }
     fn spinner(&mut self, label: &str) {
         let r = egui::Ui::spinner(self);
@@ -1911,7 +1912,10 @@ impl Parts for egui::Ui {
                 Tooltip(tooltip),
                 &components::IconButtonKind::Secondary,
             ),
-            Control::Link { label, url } => self.hyperlink_to(label, url),
+            Control::Link { label, url } => {
+                let link = self.hyperlink_to(label, url);
+                ringed(self, link)
+            }
             Control::Tab { label, selected } => {
                 return Row {
                     clicked: components::segmented_tab(self, label, selected),
@@ -1991,7 +1995,8 @@ impl Parts for egui::Ui {
                 mut on,
             } => {
                 let words = Token::Caption.rich(label, palette::current());
-                self.toggle_value(&mut on, words).on_hover_text(tooltip)
+                let switch = self.toggle_value(&mut on, words);
+                ringed(self, switch).on_hover_text(tooltip)
             }
         };
         answer(&r)
@@ -2034,7 +2039,8 @@ impl Parts for egui::Ui {
         let slider = egui::Slider::new(at, 0..=last)
             .show_value(false)
             .text(label);
-        self.add(slider).changed()
+        let slider = self.add(slider);
+        ringed(self, slider).changed()
     }
     fn amount(&mut self, amount: Amount<'_>, value: &mut i32) -> bool {
         #[allow(clippy::cast_possible_truncation, reason = "the slider's own i32")]
@@ -2870,6 +2876,11 @@ fn prose_job(style: Token, spans: &[Span<'_>]) -> egui::text::LayoutJob {
     }
     job
 }
+/// The toolkit's own parts show the keyboard as every other part does.
+fn ringed(ui: &egui::Ui, part: egui::Response) -> egui::Response {
+    components::focus_ring(ui.painter(), &part, crate::design::geometry::Radius::Inset);
+    part
+}
 fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response, Option<usize>) {
     let lay = |spans: &[Span<'_>]| prose_job(style, spans);
     if spans.iter().all(|s| s.link.is_none()) {
@@ -2882,7 +2893,8 @@ fn prose(ui: &mut egui::Ui, style: Token, spans: &[Span<'_>]) -> (egui::Response
             match run[0].link {
                 None => _ = ui.label(lay(run)),
                 link => {
-                    if ui.add(egui::Link::new(lay(run))).clicked() {
+                    let run = ui.add(egui::Link::new(lay(run)));
+                    if ringed(ui, run).clicked() {
                         clicked = link;
                     }
                 }
