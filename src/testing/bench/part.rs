@@ -61,3 +61,22 @@ pub struct Part {
     /// How deep it is in a tree, from 1.
     pub level: Option<usize>,
 }
+impl Part {
+    /// Whether `other` is this part, seen in another frame perhaps, when it may
+    /// look or be called differently.
+    pub fn is(&self, other: &Part) -> bool {
+        self.own == other.own
+    }
+}
+
+/// A box as it was painted, such as a card or the ring around what has the
+/// keyboard. Its colours are red, green, blue and how little shows through.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Painted {
+    pub rect: Rect,
+    /// The part of the page that could show it. It is cut off outside it.
+    pub clip: Rect,
+    pub fill: Option<[u8; 4]>,
+    /// Its outline, and how wide that is.
+    pub line: Option<([u8; 4], f32)>,
+}

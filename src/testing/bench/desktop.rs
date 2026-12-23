@@ -1,10 +1,13 @@
 //! The bench on the desktop's toolkit, and how any backend's description of
 //! the page becomes [`Part`]s.
-use super::{rect_of, Act, Did, Drawn, Driver, Guest, Kind, Mouse, Part, Seen, Values};
+use super::{rect_of, Act, Did, Drawn, Driver, Guest, Kind, Mouse, Painted, Part, Seen, Values};
 use crate::app::hosted::{App, Host, Hosted, Key, Registration, Shortcut};
 use crate::app::runtime::hosting::{HostContext, HostedApp};
 use crate::app::runtime::{AppSpec, Harness, KitApp, Shelled};
 use crate::components::menu::Item;
+use crate::components::titlebar::Mark;
+use crate::design::icons::Icon;
+use crate::design::typography::Token;
 use crate::surface::Rect;
 use egui::accesskit::{Action, ActionRequest, Affine, Node, NodeId, Role, Toggled, TreeUpdate};
 use std::any::Any;
@@ -54,7 +57,10 @@ pub(super) struct Desktop {
 fn context() -> egui::Context {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
+    // What a window gets before its app. The language stays the test's.
     crate::design::typography::install_fonts(&ctx);
+    crate::design::theme::Theme::default().apply(&ctx);
+    crate::components::scroll::install_style(&ctx);
     ctx
 }
 
@@ -146,7 +152,11 @@ impl Desktop {
                 input.dropped_files = dropped.collect();
                 return;
             }
-            Act::Activate => egui::Event::WindowFocused(true),
+            Act::Activate | Act::Deactivate => {
+                self.focused = matches!(act, Act::Activate);
+                input.focused = self.focused;
+                egui::Event::WindowFocused(self.focused)
+            }
             Act::AskToClose => {
                 let root = input.viewports.entry(egui::ViewportId::ROOT).or_default();
                 root.events.push(egui::ViewportEvent::Close);
@@ -195,7 +205,7 @@ fn modifiers(held: Shortcut) -> egui::Modifiers {
 }
 
 impl<A: 'static> Driver<A> for Desktop {
-    fn frame(&mut self, act: Option<Act>, held: Shortcut, size: (f32, f32), now: f64) -> Seen {
+    fn frame(&mut self, acts: Vec<Act>, held: Shortcut, size: (f32, f32), now: f64) -> Seen {
         let screen = egui::vec2(size.0, size.1);
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
@@ -205,8 +215,8 @@ impl<A: 'static> Driver<A> for Desktop {
             focused: self.focused,
             ..Default::default()
         };
-        let asked = matches!(act, Some(Act::AskToClose));
-        if let Some(act) = act {
+        let asked = acts.iter().any(|act| matches!(act, Act::AskToClose));
+        for act in acts {
             self.give(act, &mut input);
         }
         let (window, frame) = (&mut self.window, &mut self.frame);
@@ -244,6 +254,19 @@ impl<A: 'static> Driver<A> for Desktop {
         });
         named.collect()
     }
+    fn has_letter(&self, style: Token, letter: char) -> bool {
+        let font = style.font_id();
+        self.ctx.fonts_mut(|fonts| fonts.has_glyph(&font, letter))
+    }
+    fn dirty(&self) -> bool {
+        self.window.page().dirty()
+    }
+    fn mark(&self) -> Option<Icon> {
+        match self.window.page().mark() {
+            Mark::Icon(icon) => Some(icon),
+            _ => None,
+        }
+    }
 }
 
 fn seen(out: egui::FullOutput, asked: bool) -> Seen {
@@ -266,6 +289,7 @@ fn seen(out: egui::FullOutput, asked: bool) -> Seen {
             egui::ViewportCommand::CancelClose => stays = true,
             egui::ViewportCommand::Fullscreen(on) => did.push(Did::Fullscreen(*on)),
             egui::ViewportCommand::Title(title) => did.push(Did::Titled(title.clone())),
+            egui::ViewportCommand::Screenshot(_) => did.push(Did::AskedForPicture),
             _ => {}
         }
     }
@@ -274,21 +298,48 @@ fn seen(out: egui::FullOutput, asked: bool) -> Seen {
     } else if closes {
         did.push(Did::Closed);
     }
-    let mut drawn = Vec::new();
+    let (mut drawn, mut painted) = (Vec::new(), Vec::new());
     for egui::epaint::ClippedShape { clip_rect, shape } in &out.shapes {
         words(shape, *clip_rect, &mut drawn);
+        boxes(shape, *clip_rect, &mut painted);
     }
     let tree = out.platform_output.accesskit_update;
     Seen {
-        parts: tree.map(|tree| parts(&tree)).unwrap_or_default(),
+        parts: tree.as_ref().map(parts).unwrap_or_default(),
         drawn,
+        painted,
+        tree,
         did,
-        again: root.is_some_and(|root| root.repaint_delay.is_zero()),
+        again: root
+            .map(|root| root.repaint_delay)
+            .filter(|delay| *delay != std::time::Duration::MAX),
+    }
+}
+
+fn place(r: egui::Rect) -> Rect {
+    rect_of(r.min.x, r.min.y, r.width(), r.height())
+}
+
+fn boxes(shape: &egui::Shape, clip: egui::Rect, painted: &mut Vec<Painted>) {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| boxes(shape, clip, painted)),
+        egui::Shape::Rect(shape) => {
+            let ink = |color: egui::Color32| Some(color.to_srgba_unmultiplied());
+            let filled = shape.fill != egui::Color32::TRANSPARENT;
+            painted.push(Painted {
+                rect: place(shape.rect),
+                clip: place(clip),
+                fill: ink(shape.fill).filter(|_| filled),
+                line: ink(shape.stroke.color)
+                    .filter(|_| !shape.stroke.is_empty())
+                    .map(|color| (color, shape.stroke.width)),
+            });
+        }
+        _ => {}
     }
 }
 
 fn words(shape: &egui::Shape, clip: egui::Rect, drawn: &mut Vec<Drawn>) {
-    let place = |r: egui::Rect| rect_of(r.min.x, r.min.y, r.width(), r.height());
     match shape {
         egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| words(shape, clip, drawn)),
         egui::Shape::Text(text) => drawn.push(Drawn {

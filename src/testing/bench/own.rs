@@ -1,27 +1,38 @@
 //! The bench on Axui's own backend, without the window that shows it.
-use super::{desktop, rect_of, Act, Did, Drawn, Driver, Guest, Mouse, Seen, Values};
+use super::{desktop, rect_of, Act, Did, Drawn, Driver, Guest, Mouse, Painted, Seen, Values};
 use crate::app::hosted::own::clipboard::Copied;
-use crate::app::hosted::own::core::Output;
+use crate::app::hosted::own::core::{Output, Shot};
 use crate::app::hosted::own::input::{Button, Event, Mods, Press};
-use crate::app::hosted::own::list::{Item as Painted, Shape};
-use crate::app::hosted::own::raster::Area;
+use crate::app::hosted::own::list::{Item as Shown, Shape};
+use crate::app::hosted::own::raster::{Area, Round};
 use crate::app::hosted::own::still::Still;
 use crate::app::hosted::own::tree::tree;
 use crate::app::hosted::{App, By, Host, Key, KeyMove, Registration, Shortcut};
 use crate::app::runtime::{AppSpec, Harness};
 use crate::components::menu::Item;
+use crate::design::icons::Icon;
+use crate::design::typography::Token;
+use crate::surface::Rect;
 use egui::accesskit::{Action, ActionRequest, NodeId};
 use std::ffi::OsString;
 use std::time::Duration;
 
-struct Own<A>(Still<A>);
+struct Own<A> {
+    page: Still<A>,
+    /// It asked for a picture of itself, which it never gets.
+    pictured: bool,
+}
+fn own<A: 'static>(page: Still<A>) -> Box<dyn Driver<A>> {
+    let pictured = false;
+    Box::new(Own { page, pictured })
+}
 
 pub(super) fn start<A: App + 'static>(
     saved: Values,
     window: Option<AppSpec>,
     make: impl FnOnce(&Host<'_>) -> A,
 ) -> Box<dyn Driver<A>> {
-    Box::new(Own(Still::start(saved, window, make)))
+    own(Still::start(saved, window, make))
 }
 
 pub(super) fn open(
@@ -31,7 +42,7 @@ pub(super) fn open(
     args: Vec<OsString>,
 ) -> Result<Box<dyn Driver<Guest>>, String> {
     let still = Still::open(saved, registration, harness, args, Guest(()))?;
-    Ok(Box::new(Own(still)))
+    Ok(own(still))
 }
 
 fn mods(held: Shortcut) -> Mods {
@@ -87,7 +98,7 @@ impl<A> Own<A> {
             Act::Key(key, down) => strike(key, down, mods),
             Act::Text(text) => text.chars().map(Event::Text).collect(),
             Act::Paste(text) => {
-                self.0.core.with(|s| s.clipboard.hold(text));
+                self.page.core.with(|s| s.clipboard.hold(text));
                 let with = Mods {
                     command: true,
                     ..Mods::default()
@@ -95,32 +106,33 @@ impl<A> Own<A> {
                 [strike(Key::V, true, with), strike(Key::V, false, with)].concat()
             }
             Act::Reveal(own) => {
-                self.0
+                self.page
                     .core
                     .with(|s| s.ask(ask(Action::ScrollIntoView, own)));
                 Vec::new()
             }
             Act::Focus(own) => {
-                self.0.core.with(|s| s.ask(ask(Action::Focus, own)));
+                self.page.core.with(|s| s.ask(ask(Action::Focus, own)));
                 Vec::new()
             }
             Act::Drop(files) => {
-                self.0.core.with(|s| s.dropped.extend(files));
+                self.page.core.with(|s| s.dropped.extend(files));
                 Vec::new()
             }
+            Act::Deactivate => vec![Event::Front(false)],
             Act::Activate => {
-                self.0.activate();
+                self.page.activate();
                 vec![Event::Front(true)]
             }
             Act::AskToClose => return Some(self.close()),
         };
-        self.0
+        self.page
             .core
             .with(|s| events.into_iter().for_each(|e| s.push(e)));
         None
     }
     fn close(&mut self) -> Did {
-        if self.0.inside.may_close() {
+        if self.page.inside.may_close() {
             Did::Closed
         } else {
             Did::StayedOpen
@@ -130,7 +142,7 @@ impl<A> Own<A> {
     /// What the frame asked of its window and of the system.
     fn did(&mut self, out: &Output) -> Vec<Did> {
         let mut did = Vec::new();
-        did.extend(match self.0.core.with(|s| s.clipboard.take_news()) {
+        did.extend(match self.page.core.with(|s| s.clipboard.take_news()) {
             Some(Copied::Words(words)) => Some(Did::Copied(words)),
             Some(Copied::Picture(width, height)) => Some(Did::CopiedImage(width, height)),
             None => None,
@@ -149,40 +161,64 @@ impl<A> Own<A> {
 }
 
 impl<A> Driver<A> for Own<A> {
-    fn frame(&mut self, act: Option<Act>, held: Shortcut, size: (f32, f32), now: f64) -> Seen {
+    fn frame(&mut self, acts: Vec<Act>, held: Shortcut, size: (f32, f32), now: f64) -> Seen {
         let mods = mods(held);
         let mac = cfg!(target_os = "macos");
-        self.0.core.with(|s| {
+        self.page.core.with(|s| {
             s.mods = mods;
             let command = mods.command;
             s.held_keys = [mods.shift, command && !mac, mods.alt, command && mac];
         });
-        let closed = act.and_then(|act| self.give(act, mods));
-        let out = self.0.frame(size, now);
+        let given = acts.into_iter().map(|act| self.give(act, mods));
+        let closed: Vec<Did> = given.flatten().collect();
+        let out = self.page.frame(size, now);
         let mut did = self.did(&out);
         did.extend(closed);
-        self.0.core.with(|s| Seen {
+        let due = self.page.core.with(|s| matches!(s.shot, Shot::Due(_)));
+        if due && !std::mem::replace(&mut self.pictured, due) {
+            did.push(Did::AskedForPicture);
+        }
+        self.page.core.with(|s| {
             // The window's name is no part of the page.
-            parts: desktop::parts(&tree(s, "")),
-            drawn: s.items.iter().filter_map(|i| drawn(i, s.scale)).collect(),
-            did,
-            again: s.waiting() || out.unsettled || out.again == Some(Duration::ZERO),
+            let tree = tree(s, "");
+            let waits = s.waiting() || out.unsettled;
+            Seen {
+                parts: desktop::parts(&tree),
+                drawn: s.items.iter().filter_map(|i| drawn(i, s.scale)).collect(),
+                painted: painted(&s.items, s.scale),
+                tree: Some(tree),
+                did,
+                again: if waits {
+                    Some(Duration::ZERO)
+                } else {
+                    out.again
+                },
+            }
         })
     }
     fn app(&self) -> &A {
-        self.0.inside.app()
+        self.page.inside.app()
     }
     fn app_mut(&mut self) -> &mut A {
-        self.0.inside.app_mut()
+        self.page.inside.app_mut()
     }
     fn save(&mut self) -> Values {
-        self.0.save()
+        self.page.save()
     }
     fn menu(&mut self, id: &str) {
-        self.0.inside.menu(id);
+        self.page.inside.menu(id);
+    }
+    fn dirty(&self) -> bool {
+        self.page.inside.dirty()
+    }
+    fn mark(&self) -> Option<Icon> {
+        self.page.inside.mark()
+    }
+    fn has_letter(&self, style: Token, letter: char) -> bool {
+        self.page.has_letter(style, letter)
     }
     fn menus(&self) -> Vec<String> {
-        let menus = self.0.inside.menus();
+        let menus = self.page.inside.menus();
         let items = menus.iter().flat_map(|menu| &menu.items);
         let named = items.filter_map(|item| match item {
             Item::Action { id, .. } | Item::Toggle { id, .. } => Some(id.to_string()),
@@ -192,19 +228,63 @@ impl<A> Driver<A> for Own<A> {
     }
 }
 
+fn place(area: Area, scale: f32) -> Rect {
+    let sides = [area.left, area.top, area.right, area.bottom];
+    let [left, top, right, bottom] = sides.map(|side| side as f32 / scale);
+    rect_of(left, top, right - left, bottom - top)
+}
+
+/// The boxes of a list. One that is filled and then outlined is one box.
+fn painted(items: &[Shown], scale: f32) -> Vec<Painted> {
+    let mut boxes: Vec<Painted> = Vec::new();
+    let mut before = None;
+    for item in items {
+        let (round, line) = match &item.shape {
+            Shape::Fill(round) => (round, None),
+            Shape::Edge(round, width) => (round, Some((item.paint, width / scale))),
+            _ => {
+                before = None;
+                continue;
+            }
+        };
+        if is_disc(round) {
+            before = None;
+            continue;
+        }
+        let under = before.replace((*round, item.clip));
+        if let Some(last) = boxes.last_mut() {
+            if line.is_some() && last.line.is_none() && under == before {
+                last.line = line;
+                continue;
+            }
+        }
+        boxes.push(Painted {
+            rect: rect_of(
+                round.left / scale,
+                round.top / scale,
+                (round.right - round.left) / scale,
+                (round.bottom - round.top) / scale,
+            ),
+            clip: place(item.clip, scale),
+            fill: line.is_none().then_some(item.paint),
+            line,
+        });
+    }
+    boxes
+}
+fn is_disc(round: &Round) -> bool {
+    let (width, height) = (round.right - round.left, round.bottom - round.top);
+    width == height && round.radius * 2.0 >= width
+}
+
 /// The words of an item, if it is some. The list is in pixels.
-fn drawn(item: &Painted, scale: f32) -> Option<Drawn> {
+fn drawn(item: &Shown, scale: f32) -> Option<Drawn> {
     let Shape::Text(mask, (x, y), words) = &item.shape else {
         return None;
     };
-    let place = |area: Area| {
-        let [left, top, right, bottom] =
-            [area.left, area.top, area.right, area.bottom].map(|side| side as f32 / scale);
-        rect_of(left, top, right - left, bottom - top)
-    };
     Some(Drawn {
         words: words.to_string(),
-        rect: place(mask.area(*x, *y)),
-        clip: place(item.clip),
+        rect: place(mask.area(*x, *y), scale),
+        clip: place(item.clip, scale),
     })
 }

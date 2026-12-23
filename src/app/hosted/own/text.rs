@@ -184,7 +184,7 @@ impl Text {
 
     /// `words` in `face`, wrapped to `wrap` points when given, for a display
     /// with `scale` pixels to the point. `light` is for a light ground.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "accesskit"))]
     pub fn run(
         &mut self,
         words: &str,

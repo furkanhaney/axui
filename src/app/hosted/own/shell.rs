@@ -12,7 +12,7 @@ use super::pane::Pane;
 use super::{guests, tabs};
 use crate::app::hosted::backend::Page as _;
 use crate::app::hosted::{App, Context, Key, Shortcut, Ui, WindowTabs};
-use crate::app::prefs::Store;
+use crate::app::prefs::{Store, POLL_INTERVAL};
 use crate::app::runtime::{kit_menus, merge_menus, AppSpec};
 use crate::components::menu::{Item, Menu};
 use crate::components::tabs::{TabRailResponse, HORIZONTAL_TAB_RAIL_HEIGHT};
@@ -72,6 +72,9 @@ impl Shell {
             core.close();
         }
         if self.bar {
+            // Settings may change while this window is open.
+            let _ = self.fleet.poll_throttled(POLL_INTERVAL);
+            core.with(|s| s.again(POLL_INTERVAL));
             app.before_frame(&Context(core, None));
         }
         let shared = || crate::app::preferences::language(&self.fleet);

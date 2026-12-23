@@ -11,6 +11,8 @@ use crate::app::hosted::{listed, App, Context, Host, Maker, Registration, Saved}
 use crate::app::runtime::hosting::{create_unseen, HostedApp};
 use crate::app::runtime::{Harness, KitApp, Renderer};
 use crate::components::menu::Menu;
+use crate::components::titlebar::Mark;
+use crate::design::icons::Icon;
 use crate::design::{palette, theme::Theme};
 use crate::text::strings::Lang;
 use std::any::Any;
@@ -37,6 +39,16 @@ impl Start for Starting<'_> {
         harness: Harness,
         args: Vec<OsString>,
     ) -> Result<Box<dyn Resident>, String> {
+        Ok(Box::new(self.lodge(registration, harness, args)?))
+    }
+}
+impl Starting<'_> {
+    pub fn lodge(
+        &self,
+        registration: Registration,
+        harness: Harness,
+        args: Vec<OsString>,
+    ) -> Result<Lodger, String> {
         let spec = registration.spec;
         if spec.renderer == Renderer::Wgpu {
             return Err(format!("{} requires a Wgpu host", spec.name));
@@ -69,11 +81,11 @@ impl Start for Starting<'_> {
                 spec.name
             ));
         }
-        Ok(Box::new(Lodger {
+        Ok(Lodger {
             app,
             memory,
             core: self.core.clone(),
-        }))
+        })
     }
 }
 
@@ -85,12 +97,20 @@ fn apart<R>(core: &Core, memory: &mut Remembered, act: impl FnOnce() -> R) -> R 
     result
 }
 
-struct Lodger {
+pub struct Lodger {
     app: HostedApp,
     memory: Remembered,
     core: Rc<Core>,
 }
 impl Lodger {
+    /// The picture beside its menus, in a window of its own.
+    #[cfg(feature = "accesskit")]
+    pub fn mark(&self) -> Option<Icon> {
+        match self.app.mark() {
+            Mark::Icon(icon) => Some(icon),
+            _ => None,
+        }
+    }
     fn visit(&mut self, act: impl FnOnce(&Core, &mut dyn App)) {
         let Self { app, memory, core } = self;
         let Some(app) = app.neutral() else { return };

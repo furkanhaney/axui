@@ -1,15 +1,17 @@
 //! A page without its window, for `crate::testing::bench`: what a window does
 //! around the page, for whoever has the events and wants to read the frames.
 use super::core::{Core, Output};
-use super::guests::{self, Here, Starting, Stored, Values};
+use super::guests::{self, Here, Lodger, Starting, Stored, Values};
 use super::shell::{self, Shell};
 use super::text::Text;
-use crate::app::hosted::backend::{Resident, Start as _};
+use crate::app::hosted::backend::Resident;
 use crate::app::hosted::{App, Context, Host, Registration, Saved, Waker};
 use crate::app::prefs::Store;
 use crate::app::runtime::{AppSpec, Harness};
 use crate::components::menu::Menu;
-use crate::design::theme::fleet_schema;
+use crate::design::icons::Icon;
+use crate::design::theme::{fleet_schema, Theme};
+use crate::design::{palette, typography::Token};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::rc::Rc;
@@ -28,6 +30,8 @@ pub trait Runs<A> {
     fn save(&mut self, values: &mut Kept);
     fn menus(&self) -> Vec<Menu<'_>>;
     fn menu(&mut self, id: &str);
+    fn dirty(&self) -> bool;
+    fn mark(&self) -> Option<Icon>;
 }
 
 /// An app of its own, with the title bar if the test wants one.
@@ -67,11 +71,20 @@ impl<A: App> Runs<A> for Alone<A> {
     fn menu(&mut self, id: &str) {
         self.app.on_menu(id);
     }
+    fn dirty(&self) -> bool {
+        self.app.dirty()
+    }
+    fn mark(&self) -> Option<Icon> {
+        match self.app.draw_mark() {
+            Some(_) => None,
+            None => self.app.mark(),
+        }
+    }
 }
 
 /// A guest, as a host shows it.
 struct Lodged<G> {
-    resident: Box<dyn Resident>,
+    resident: Lodger,
     /// What the bench gives for the app it cannot name.
     guest: G,
 }
@@ -102,6 +115,12 @@ impl<G> Runs<G> for Lodged<G> {
     fn menu(&mut self, id: &str) {
         self.resident.on_menu(id);
     }
+    fn dirty(&self) -> bool {
+        self.resident.dirty()
+    }
+    fn mark(&self) -> Option<Icon> {
+        self.resident.mark()
+    }
 }
 
 pub struct Still<A> {
@@ -113,6 +132,7 @@ pub struct Still<A> {
 /// A page that thinks its window is in front and is heard. The clipboard is
 /// its own, as nothing connects it to the person's.
 fn core() -> Rc<Core> {
+    palette::set_current_theme(Theme::default().id());
     let core = Core::new(Text::new(), Waker(Arc::new(|| {})));
     core.with(|s| (s.front, s.heard_out) = (true, true));
     Rc::new(core)
@@ -156,7 +176,7 @@ impl<A> Still<A> {
             core: &core,
             values,
         };
-        let resident = start.admit(registration, harness, args)?;
+        let resident = start.lodge(registration, harness, args)?;
         Ok(Self {
             core,
             inside: Box::new(Lodged { resident, guest }),
@@ -166,6 +186,12 @@ impl<A> Still<A> {
     pub fn frame(&mut self, size: (f32, f32), now: f64) -> Output {
         let inside = &mut self.inside;
         self.core.settled(size, 1.0, now, |core| inside.draw(core))
+    }
+    /// Whether a font at hand has the letter.
+    pub fn has_letter(&self, style: Token, letter: char) -> bool {
+        let words = letter.to_string();
+        self.core
+            .with(|s| !s.text.run(&words, style.into(), None, 1.0, false).missing)
     }
     pub fn activate(&mut self) {
         self.inside.activate(&self.core);
