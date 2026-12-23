@@ -8,7 +8,7 @@ use super::keys;
 use super::saved::{self, Kept};
 use super::shell::Shell;
 use super::text::Text;
-use super::tree::tree;
+use super::tree::Known;
 use super::view::View;
 use crate::app::hosted::{App, By, Context, Host, Saved, Waker};
 use crate::app::runtime::{AppSpec, Harness};
@@ -73,6 +73,8 @@ struct Running<A, B> {
     next: Option<Instant>,
     /// The field an input method is on for.
     typing: Option<Typing>,
+    /// What assistive technology knows of the page.
+    known: Known,
     times: bool,
     /// Where a picture is to show the pointer.
     hover: Option<Point>,
@@ -124,6 +126,7 @@ pub fn run<A: App + 'static>(
         mods: ModifiersState::empty(),
         next: None,
         typing: None,
+        known: Known::default(),
         times: std::env::var_os(TIMES).is_some(),
         hover: hover(),
         failed: None,
@@ -296,7 +299,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         let area = view.draw(items);
         self.core.with(|s| {
             if s.heard_out {
-                view.tell(|| tree(s, &self.title));
+                view.tell(|| self.known.news(s, &self.title));
             }
         });
         let drawn = Instant::now();
@@ -605,7 +608,10 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
         };
         if let Told::Heard(event) = told {
             self.core.with(|s| match event.window_event {
-                InitialTreeRequested => s.heard_out = true,
+                InitialTreeRequested => {
+                    s.heard_out = true;
+                    self.known = Known::default();
+                }
                 AccessibilityDeactivated => s.heard_out = false,
                 ActionRequested(ask) => s.ask(ask),
             });

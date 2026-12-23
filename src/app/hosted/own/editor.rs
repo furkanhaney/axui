@@ -94,7 +94,13 @@ pub struct Editor {
     /// The caret and the anchor in bytes, and the same in characters: there
     /// may be many to count.
     counted: Option<((usize, usize), (usize, usize))>,
+    /// Its rows, and what they were made of.
+    heard: Option<(Spoken, Rc<Vec<Row>>)>,
 }
+
+/// The layout's number and revision, how many of its paragraphs are laid out,
+/// and the pixels in a point.
+type Spoken = (u64, u64, usize, f32);
 
 impl Editor {
     pub fn new(words: &str) -> Self {
@@ -108,6 +114,7 @@ impl Editor {
             stays: false,
             sought: false,
             counted: None,
+            heard: None,
         }
     }
 
@@ -134,6 +141,7 @@ impl Editor {
     pub fn forget(&mut self) {
         self.document.forget();
         (self.laid, self.drawn, self.counted) = (None, None, None);
+        self.heard = None;
     }
 
     /// The layout of what the field shows now.
@@ -479,25 +487,37 @@ impl Editor {
     }
     /// What it shows, for who hears it, with its corner at that of `rect`. Call
     /// it once the words are drawn, and before they are forgotten.
-    pub fn script(&self, rect: Rect, scale: f32) -> Script {
-        let corner = [rect.x, rect.y];
+    pub fn script(&mut self, rect: Rect, scale: f32) -> Script {
         // What an empty one shows is its hint, and no words of its own.
         let empty = self.document.display_text().is_empty();
         let laid = self.laid.as_ref().filter(|_| !empty);
         let Some(Laid {
-            layout, options, ..
+            layout,
+            options,
+            number,
+            ..
         }) = laid
         else {
-            let row = Row::plain("", 0, [rect.x, rect.y, 0.0, rect.height]);
+            let row = Row::plain("", 0, [0.0, 0.0, 0.0, rect.height]);
             return Script {
-                rows: vec![row],
+                rows: Rc::new(vec![row]),
+                corner: (rect.x, rect.y),
                 chosen: Some((0, 0)),
                 chooses: true,
             };
         };
-        let [across, down] = layout.offset(letter(options));
-        let corner = [corner[0] - across / scale, corner[1] - down / scale];
-        let rows = layout.rows(letter(options), MOST_HEARD).into_iter();
+        let letter = letter(options);
+        let [across, down] = layout.offset(letter);
+        let made_of = (*number, layout.revision(), layout.laid_out(), scale);
+        let kept = self.heard.take().filter(|(of, _)| *of == made_of);
+        let rows = kept.map_or_else(
+            || {
+                let rows = layout.rows(letter, MOST_HEARD).into_iter();
+                Rc::new(rows.map(|row| row.in_points(scale)).collect())
+            },
+            |(_, rows)| rows,
+        );
+        self.heard = Some((made_of, rows.clone()));
         let shown = |byte| layout.shown(byte);
         let caret = shown(self.document.display_caret());
         // An input method's words replace the chosen ones.
@@ -507,7 +527,8 @@ impl Editor {
             shown(self.document.anchor())
         };
         Script {
-            rows: rows.map(|row| row.in_points(corner, scale)).collect(),
+            rows,
+            corner: (rect.x - across / scale, rect.y - down / scale),
             chosen: Some((from, caret)),
             chooses: true,
         }
