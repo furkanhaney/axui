@@ -2866,6 +2866,38 @@ mod desktop {
         assert!((18..=20).contains(&first[3]), "{first:?}");
     }
 
+    #[test]
+    fn a_dividing_line_takes_a_gap_and_no_more() {
+        let ctx = egui::Context::default();
+        let mut moved = Vec::new();
+        let draw = |ui: &mut Ui<'_>| {
+            let part = Rect {
+                height: 40.,
+                ..ui.room()
+            };
+            let (at, mut size) = (
+                Divider {
+                    id: "",
+                    label: "Name",
+                    down: false,
+                    least: 9.,
+                    most: 99.,
+                },
+                50.,
+            );
+            let mut line = |ui: &mut Ui<'_>, id| {
+                let before = ui.room();
+                ui.divider(part, Divider { id, ..at }, &mut size);
+                moved.push((ui.room().x - before.x, ui.room().y - before.y));
+            };
+            line(ui, "first");
+            line(ui, "second");
+            ui.row(|ui| line(ui, "in a row"));
+        };
+        let _ = frame(&ctx, Vec::new(), draw, true);
+        assert_eq!(moved, [(0., 3.), (0., 3.), (8., 0.)]);
+    }
+
     /// One app that shows another: the guest is drawn, saved under its own
     /// name, and gets the window's menus only when asked.
     #[test]
