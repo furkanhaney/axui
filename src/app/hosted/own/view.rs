@@ -1,15 +1,22 @@
-//! A window on the screen and the picture in it.
+//! A window on the screen, the picture in it, and the same page as assistive
+//! technology is told of it.
 use super::list::{changed, draw, Item};
 use super::raster::{Area, Pixels};
+use super::window::Told;
+use accesskit::TreeUpdate;
+use accesskit_winit::Adapter;
 use softbuffer::{Context, Surface};
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::rc::Rc;
-use winit::event_loop::ActiveEventLoop;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::window::{Window, WindowAttributes};
 
 pub struct View {
     pub window: Rc<Window>,
+    /// What tells the system's assistive technology.
+    adapter: Adapter,
     surface: Surface<Rc<Window>, Rc<Window>>,
     pixels: Pixels,
     /// What `pixels` shows.
@@ -17,17 +24,34 @@ pub struct View {
 }
 
 impl View {
-    pub fn open(events: &ActiveEventLoop, attributes: WindowAttributes) -> Result<Self, String> {
-        let window = events.create_window(attributes);
+    pub fn open(
+        events: &ActiveEventLoop,
+        attributes: WindowAttributes,
+        proxy: EventLoopProxy<Told>,
+    ) -> Result<Self, String> {
+        // The adapter has to be there before the window is seen.
+        let window = events.create_window(attributes.with_visible(false));
         let window = Rc::new(window.map_err(|e| e.to_string())?);
+        let adapter = Adapter::with_event_loop_proxy(events, &window, proxy);
+        window.set_visible(true);
         let context = Context::new(window.clone()).map_err(|e| e.to_string())?;
         let surface = Surface::new(&context, window.clone()).map_err(|e| e.to_string())?;
         Ok(Self {
             window,
+            adapter,
             surface,
             pixels: Pixels::default(),
             items: Vec::new(),
         })
+    }
+
+    /// Lets the adapter know where the window is and whether it is in front.
+    pub fn pass_on(&mut self, event: &WindowEvent) {
+        self.adapter.process_event(&self.window, event);
+    }
+    /// Tells of the page, if anyone listens.
+    pub fn tell(&mut self, tree: impl FnOnce() -> TreeUpdate) {
+        self.adapter.update_if_active(tree);
     }
 
     /// Draws what differs from the picture before, and answers where that is.
