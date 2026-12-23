@@ -72,7 +72,11 @@ struct Level {
 /// taller part is left standing high. This row starts out as tall as it was
 /// the last time, and has the page drawn again at once when it was wrong.
 pub fn row(ui: &mut egui::Ui, from_the_end: bool, draw: &mut dyn FnMut(&mut dyn Parts)) {
-    let least = ui.spacing().interact_size.y;
+    let mut least = ui.spacing().interact_size.y;
+    if ui.layout().is_horizontal() {
+        // In a row it has no more than that row's height, which may be a low one.
+        least = least.min(ui.available_rect_before_wrap().height());
+    }
     let id = ui.id().with(("axui.row", ui.next_auto_id()));
     let known = ui.data(|d| d.get_temp::<Level>(id)).unwrap_or(Level {
         height: least,

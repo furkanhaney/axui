@@ -531,3 +531,30 @@ fn what_takes_everything_is_taken_hold_of_aloud_and_lets_go_when_switched_off() 
         }
     });
 }
+
+#[test]
+fn a_row_in_a_low_line_keeps_to_its_height() {
+    on_each(|setup| {
+        let bench = setup().page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                ui.line(400.0, 30.0, |ui| {
+                    ui.icon_button(Icon::Close, "First", "");
+                    ui.row(|ui| {
+                        ui.icon_button(Icon::Close, "Second", "");
+                    });
+                    ui.trailing(|ui| {
+                        ui.icon_button(Icon::Close, "Last", "");
+                    });
+                });
+                ui.space(0.0);
+                ui.button(90.0, "Below");
+            });
+        });
+        let place = |name: &str| bench.part(name).rect;
+        for name in ["First", "Second", "Last"] {
+            assert!((place(name).center().y - 15.0).abs() < 0.6, "{name}");
+        }
+        let gap = place("Below").y - 30.0;
+        assert!(gap < 12.0, "the line grew: {gap}");
+    });
+}

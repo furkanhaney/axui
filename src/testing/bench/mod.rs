@@ -18,12 +18,12 @@
 //!
 //! With the feature `own-backend`, `AXUI_BACKEND=own` runs it on Axui's own
 //! backend, as it does an app.
+#[cfg(test)]
+mod alike_tests;
 mod desktop;
 #[cfg(feature = "own-backend")]
 mod own;
 mod part;
-#[cfg(test)]
-mod alike_tests;
 #[cfg(test)]
 mod tests;
 
