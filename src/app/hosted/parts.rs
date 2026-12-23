@@ -50,6 +50,8 @@ pub struct Entry<'a> {
     pub revealed: bool,
     /// More than one line of prose, this many of them in view.
     pub lines: Option<usize>,
+    /// Tab is typed, in a field of several lines, and does not leave it.
+    pub tabs: bool,
     /// Takes the keyboard, if it does not have it yet.
     pub focus: bool,
     /// Fixed-width, this many times the usual size, and without a frame.
@@ -67,6 +69,7 @@ impl<'a> Entry<'a> {
             mono: false,
             revealed: false,
             lines: None,
+            tabs: false,
             focus: false,
             prompt: None,
             bare: false,
@@ -94,6 +97,15 @@ impl<'a> Entry<'a> {
     pub fn lines(self, lines: usize) -> Self {
         Self {
             lines: Some(lines),
+            ..self
+        }
+    }
+    /// A field of `lines` in which Tab is typed, for text laid out with it. The
+    /// mouse and the page's own shortcuts are then the ways out.
+    pub fn lines_with_tabs(self, lines: usize) -> Self {
+        Self {
+            lines: Some(lines),
+            tabs: true,
             ..self
         }
     }

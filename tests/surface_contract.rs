@@ -1065,6 +1065,30 @@ mod desktop {
     }
 
     #[test]
+    fn tab_is_typed_only_in_a_field_that_says_so() {
+        use axui::app::hosted::Entry;
+        let typed = |entry: Entry<'static>| {
+            let ctx = egui::Context::default();
+            axui::design::typography::install_fonts(&ctx);
+            let mut text = String::new();
+            for step in 0..4 {
+                let events = if step == 3 {
+                    key(egui::Key::Tab, true)
+                } else {
+                    Vec::new()
+                };
+                let draw = |page: &mut axui::app::hosted::Ui<'_>| {
+                    page.enter(entry.focus(step == 0), &mut text);
+                };
+                frame(&ctx, events, draw, true);
+            }
+            text
+        };
+        assert_eq!(typed(Entry::new("Words", 200.0).lines(3)), "");
+        assert_eq!(typed(Entry::new("Words", 200.0).lines_with_tabs(3)), "\t");
+    }
+
+    #[test]
     fn plain_words_and_headings_wear_the_theme() {
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);

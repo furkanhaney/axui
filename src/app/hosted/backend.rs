@@ -188,6 +188,7 @@ pub trait Page {
     fn dropped_files(&self) -> Vec<PathBuf>;
     fn close_question(&self, prompt: &ClosePrompt<'_>) -> Option<CloseChoice>;
     fn capture(&self, harness: &mut Harness, ready: bool) -> bool;
+    fn record(&self, harness: &mut Harness, seek: &mut dyn FnMut(f64)) -> bool;
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>);
     fn sheet(&self, id: &str, title: &str, open: &mut bool, draw: Draw<'_>);
     /// Answers whether the person asked to leave.

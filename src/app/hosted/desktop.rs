@@ -800,6 +800,9 @@ impl Page for egui::Context {
     fn capture(&self, harness: &mut Harness, ready: bool) -> bool {
         harness.capture_when(self, ready)
     }
+    fn record(&self, harness: &mut Harness, seek: &mut dyn FnMut(f64)) -> bool {
+        harness.record(self, seek)
+    }
     fn panel(&self, panel: Panel<'_>, draw: Draw<'_>) {
         match panel {
             Panel::Band { id, edge } => {
@@ -1093,7 +1096,14 @@ fn answer(r: &egui::Response) -> Row {
 fn plain_field(ui: &mut egui::Ui, entry: Entry<'_>, text: &mut String) -> egui::Response {
     let (name, hint) = (A11y(entry.label), Placeholder(entry.hint));
     let r = if let Some(lines) = entry.lines {
-        components::prose_field(ui, text, entry.width, lines, name, hint)
+        components::controls::prose_field_with(
+            ui,
+            text,
+            (entry.width, lines),
+            name,
+            hint,
+            entry.tabs,
+        )
     } else if entry.bare || entry.prompt.is_some() {
         let mut font = match entry.prompt {
             Some(_) => Token::Mono.font_id(),
@@ -1460,10 +1470,10 @@ impl Parts for egui::Ui {
                 } else {
                     Bar::AlwaysHidden
                 };
-                egui::ScrollArea::horizontal()
+                let area = egui::ScrollArea::horizontal()
                     .id_salt(id)
-                    .scroll_bar_visibility(bar)
-                    .show(self, |ui| draw(ui));
+                    .scroll_bar_visibility(bar);
+                scrolled(self, area, |ui| draw(ui));
             }
             Nest::Keyed(key) => {
                 self.push_id(key, |ui| draw(ui));
@@ -1484,19 +1494,19 @@ impl Parts for egui::Ui {
                 height,
                 shrink: false,
             } => {
-                egui::ScrollArea::vertical()
+                let area = egui::ScrollArea::vertical()
                     .id_salt(id)
                     .auto_shrink([false, false])
-                    .max_height(height)
-                    .show(self, |ui| draw(ui));
+                    .max_height(height);
+                scrolled(self, area, |ui| draw(ui));
             }
             Nest::Log { id, height } => {
-                egui::ScrollArea::vertical()
+                let area = egui::ScrollArea::vertical()
                     .id_salt(id)
                     .auto_shrink([false, false])
                     .max_height(height)
-                    .stick_to_bottom(true)
-                    .show(self, |ui| draw(ui));
+                    .stick_to_bottom(true);
+                scrolled(self, area, |ui| draw(ui));
             }
             Nest::Pan(id) => {
                 components::scroll::ScrollArea::both()
@@ -2176,49 +2186,48 @@ impl Parts for egui::Ui {
         let scroll = egui::ScrollArea::new([!shown.wrap, true])
             .id_salt(id)
             .auto_shrink([false, false]);
-        scroll
-            .show(self, |ui| {
-                let width = if shown.wrap {
-                    ui.available_width()
-                } else {
-                    f32::INFINITY
-                };
-                let mut kept = text.as_str();
-                let edit = if shown.read_only {
-                    egui::TextEdit::multiline(&mut kept)
-                } else {
-                    egui::TextEdit::multiline(text)
-                };
-                let mut edited = edit
-                    .id(id)
-                    .font(egui::FontId::monospace(shown.points))
-                    .layouter(&mut lay_out)
-                    .frame(false)
-                    .lock_focus(true)
-                    .desired_width(width)
-                    .desired_rows(lines)
-                    .margin(Vec2::new(10., 8.))
-                    .show(ui);
-                if let Some(range) = edited.cursor_range {
-                    (caret.at, caret.from) = (range.primary.index, range.secondary.index);
-                }
-                if moved {
-                    let at = edited.galley.pos_from_cursor(CCursor::new(caret.at));
-                    ui.scroll_to_rect(at.translate(edited.galley_pos.to_vec2()), None);
-                    // Only now: the key that moved it (Enter in a search) is
-                    // still among this frame's, and must not be typed here.
-                    edited.response.request_focus();
-                }
-                caret.focused = edited.response.has_focus();
-                if shown.read_only {
-                    let mut copy = text.clone();
-                    components::a11y_text_field(ui, &mut edited.response, shown.label, &mut copy);
-                    return false;
-                }
-                components::a11y_text_field(ui, &mut edited.response, shown.label, text);
-                edited.response.changed()
-            })
-            .inner
+        scrolled(self, scroll, |ui| {
+            let width = if shown.wrap {
+                ui.available_width()
+            } else {
+                f32::INFINITY
+            };
+            let mut kept = text.as_str();
+            let edit = if shown.read_only {
+                egui::TextEdit::multiline(&mut kept)
+            } else {
+                egui::TextEdit::multiline(text)
+            };
+            let mut edited = edit
+                .id(id)
+                .font(egui::FontId::monospace(shown.points))
+                .layouter(&mut lay_out)
+                .frame(false)
+                .lock_focus(true)
+                .desired_width(width)
+                .desired_rows(lines)
+                .margin(Vec2::new(10., 8.))
+                .show(ui);
+            if let Some(range) = edited.cursor_range {
+                (caret.at, caret.from) = (range.primary.index, range.secondary.index);
+            }
+            if moved {
+                let at = edited.galley.pos_from_cursor(CCursor::new(caret.at));
+                ui.scroll_to_rect(at.translate(edited.galley_pos.to_vec2()), None);
+                // Only now: the key that moved it (Enter in a search) is
+                // still among this frame's, and must not be typed here.
+                edited.response.request_focus();
+            }
+            caret.focused = edited.response.has_focus();
+            if shown.read_only {
+                let mut copy = text.clone();
+                components::a11y_text_field(ui, &mut edited.response, shown.label, &mut copy);
+                return false;
+            }
+            components::a11y_text_field(ui, &mut edited.response, shown.label, text);
+            edited.response.changed()
+        })
+        .inner
     }
     fn level(&mut self, rect: Rect, level: &Level<'_>) -> (Rect, Option<i32>) {
         let shown = level::capsule_in(self, native(rect), level);
@@ -2457,14 +2466,14 @@ impl Parts for egui::Ui {
         if (at - *offset).abs() > 0.5 {
             area = area.vertical_scroll_offset(*offset);
         }
-        *offset = area.show(self, |ui| draw(ui)).state.offset.y;
+        *offset = scrolled(self, area, |ui| draw(ui)).state.offset.y;
     }
     fn scroll_across(&mut self, id: &str, draw: Draw<'_>) {
-        egui::ScrollArea::horizontal()
+        let area = egui::ScrollArea::horizontal()
             .id_salt(id)
             .auto_shrink([false, false])
-            .scroll_source(NO_DRAG)
-            .show(self, |ui| draw(ui));
+            .scroll_source(NO_DRAG);
+        scrolled(self, area, |ui| draw(ui));
     }
     fn explorer_tree(&mut self, explorer: &mut Explorer) -> ExplorerResponse {
         explorer.show_tree(self)
@@ -2739,6 +2748,19 @@ fn shaped(
     let lines = passage.lines;
     let run = style.wrapped_text_run_scaled(painter, passage.text, ink, width, lines, scale, side);
     (run, ink)
+}
+/// Shows a scrolling part whose bar wears the theme, as Axui's own rail does.
+fn scrolled<R>(
+    ui: &mut egui::Ui,
+    area: egui::ScrollArea,
+    draw: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    components::scroll::with_scroll_visuals(ui, |ui, own| {
+        area.show(ui, |ui| {
+            ui.set_style(own);
+            draw(ui)
+        })
+    })
 }
 /// Where a part of `size` starts when it keeps to one side of `room`'s top.
 fn aside(room: egui::Rect, size: Vec2, side: Side) -> egui::Pos2 {

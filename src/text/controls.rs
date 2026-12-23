@@ -520,6 +520,24 @@ pub fn editor(
     )
 }
 
+/// [`editor`] for body text, in which Tab may be typed.
+pub(crate) fn prose_editor(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    size: Vec2,
+    name: A11y<'_>,
+    placeholder: &str,
+    tabs: bool,
+) -> Response {
+    let style = EditorStyle {
+        token: Token::Body,
+        presentation: Presentation::Paragraphs,
+        capture_tab: tabs,
+        private: false,
+    };
+    editor_with_style(ui, text, size, name, placeholder, style)
+}
+
 /// Multiline source editing, including literal Tab and atomic Shift-Tab outdent.
 pub fn code_editor(ui: &mut egui::Ui, text: &mut String, size: Vec2, name: A11y<'_>) -> Response {
     editor_with_style(

@@ -307,13 +307,25 @@ pub fn prose_field(
     accessible_label: crate::components::labels::A11y<'_>,
     placeholder: crate::components::labels::Placeholder<'_>,
 ) -> egui::Response {
+    prose_field_with(ui, text, (width, rows), accessible_label, placeholder, false)
+}
+
+/// [`prose_field`] in which Tab may be typed.
+pub(crate) fn prose_field_with(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    (width, rows): (f32, usize),
+    accessible_label: crate::components::labels::A11y<'_>,
+    placeholder: crate::components::labels::Placeholder<'_>,
+    tabs: bool,
+) -> egui::Response {
     ui.scope(|ui| {
         ui.set_max_width(width.min(ui.available_width()).max(0.0));
         let field = crate::components::panel::editor_well().show(ui, |ui| {
-            crate::text::controls::editor(
+            crate::text::controls::prose_editor(
                 ui, text,
                 Vec2::new(ui.available_width(), rows.max(1) as f32 * Token::Body.spec().line_height),
-                Token::Body, accessible_label, placeholder.0,
+                accessible_label, placeholder.0, tabs,
             )
         });
         crate::components::focus_ring(ui.painter(), &field.inner, crate::design::geometry::Radius::Inset);

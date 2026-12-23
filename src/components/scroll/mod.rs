@@ -310,7 +310,7 @@ impl ScrollArea {
 // egui paints the thumb from the parent UI's stock widget visuals. Theme
 // only that parent for the duration of layout, restoring the original style
 // inside the content closure so buttons and editors do not inherit rail colors.
-fn with_scroll_visuals<R>(
+pub(crate) fn with_scroll_visuals<R>(
     ui: &mut Ui,
     show: impl FnOnce(&mut Ui, std::sync::Arc<egui::Style>) -> R,
 ) -> R {

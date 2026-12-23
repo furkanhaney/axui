@@ -485,6 +485,12 @@ impl Context<'_> {
     pub fn capture_when(&self, h: &mut Harness, ready: bool) -> bool {
         self.0.capture(h, ready)
     }
+    /// Writes a film, one picture for each frame, when the harness was asked
+    /// for one (`RASAT_RECORD`). `seek` puts the page at a time in seconds
+    /// before the next is taken. Call it before drawing. True when it is done.
+    pub fn record(&self, h: &mut Harness, mut seek: impl FnMut(f64)) -> bool {
+        self.0.record(h, &mut seek)
+    }
 }
 
 /// The part of the page being drawn.
