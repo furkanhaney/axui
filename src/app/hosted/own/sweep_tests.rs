@@ -4,7 +4,7 @@ use super::raster::Mask;
 use super::tests::Bench;
 use crate::app::hosted::{Edge, Place};
 use crate::design::typography::Token;
-use crate::surface::{Ink, Pictures as _};
+use crate::surface::{Ink, Pictures as _, Rect};
 use std::rc::Rc;
 
 /// The text drawn with these words.
@@ -114,4 +114,55 @@ fn a_letter_no_font_has_is_a_plain_box() {
     let (none, plain) = (mask(&bench, "\u{E123}"), mask(&bench, "\u{25FB}"));
     assert!(plain.cover.iter().any(|&c| c > 0));
     assert_eq!(none.cover, plain.cover);
+}
+
+/// Settings has three switches in a row that goes on below.
+#[test]
+fn a_part_as_wide_as_its_row_has_a_line_of_its_own_in_one_that_goes_on() {
+    let mut bench = Bench::new();
+    let mut widths = Vec::new();
+    for _ in 0..3 {
+        bench.page(&[], false, |ui| {
+            widths.clear();
+            ui.wrapped(8.0, |ui| {
+                for name in ["Date", "Weekday", "Seconds"] {
+                    widths.push(ui.width());
+                    ui.switch_line(name, None, true);
+                }
+            });
+        });
+    }
+    assert_eq!(widths, [bench.size.0; 3]);
+    let lines = ["Date", "Weekday", "Seconds"].map(|name| bench.named(name).rect);
+    assert!(lines.iter().all(|line| line.width == bench.size.0));
+    assert!(lines[0].bottom() <= lines[1].y && lines[1].bottom() <= lines[2].y);
+}
+
+/// Typing draws its passage where the next part would go, and then goes on.
+#[test]
+fn what_the_page_puts_somewhere_itself_takes_that_place() {
+    let mut bench = Bench::new();
+    let place = |x, y| Rect {
+        x,
+        y,
+        width: 90.0,
+        height: 50.0,
+    };
+    let mut used = Vec::new();
+    for _ in 0..3 {
+        bench.page(&[], false, |ui| {
+            ui.stack(|ui| {
+                ui.target(place(0.0, 0.0), "Passage");
+                ui.label("Below");
+                ui.row(|ui| {
+                    ui.picture(place(0.0, 100.0), "Picture", &mut |_| {});
+                    ui.label("Beside");
+                });
+            });
+            used.push(ui.room().y);
+        });
+    }
+    assert_eq!(bench.named("Below").rect.y, 53.0);
+    assert_eq!(bench.named("Beside").rect.x, 98.0);
+    assert_eq!(used.last(), Some(&153.0));
 }

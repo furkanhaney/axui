@@ -345,7 +345,7 @@ pub fn shortcuts(pane: &mut Pane<'_>, rows: &[(&str, &str)]) {
         .iter()
         .map(|(keys, _)| brush.lay_out(mono, keys, None).width)
         .fold(0.0, f32::max);
-    let room = pane.flow.left().width;
+    let room = pane.flow.breadth();
     let stacked = room < keys + COLUMN + LEAST;
     for (i, (chord, action)) in rows.iter().enumerate() {
         if i > 0 {

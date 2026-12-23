@@ -57,7 +57,12 @@ impl Parts for Pane<'_> {
     }
     fn left(&self) -> (f32, f32) {
         let left = Pane::left(self);
-        (left.width, left.height)
+        let width = if self.flow.wraps {
+            self.flow.breadth()
+        } else {
+            left.width
+        };
+        (width, left.height)
     }
     fn visible(&self) -> Rect {
         self.clip

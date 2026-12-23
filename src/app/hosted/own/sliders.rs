@@ -90,7 +90,7 @@ struct Line<'a> {
 fn reading(pane: &mut Pane<'_>, line: &Line<'_>, value: f64) -> (f64, Response) {
     const APART: f32 = 8.0;
     let (low, high) = line.ends;
-    let rect = pane.flow.place(pane.flow.left().width, BAND_CONTROL_H);
+    let rect = pane.flow.place(pane.flow.breadth(), BAND_CONTROL_H);
     let (own, response) = pane.sense(rect, Kind::Slider, line.label, false);
     let t = warmth(pane, own, &response);
     let brush = pane.brush();
@@ -234,7 +234,7 @@ pub fn stops(
     }
     let last = stops.len() - 1;
     let chosen = chosen.min(last);
-    let rect = pane.flow.place(pane.flow.left().width, HEIGHT);
+    let rect = pane.flow.place(pane.flow.breadth(), HEIGHT);
     let (own, response) = pane.sense(rect, Kind::Slider, label, false);
     warmth(pane, own, &response);
     let (left, right) = (rect.x + INSET, rect.right() - INSET);

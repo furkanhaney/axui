@@ -36,7 +36,7 @@ fn aside(room: Rect, width: f32, side: Side) -> f32 {
 
 pub fn passage(pane: &mut Pane<'_>, passage: &Passage<'_>) {
     let ink = super::colors::of(passage.ink);
-    let width = pane.flow.left().width;
+    let width = pane.flow.breadth();
     let (run, _) = laid(pane, passage, width);
     if run.cut {
         let face = Face::scaled(passage.style, passage.scale.max(0.1));

@@ -87,6 +87,12 @@ impl<'a> Pane<'a> {
         let id = self.next_id();
         (id, self.sense_as(id, rect, kind, name, clear))
     }
+    /// [`Pane::sense`] for a part that the page put at `rect` itself, which
+    /// takes that place.
+    pub fn stand(&mut self, rect: Rect, kind: Kind, name: &str, clear: bool) -> (Id, Response) {
+        self.flow.stand(rect);
+        self.sense(rect, kind, name, clear)
+    }
     /// [`Pane::sense`] for a part that has an id of its own.
     pub fn sense_as(&self, id: Id, rect: Rect, kind: Kind, name: &str, clear: bool) -> Response {
         let region = Region {

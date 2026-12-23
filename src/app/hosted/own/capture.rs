@@ -6,7 +6,7 @@ use crate::app::hosted::{Captured, Embedded, Given, Key, Taken};
 use crate::surface::Rect;
 
 pub fn capture(pane: &mut Pane<'_>, rect: Rect, name: &str) -> Captured {
-    let (own, response) = pane.sense(rect, Kind::Capture, name, false);
+    let (own, response) = pane.stand(rect, Kind::Capture, name, false);
     pane.core.with(|s| {
         if s.menu_open() && s.captures(own) {
             s.drop_focus();
@@ -39,7 +39,7 @@ pub fn capture(pane: &mut Pane<'_>, rect: Rect, name: &str) -> Captured {
 /// A page some other engine draws. It feels the pointer without the keyboard,
 /// and Tab leaves it.
 pub fn embed(pane: &mut Pane<'_>, rect: Rect, name: &str) -> Embedded {
-    let (_, response) = pane.sense(rect, Kind::Capture, name, false);
+    let (_, response) = pane.stand(rect, Kind::Capture, name, false);
     let (hovered, focused) = (response.hover.is_some(), response.focused);
     let felt = |event: &Given| match event {
         Given::Moved(at) | Given::Button { at, .. } | Given::Side { at, .. } => rect.contains(*at),

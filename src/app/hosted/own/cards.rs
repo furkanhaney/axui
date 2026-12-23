@@ -119,7 +119,7 @@ pub fn handle(
     menu: &[Item<'_>],
     draw: Draw<'_>,
 ) -> Handled {
-    let rect = pane.flow.place(pane.flow.left().width, height);
+    let rect = pane.flow.place(pane.flow.breadth(), height);
     let (own, response) = pane.sense(rect, Kind::Button, name, false);
     pane.core.with(|s| s.mark(chosen));
     let chosen = super::menu::context(pane.core, own, &response, menu);

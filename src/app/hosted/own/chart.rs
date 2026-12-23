@@ -42,7 +42,7 @@ impl Plot {
 }
 
 pub fn show(pane: &mut Pane<'_>, height: f32, mode: Mode, spec: &ChartSpec<'_>) -> Charted {
-    let rect = pane.flow.place(pane.flow.left().width, height);
+    let rect = pane.flow.place(pane.flow.breadth(), height);
     let (_, response) = pane.sense(rect, Kind::Picture, spec.accessible_name, false);
     let pal = palette::current();
     let brush = pane.brush();

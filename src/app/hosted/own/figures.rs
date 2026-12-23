@@ -50,7 +50,7 @@ pub fn stats(pane: &mut Pane<'_>, stats: &[Stat<'_>]) {
         .iter()
         .map(|s| wide(Token::SectionTitle, s.shown()).max(wide(Token::Overline, s.label)))
         .fold(0.0, f32::max);
-    let width = pane.flow.left().width;
+    let width = pane.flow.breadth();
     let columns = ((width / (widest + APART)).floor() as usize).clamp(1, stats.len());
     let height = stat::height();
     let rows = stats.len().div_ceil(columns);
@@ -96,7 +96,7 @@ pub fn stats(pane: &mut Pane<'_>, stats: &[Stat<'_>]) {
 /// What something is called, then what it is, each wrapped in its column.
 pub fn fact(pane: &mut Pane<'_>, label: &str, value: &str) {
     let gap = pane.flow.gap.0;
-    let room = pane.flow.left().width;
+    let room = pane.flow.breadth();
     let usable = (room - gap).max(0.0);
     let first = usable * LABEL_SHARE;
     let brush = pane.brush();

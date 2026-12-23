@@ -195,6 +195,16 @@ impl Flow {
         }
     }
 
+    /// How wide a part can be: a row that goes on below has a whole line for
+    /// one that finds no room on this.
+    pub fn breadth(&self) -> f32 {
+        if self.wraps {
+            self.room.width.max(0.0)
+        } else {
+            self.left().width
+        }
+    }
+
     /// How far from the row's top a part this tall goes.
     fn drop(&self, height: f32) -> f32 {
         ((self.row() - height) * self.level).max(0.0)
@@ -270,6 +280,31 @@ impl Flow {
         self.used.0 = self.used.0.max(across);
         self.used.1 = self.used.1.max(rect.bottom() - self.room.y);
         rect
+    }
+
+    /// Counts a part that the page put at `rect` itself. What comes next goes
+    /// after it, wherever that is.
+    pub fn stand(&mut self, rect: Rect) {
+        let across = if self.way == Way::Back {
+            self.room.right() - rect.x
+        } else {
+            rect.right() - self.room.x
+        };
+        match self.way {
+            Way::Down => self.at.y = rect.bottom() + self.gap.1,
+            Way::Across | Way::Back => {
+                let line = self.rows.len() - 1;
+                self.rows[line] = self.rows[line].max(rect.bottom() - self.at.y);
+                self.at.x = if self.way == Way::Back {
+                    rect.x - self.gap.0
+                } else {
+                    rect.right() + self.gap.0
+                };
+            }
+        }
+        self.fresh = false;
+        self.used.0 = self.used.0.max(across);
+        self.used.1 = self.used.1.max(rect.bottom() - self.room.y);
     }
 
     pub fn space(&mut self, points: f32) {

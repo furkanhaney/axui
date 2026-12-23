@@ -56,7 +56,7 @@ pub fn field(pane: &mut Pane<'_>, field: Field<'_>, words: &mut String) -> Field
             // In a narrow window it gives way to what follows it.
             let part = id(pane.id, SEARCHED);
             let rest = pane.core.with(|s| s.measured(part).map(|rest| rest[0]));
-            let width = pane.flow.left().width - rest.unwrap_or(0.0);
+            let width = pane.flow.breadth() - rest.unwrap_or(0.0);
             let width = width.clamp(SEARCH_MIN_WIDTH, SEARCH_MAX_WIDTH);
             let end = pane.flow.left().x + width;
             let edited = search(pane, width, (label, label), focus, words);
@@ -257,7 +257,7 @@ fn prose(pane: &mut Pane<'_>, entry: &Entry<'_>, lines: usize, words: &mut Strin
     } else {
         Kind::Field
     };
-    let width = entry.width.min(pane.flow.left().width).max(0.0);
+    let width = entry.width.min(pane.flow.breadth()).max(0.0);
     let rect = pane.flow.place(width, tall + 2.0 * pad);
     let (own, response) = pane.sense(rect, kind, entry.label, false);
     ask(pane, own, entry.focus, &response);
@@ -287,7 +287,7 @@ fn unframed(pane: &mut Pane<'_>, entry: &Entry<'_>, face: Face, words: &mut Stri
         ..line(entry.hint)
     };
     let tall = style.face.line.unwrap_or(style.face.size);
-    let width = entry.width.min(pane.flow.left().width);
+    let width = entry.width.min(pane.flow.breadth());
     let rect = pane.flow.place(width, tall + 2.0 * PAD.1);
     let (own, response) = pane.sense(rect, Kind::Field, entry.label, false);
     ask(pane, own, entry.focus, &response);
@@ -299,7 +299,7 @@ fn unframed(pane: &mut Pane<'_>, entry: &Entry<'_>, face: Face, words: &mut Stri
 fn labelled(pane: &mut Pane<'_>, label: &str, limit: usize, words: &mut String) -> Edited {
     const PAD: f32 = 8.0;
     pane.words(Words::Plain, &format!("{label}:"));
-    let rect = pane.flow.place(pane.flow.left().width, 24.0);
+    let rect = pane.flow.place(pane.flow.breadth(), 24.0);
     let (own, response) = pane.sense(rect, Kind::Field, label, false);
     let pal = palette::current();
     let brush = pane.brush();

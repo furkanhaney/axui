@@ -397,7 +397,7 @@ impl Pane<'_> {
         draw: &mut dyn FnMut(&mut dyn Parts, usize),
     ) {
         let own = self.next_id();
-        let width = self.flow.left().width;
+        let width = self.flow.breadth();
         let total = (count as f32 * (height + gap) - gap).max(0.0);
         let rect = self.flow.place(width, total);
         for i in in_sight(rect.y, height + gap, count, self.clip) {
