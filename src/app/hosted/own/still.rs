@@ -40,6 +40,7 @@ impl<A: App> Runs<A> for Alone<A> {
         match &mut self.shell {
             Some(shell) => shell.frame(core, &mut self.app),
             None => {
+                shell::zoom_keys(core);
                 self.app.frame(&Context(core, Some(&Here)));
                 shell::tip(core);
             }
@@ -76,6 +77,7 @@ struct Lodged<G> {
 }
 impl<G> Runs<G> for Lodged<G> {
     fn draw(&mut self, core: &Core) {
+        shell::zoom_keys(core);
         self.resident.show(&mut Here);
         shell::tip(core);
     }

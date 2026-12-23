@@ -557,6 +557,41 @@ fn a_menu_opens_is_walked_and_chooses() {
 }
 
 #[test]
+fn keys_open_the_menus_and_change_the_zoom() {
+    let mut played = Played::new();
+    let f10 = [key(Key::F10)];
+    played.go(&f10);
+    played.go(&[]);
+    assert_eq!(played.focus().as_deref(), Some("Quit"));
+    played.go(&[key(Key::ArrowRight)]);
+    played.go(&[]);
+    assert_ne!(played.focus().as_deref(), Some("Quit"));
+    assert!(played.focus().is_some());
+    played.go(&f10);
+    let open = |played: &Played| {
+        let regions = played.bench.regions();
+        regions.iter().any(|r| r.layer == layer::MENU)
+    };
+    assert!(!open(&played));
+    let zoomed = |played: &mut Played, code| {
+        let command = true;
+        played.go(&[Event::Key(KeyPress {
+            key: code,
+            mods: Mods {
+                command,
+                ..Mods::default()
+            },
+            repeat: false,
+        })]);
+        played.bench.core.with(|s| s.times)
+    };
+    assert_eq!(zoomed(&mut played, Key::Equals), 1.1);
+    assert_eq!(zoomed(&mut played, Key::Minus), 1.0);
+    assert_eq!(zoomed(&mut played, Key::Minus), 0.9);
+    assert_eq!(zoomed(&mut played, Key::Digit(0)), 1.0);
+}
+
+#[test]
 fn menus_without_room_fold_into_one() {
     let mut played = Played::new();
     played.bench.size.0 = 260.0;

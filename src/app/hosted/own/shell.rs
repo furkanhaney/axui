@@ -37,6 +37,9 @@ pub struct Shell {
     /// Whether the window wears a title bar at all.
     bar: bool,
     menu: Option<usize>,
+    /// The menu was opened by a key, so its first row is to have the keyboard
+    /// once it is there.
+    enter: bool,
     about: bool,
     mark: Mark,
     /// When and where the title bar was last pressed.
@@ -50,6 +53,7 @@ impl Shell {
             fleet,
             bar,
             menu: None,
+            enter: false,
             about: false,
             mark: Mark::default(),
             pressed: None,
@@ -63,6 +67,7 @@ impl Shell {
 
     /// Draws one whole window.
     pub fn frame(&mut self, core: &Core, app: &mut impl App) {
+        zoom_keys(core);
         if core.consume(Shortcut::Command, Key::Q) {
             core.close();
         }
@@ -167,6 +172,9 @@ impl Shell {
         const PAD: f32 = 8.0;
         const GAP: f32 = 4.0;
         let core = pane.core;
+        if std::mem::take(&mut self.enter) && self.menu.is_some() {
+            core.with(|s| s.arrow(false));
+        }
         let brush = pane.brush();
         let wide = |menu: &Menu<'_>| {
             brush.lay_out(Token::Control.into(), menu.label, None).width + 2.0 * PAD
@@ -175,6 +183,7 @@ impl Shell {
         if x + menus.iter().map(wide).sum::<f32>() + gaps > end {
             return self.folded(pane, menus, x, end);
         }
+        self.menu_key(core, 0);
         if self.menu.is_some() {
             self.menu_keys(core, menus.len());
         }
@@ -247,6 +256,7 @@ impl Shell {
         }
         // The number after the last menu's is the list's.
         let list = menus.len();
+        self.menu_key(core, list);
         if self.menu.is_some() && menu::walk(core) {
             self.menu = self.menu.filter(|&open| open != list).map(|_| list);
         }
@@ -286,16 +296,28 @@ impl Shell {
         None
     }
 
+    /// F10 opens the menus at `first`, or puts away the one that is open.
+    fn menu_key(&mut self, core: &Core, first: usize) {
+        if core.consume(Shortcut::Plain, Key::F10) {
+            self.menu = self.menu.is_none().then_some(first);
+            self.enter_menu(core);
+        }
+    }
+    fn enter_menu(&mut self, core: &Core) {
+        self.enter = self.menu.is_some();
+        core.with(|s| s.again(Duration::ZERO));
+    }
+
     fn menu_keys(&mut self, core: &Core, count: usize) {
         if menu::walk(core) {
             self.menu = None;
         }
         let took = |key| core.consume(Shortcut::Plain, key);
-        if took(Key::ArrowRight) {
-            self.menu = self.menu.map(|i| (i + 1) % count);
-        }
-        if took(Key::ArrowLeft) {
-            self.menu = self.menu.map(|i| (i + count - 1) % count);
+        let way = |key, by| if took(key) { by } else { 0 };
+        let by = way(Key::ArrowRight, 1) + way(Key::ArrowLeft, count - 1);
+        if by > 0 {
+            self.menu = self.menu.map(|i| (i + by) % count);
+            self.enter_menu(core);
         }
     }
 
@@ -321,8 +343,8 @@ impl Shell {
     fn choose(&mut self, core: &Core, app: &mut impl App, chosen: &str) {
         match chosen {
             "kit.quit" => core.close(),
-            "kit.zoom.in" => core.set_zoom((core.zoom() + 0.1).min(4.0)),
-            "kit.zoom.out" => core.set_zoom((core.zoom() - 0.1).max(0.4)),
+            "kit.zoom.in" => zoom_by(core, 0.1),
+            "kit.zoom.out" => zoom_by(core, -0.1),
             "kit.zoom.reset" => core.set_zoom(1.0),
             "kit.about" => self.about = true,
             other => app.on_menu(other),
@@ -433,6 +455,24 @@ fn window_buttons(pane: &mut Pane<'_>, x: f32) {
             });
         }
     }
+}
+
+/// Ctrl with plus, minus or 0 makes everything larger, smaller, or as it was.
+pub fn zoom_keys(core: &Core) {
+    let took = |key| core.consume(Shortcut::Command, key);
+    if took(Key::Plus) || took(Key::Equals) {
+        zoom_by(core, 0.1);
+    }
+    if took(Key::Minus) {
+        zoom_by(core, -0.1);
+    }
+    if took(Key::Digit(0)) {
+        core.set_zoom(1.0);
+    }
+}
+fn zoom_by(core: &Core, by: f32) {
+    let tenths = ((core.zoom() + by) * 10.0).round();
+    core.set_zoom((tenths / 10.0).clamp(0.2, 5.0));
 }
 
 /// The words for what the pointer rests on, under it and inside the window.
