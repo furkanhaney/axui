@@ -971,6 +971,37 @@ mod desktop {
     }
 
     #[test]
+    fn a_tip_over_a_painted_place_leaves_the_click_to_what_is_under_it() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        ctx.style_mut(|style| {
+            style.interaction.tooltip_delay = 0.;
+            style.interaction.show_tooltips_only_when_still = false;
+        });
+        let on = Pos2::new(AREA.x + 4., AREA.y + 4.);
+        let (mut shown, mut clicks) = (false, 0);
+        for events in [
+            Vec::new(),
+            vec![Event::PointerMoved(on)],
+            Vec::new(),
+            Vec::new(),
+            button(on, true),
+            button(on, false),
+        ] {
+            let draw = |ui: &mut Ui<'_>| {
+                clicks += usize::from(ui.target(AREA, "Card").click.is_some());
+                ui.tip_at(AREA, "What it means");
+            };
+            let output = frame(&ctx, events, draw, true);
+            shown |= output.shapes.iter().any(
+                |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "What it means"),
+            );
+        }
+        assert!(shown, "the tip");
+        assert_eq!(clicks, 1);
+    }
+
+    #[test]
     fn the_systems_copy_is_the_copy_shortcut_and_is_taken_once() {
         use axui::app::hosted::{Context, Key, Shortcut};
         let ctx = egui::Context::default();

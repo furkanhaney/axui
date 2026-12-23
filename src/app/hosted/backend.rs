@@ -514,6 +514,7 @@ pub trait Parts: Pictures {
     fn passage(&mut self, passage: &Passage<'_>);
     fn passage_at(&mut self, rect: Rect, passage: &Passage<'_>) -> bool;
     fn read_out(&mut self, reading: &Reading<'_>);
+    fn tip_at(&mut self, rect: Rect, tip: &str);
     /// What something is called, then what it is.
     fn mesh(&mut self, within: Rect, mesh: &Mesh, wearing: Option<&Image>);
     fn fact(&mut self, label: &str, value: &str);

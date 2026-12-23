@@ -1294,6 +1294,12 @@ impl Ui<'_> {
             measured: None,
         });
     }
+    /// Shows `tip` while the pointer rests on `rect`, over something drawn. A
+    /// click goes to what is under it. Around a part that lays itself out, use
+    /// [`Ui::tip`].
+    pub fn tip_at(&mut self, rect: Rect, tip: &str) {
+        self.0.tip_at(rect, tip);
+    }
     /// Says that what is drawn in `rect` is a meter, such as a dial, at `value`
     /// from 0 to `full`. `about` is its description and the tip over it.
     pub fn meter(&mut self, rect: Rect, name: &str, value: f64, full: f64, about: &str) {

@@ -235,6 +235,9 @@ impl Parts for Pane<'_> {
     fn read_out(&mut self, reading: &Reading<'_>) {
         marks::read_out(self, reading);
     }
+    fn tip_at(&mut self, rect: Rect, tip: &str) {
+        marks::tip_at(self, rect, tip);
+    }
     fn text_height(&self, style: Token, text: &str, width: f32) -> f32 {
         prose::height(self, style.into(), text, width)
     }

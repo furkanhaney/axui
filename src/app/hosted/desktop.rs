@@ -1772,6 +1772,14 @@ impl Parts for egui::Ui {
         let _ = full;
         response.on_hover_text(about);
     }
+    fn tip_at(&mut self, rect: Rect, tip: &str) {
+        if tip.is_empty() {
+            return;
+        }
+        let rect = native(rect);
+        let id = self.make_persistent_id(("tip at", rect.min.to_string()));
+        self.interact(rect, id, Sense::hover()).on_hover_text(tip);
+    }
     fn text_size(&self, points: f32, text: &str) -> (f32, f32) {
         let (font, ink) = (egui::FontId::proportional(points), egui::Color32::WHITE);
         let galley = self.painter().layout_no_wrap(text.to_owned(), font, ink);
