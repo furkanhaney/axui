@@ -10,7 +10,7 @@ use super::panels::SEARCHED;
 use super::said::Role;
 use super::text::Face;
 use crate::app::hosted::backend::{Field, Parts as _, Words};
-use crate::app::hosted::{Entry, FieldResponse};
+use crate::app::hosted::{Entry, FieldResponse, Find};
 use crate::components::action_bar::{SEARCH_MAX_WIDTH, SEARCH_MIN_WIDTH};
 use crate::components::BAND_CONTROL_H;
 use crate::design::geometry::{Pad, Radius};
@@ -30,6 +30,8 @@ impl From<Edited> for FieldResponse {
             changed: edited.changed,
             submitted: edited.submitted,
             left: edited.left,
+            focused: edited.focused,
+            rect: edited.rect,
         }
     }
 }
@@ -52,14 +54,18 @@ pub fn line(hint: &str) -> Style<'_> {
 pub fn field(pane: &mut Pane<'_>, field: Field<'_>, words: &mut String) -> FieldResponse {
     let edited = match field {
         Field::Labelled { label, limit } => labelled(pane, label, limit, words),
-        Field::Search { label, focus } => {
+        Field::Search {
+            find,
+            width: Some(width),
+        } => search(pane, width, &find, words),
+        Field::Search { find, width: None } => {
             // In a narrow window it gives way to what follows it.
             let part = id(pane.id, SEARCHED);
             let rest = pane.core.with(|s| s.measured(part).map(|rest| rest[0]));
             let width = pane.flow.breadth() - rest.unwrap_or(0.0);
             let width = width.clamp(SEARCH_MIN_WIDTH, SEARCH_MAX_WIDTH);
             let end = pane.flow.left().x + width;
-            let edited = search(pane, width, (label, label), focus, words);
+            let edited = search(pane, width, &find, words);
             pane.core.with(|s| s.kept.insert(part, end));
             edited
         }
@@ -179,25 +185,18 @@ fn capsule(pane: &mut Pane<'_>, entry: &Entry<'_>, words: &mut String) -> Edited
     let lane = lane(rect, style.face, PAD, PAD);
     let edited = edit(pane, own, &response, lane, &style, words);
     focus_ring(&brush, rect, RADIUS, &response);
-    edited
+    edited.on(rect)
 }
 
-/// A search, with a cross that empties it. `names` are its own and its
-/// hint.
-pub fn search(
-    pane: &mut Pane<'_>,
-    width: f32,
-    (name, hint): (&str, &str),
-    focus: bool,
-    words: &mut String,
-) -> Edited {
+/// A search, with a cross that empties it.
+pub fn search(pane: &mut Pane<'_>, width: f32, find: &Find<'_>, words: &mut String) -> Edited {
     const ICON: f32 = 15.0;
     const LEFT: f32 = 9.0;
     const RIGHT: f32 = 8.0;
     const CLEAR: f32 = 24.0;
     let rect = pane.flow.place(width, HEIGHT);
-    let (own, response) = pane.sense(rect, Kind::Field, name, false);
-    ask(pane, own, focus, &response);
+    let (own, response) = pane.sense(rect, Kind::Field, find.label, false);
+    ask(pane, own, find.focus, &response);
     let pal = palette::current();
     let brush = pane.brush();
     shell(&brush, rect, response.hover.is_some());
@@ -216,7 +215,7 @@ pub fn search(
         let place = Point::new(rect.right() - RIGHT - CLEAR / 2.0, middle);
         let cross = Rect::centered(place, CLEAR, HEIGHT - 6.0);
         let part = id(own, "clear");
-        let label = Word::ClearSearch.text();
+        let label = find.clear.unwrap_or(Word::ClearSearch.text());
         let over = pane.sense_as(part, cross, Kind::Button, label, false);
         let t = warmth(pane, part, &over);
         say(pane, cross, &over, label);
@@ -232,13 +231,13 @@ pub fn search(
             pane.core.with(|s| s.focus_on(own));
         }
     }
-    let style = line(hint);
+    let style = line(find.hint);
     let right = RIGHT + if filled { CLEAR } else { 0.0 };
     let lane = lane(rect, style.face, LEFT + ICON + 8.0, right);
     let mut edited = edit(pane, own, &response, lane, &style, words);
     edited.changed |= cleared;
     focus_ring(&brush, rect, RADIUS, &response);
-    edited
+    edited.on(rect)
 }
 
 /// Several lines on a well; Enter begins a new one.
@@ -268,7 +267,7 @@ fn prose(pane: &mut Pane<'_>, entry: &Entry<'_>, lines: usize, words: &mut Strin
     let inside = rect.inset(pad);
     let edited = edit(pane, own, &response, inside, &style, words);
     focus_ring(&brush, inside, Radius::Inset.pt(), &response);
-    edited
+    edited.on(rect)
 }
 
 /// A line without a frame: a place for commands, or words changed where they
@@ -292,7 +291,7 @@ fn unframed(pane: &mut Pane<'_>, entry: &Entry<'_>, face: Face, words: &mut Stri
     let (own, response) = pane.sense(rect, Kind::Field, entry.label, false);
     ask(pane, own, entry.focus, &response);
     let lane = lane(rect, style.face, PAD.0, PAD.0);
-    edit(pane, own, &response, lane, &style, words)
+    edit(pane, own, &response, lane, &style, words).on(rect)
 }
 
 /// Its label, then a field as wide as what is left.
@@ -318,7 +317,7 @@ fn labelled(pane: &mut Pane<'_>, label: &str, limit: usize, words: &mut String) 
         edited.changed = true;
     }
     focus_ring(&brush, rect, radius, &response);
-    edited
+    edited.on(rect)
 }
 
 /// The frame of a field that is chosen rather than typed, and its words.

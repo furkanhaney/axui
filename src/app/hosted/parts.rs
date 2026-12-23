@@ -36,6 +36,10 @@ pub enum Place {
     TopRight(f32, f32),
     /// Centred on a point.
     Centred(Point),
+    /// With its top left corner on a point.
+    Under(Point),
+    /// With its bottom left corner on a point.
+    Over(Point),
 }
 
 /// How a [`Ui::quantity_as`] is written, such as 0.2 as "20 cm", and how what
@@ -557,6 +561,29 @@ pub struct Row {
     pub pointed: bool,
 }
 
+/// What a [`Ui::find`] says.
+#[derive(Clone, Copy, Debug)]
+pub struct Find<'a> {
+    /// What a screen reader calls it.
+    pub label: &'a str,
+    /// Shown while it is empty.
+    pub hint: &'a str,
+    /// What the button that empties it is called, if not as Axui calls it.
+    pub clear: Option<&'a str>,
+    /// Takes the keyboard, if it does not have it yet.
+    pub focus: bool,
+}
+impl<'a> Find<'a> {
+    pub fn new(label: &'a str) -> Self {
+        Self {
+            label,
+            hint: label,
+            clear: None,
+            focus: false,
+        }
+    }
+}
+
 /// The ground of a [`Ui::framed`] part.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
@@ -585,9 +612,16 @@ impl Context<'_> {
     pub fn release_keyboard(&self) {
         self.0.release_keyboard();
     }
-    /// A part over the page, as large as its content. Draw it after the body.
-    pub fn floating(&self, id: &str, place: Place, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.panel(Panel::Floating { id, place }, draw);
+    /// A part over the page, as large as its content and whole on the page.
+    /// Draw it after the body. Sheets and menus lie over it. It answers where
+    /// it stands, for a page that keeps such parts off one another.
+    pub fn floating(&self, id: &str, place: Place, draw: impl FnOnce(&mut Ui<'_>)) -> Rect {
+        let mut draw = Some(draw);
+        self.0.floating(id, place, &mut |parts| {
+            if let Some(draw) = draw.take() {
+                draw(&mut Ui(parts));
+            }
+        })
     }
     /// An action bar holding only a search for the page's content.
     pub fn search_bar(&self, id: &str, query: &mut String, label: &str) {
@@ -1038,6 +1072,19 @@ impl Ui<'_> {
             draw(self);
         }
     }
+    /// [`Ui::fold`] that always says `note` at the heading's far end, such as
+    /// which of its choices is in use.
+    pub fn fold_noted(
+        &mut self,
+        title: &str,
+        note: &str,
+        open: &mut bool,
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) {
+        if self.0.fold(title, Some(note), open) {
+            draw(self);
+        }
+    }
     /// A mesh, as far as it is inside `within`, in its own colours or wearing
     /// an image. Give it a name for assistive technology as with
     /// [`Ui::image_at`].
@@ -1235,6 +1282,7 @@ impl Ui<'_> {
             step,
             unit,
             wording: None,
+            alone: false,
         };
         self.0.quantity(quantity, value)
     }
@@ -1255,6 +1303,28 @@ impl Ui<'_> {
             step,
             unit: "",
             wording: Some(wording),
+            alone: false,
+        };
+        self.0.quantity(quantity, value)
+    }
+    /// [`Ui::quantity_as`] without its label, for a page that has written the
+    /// name elsewhere. It is still what a screen reader says.
+    pub fn quantity_alone(
+        &mut self,
+        label: &str,
+        value: &mut f64,
+        ends: RangeInclusive<f64>,
+        step: f64,
+        wording: Wording<'_>,
+    ) -> bool {
+        let quantity = Quantity {
+            label,
+            least: *ends.start(),
+            most: *ends.end(),
+            step,
+            unit: "",
+            wording: Some(wording),
+            alone: true,
         };
         self.0.quantity(quantity, value)
     }
@@ -1547,7 +1617,17 @@ impl Ui<'_> {
     /// A search for the page's content, first in an action bar. `focus` gives
     /// it the keyboard.
     pub fn search(&mut self, text: &mut String, label: &str, focus: bool) -> FieldResponse {
-        self.0.field(Field::Search { label, focus }, text)
+        let find = Find {
+            focus,
+            ..Find::new(label)
+        };
+        self.0.field(Field::Search { find, width: None }, text)
+    }
+    /// [`Ui::search`] of the page's own width and words, such as one with what
+    /// it found in a [`Context::floating`] part under it.
+    pub fn find(&mut self, width: f32, find: Find<'_>, text: &mut String) -> FieldResponse {
+        let width = Some(width);
+        self.0.field(Field::Search { find, width }, text)
     }
     /// A choice from a list too long for [`Ui::segments`]. `missing` stands in
     /// while none is chosen. Answers the index of a newly chosen one.

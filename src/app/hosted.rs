@@ -48,9 +48,9 @@ pub use image::Image;
 pub use listing::{Divider, Ground, Landing, Load, Piece, Sweep, Touched};
 pub use mesh::{Corner, Mesh};
 pub use parts::{
-    Button, By, Captured, Caret, Charted, Colours, Cursor, Document, Embedded, Entry, Frame, Given,
-    Handled, Held, Notice, OpenTab, Passage, Place, Row, Slid, Span, Taken, Thing, Trace, Waker,
-    Wording,
+    Button, By, Captured, Caret, Charted, Colours, Cursor, Document, Embedded, Entry, Find, Frame,
+    Given, Handled, Held, Notice, OpenTab, Passage, Place, Row, Slid, Span, Taken, Thing, Trace,
+    Waker, Wording,
 };
 pub(in crate::app) use registration::Maker;
 pub use registration::{Create, Registration};
@@ -594,6 +594,10 @@ pub struct FieldResponse {
     /// The keyboard went elsewhere this frame, by Enter, Tab or a click: the
     /// moment to check or keep what was typed.
     pub left: bool,
+    /// The keyboard is in it.
+    pub focused: bool,
+    /// Where it stands, to hang something under it.
+    pub rect: Rect,
 }
 impl Ui<'_> {
     fn nest(&mut self, how: Nest<'_>, draw: impl FnOnce(&mut Ui<'_>)) {

@@ -39,6 +39,7 @@ pub struct NumberField<'a, T: egui::emath::Numeric> {
     speed: f64,
     range: std::ops::RangeInclusive<f64>,
     worded: Option<Worded<'a>>,
+    alone: bool,
 }
 
 /// The widest a list of choices grows beyond its field.
@@ -71,6 +72,7 @@ pub fn number_field<'a, T: egui::emath::Numeric>(
         speed: if T::INTEGRAL { 1.0 } else { 0.01 },
         range: T::MIN.to_f64()..=T::MAX.to_f64(),
         worded: None,
+        alone: false,
     }
 }
 
@@ -107,13 +109,22 @@ impl<'a, T: egui::emath::Numeric> NumberField<'a, T> {
         self
     }
 
+    /// Leave the name to be written elsewhere.
+    #[cfg(feature = "app")]
+    pub(crate) fn alone(mut self) -> Self {
+        self.alone = true;
+        self
+    }
+
     /// Draw the named field. Non-finite input and disabled edits are rejected.
     pub fn show(self, ui: &mut egui::Ui) -> egui::Response {
         // No id from the visible name: it is localised and two fields may share one. The
         // horizontal's own positional id keys the `DragValue`, as it does for any widget.
         {
             ui.horizontal(|ui| {
-                ui.label(self.name.0);
+                if !self.alone {
+                    ui.label(self.name.0);
+                }
                 let previous = *self.value;
                 let mut edited = previous;
                 let suffix = if self.unit.is_empty() {

@@ -292,7 +292,7 @@ impl Core {
         page: Rect,
         place: Place,
         draw: &mut dyn FnMut(&mut Pane<'_>),
-    ) {
+    ) -> Rect {
         let window = self.with(|s| s.window());
         let known = self.with(|s| s.measured(own).map(|m| (m[0], m[1])));
         let (width, height) = known.unwrap_or((0.0, 0.0));
@@ -302,6 +302,8 @@ impl Core {
             Place::TopLeft(x, y) => (page.x + x, page.y + y),
             Place::TopRight(x, y) => (page.right() - x - width, page.y + y),
             Place::Centred(p) => (p.x - width / 2.0, p.y - height / 2.0),
+            Place::Under(p) => (p.x, p.y),
+            Place::Over(p) => (p.x, p.y - height),
         };
         let rect = Rect {
             x: x.min(page.right() - width).max(page.x),
@@ -324,16 +326,17 @@ impl Core {
             let (width, height) = pane.flow.used();
             self.with(|s| s.measure(own, vec![width, height]));
         });
+        rect
     }
 
     /// A floating part whose rules, and what stands at the far end of its
     /// rows, go no further than the widest of the rest. For that it is laid
     /// out once without them, and again when its height changes.
-    fn fitted(&self, own: Id, page: Rect, place: Place, draw: Draw<'_>) {
+    pub fn fitted(&self, own: Id, page: Rect, place: Place, draw: Draw<'_>) -> Rect {
         let (sized, height) = (id(own, "width"), id(own, "height"));
         let width = self.with(|s| s.measured(sized).map(|m| m[0]));
         self.with(|s| s.sizing = width.is_none());
-        self.floating(own, layer::FLOATING, page, place, &mut |pane| {
+        let rect = self.floating(own, layer::FLOATING, page, place, &mut |pane| {
             if let Some(width) = width {
                 pane.flow.room.width = width;
             }
@@ -349,6 +352,7 @@ impl Core {
                 s.forget(sized);
             }
         });
+        rect
     }
 
     pub fn divide(&self, panel: Panel<'_>, draw: Draw<'_>) {
@@ -407,11 +411,6 @@ impl Core {
             }
             Panel::Explorer(tree) => {
                 super::explorer::in_its_place(self, tree, &mut |pane| draw(pane));
-            }
-            Panel::Floating { id: name, place } => {
-                let own = id(0, ("floating", name));
-                let page = self.with(|s| s.free);
-                self.fitted(own, page, place, draw);
             }
         }
     }
