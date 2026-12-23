@@ -295,16 +295,37 @@ pub const LINE_H: f32 = 40.0;
 const LINE_HINT_H: f32 = 54.0;
 /// Room kept between a line's label and its control.
 const LINE_GAP: f32 = 16.0;
+/// How many rows its words may take before they are cut. A line grows with them.
+pub(crate) const LINE_ROWS: usize = 6;
+/// Room kept above and below words that take more rows than usual, together.
+pub(crate) const LINE_PAD: f32 = 8.0;
+
+type Words = std::sync::Arc<egui::Galley>;
+
+/// The words of a line, laid out `width` wide, and how tall the line is with them.
+fn line_words(
+    ui: &egui::Ui,
+    width: f32,
+    label: &str,
+    hint: Option<&str>,
+    ink: Color32,
+) -> (Words, Option<Words>, f32) {
+    let faint = crate::design::palette::current().fg_faint;
+    let (p, width) = (ui.painter(), width.max(1.0));
+    let label = Token::Control.layout_wrapped(p, label, ink, width, LINE_ROWS);
+    let hint = hint.map(|h| Token::Subtitle.layout_wrapped(p, h, faint, width, LINE_ROWS));
+    let words = label.size().y + hint.as_ref().map_or(0.0, |h| h.size().y + 2.0);
+    let least = if hint.is_some() { LINE_HINT_H } else { LINE_H };
+    (label, hint, least.max(words + LINE_PAD))
+}
 
 /// The label and optional hint of a line, left-aligned and vertically centred in `rect`,
 /// wrapped to its width.
 fn line_text(ui: &egui::Ui, rect: egui::Rect, label: &str, hint: Option<&str>, strong: bool) {
     let pal = crate::design::palette::current();
     let p = ui.painter();
-    let width = rect.width().max(1.0);
-    let label =
-        Token::Control.layout_wrapped(p, label, if strong { pal.fg } else { pal.fg_dim }, width, 2);
-    let hint = hint.map(|h| Token::Subtitle.layout_wrapped(p, h, pal.fg_faint, width, 2));
+    let ink = if strong { pal.fg } else { pal.fg_dim };
+    let (label, hint, _) = line_words(ui, rect.width(), label, hint, ink);
     let height = label.size().y + hint.as_ref().map_or(0.0, |h| h.size().y + 2.0);
     let mut y = rect.center().y - height / 2.0;
     let label_h = label.size().y;
@@ -327,7 +348,11 @@ pub fn line<R>(
     add_control: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     let width = ui.available_width();
-    let height = if hint.is_some() { LINE_HINT_H } else { LINE_H };
+    // What the control leaves for the words is known once it is drawn, so the height they
+    // took last time is kept.
+    let kept = ui.next_auto_id().with(("line height", label));
+    let least = if hint.is_some() { LINE_HINT_H } else { LINE_H };
+    let height = ui.data(|d| d.get_temp::<f32>(kept)).unwrap_or(least);
     ui.allocate_ui_with_layout(
         Vec2::new(width, height),
         egui::Layout::right_to_left(egui::Align::Center),
@@ -339,6 +364,12 @@ pub fn line<R>(
             ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
                 node.set_role(egui::accesskit::Role::Group);
                 node.set_label(label);
+                node.set_bounds(egui::accesskit::Rect {
+                    x0: outer.left().into(),
+                    y0: outer.top().into(),
+                    x1: outer.right().into(),
+                    y1: (outer.top() + height).into(),
+                });
                 if let Some(hint) = hint {
                     node.set_description(hint);
                 }
@@ -355,6 +386,12 @@ pub fn line<R>(
                 ),
             );
             line_text(ui, text, label, hint, true);
+            let ink = crate::design::palette::current().fg;
+            let needed = line_words(ui, text.width(), label, hint, ink).2;
+            if (needed - height).abs() > 0.5 {
+                ui.data_mut(|d| d.insert_temp(kept, needed));
+                ui.ctx().request_discard("a settings line fits its words");
+            }
             out
         },
     )
@@ -367,7 +404,7 @@ pub fn line<R>(
 pub fn switch_line(ui: &mut egui::Ui, label: &str, hint: Option<&str>, on: bool) -> bool {
     let pal = crate::design::palette::current();
     let width = ui.available_width();
-    let height = if hint.is_some() { LINE_HINT_H } else { LINE_H };
+    let height = line_words(ui, width - 36.0 - LINE_GAP, label, hint, pal.fg).2;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     let t = hover_t(ui, &resp);
     if t > 0.0 {
@@ -485,7 +522,8 @@ pub fn slider_line(
 pub fn radio_line(ui: &mut egui::Ui, label: &str, hint: Option<&str>, selected: bool) -> bool {
     let pal = crate::design::palette::current();
     let width = ui.available_width();
-    let height = if hint.is_some() { LINE_HINT_H } else { LINE_H };
+    // Its words stand 4 points in, and end before the 20 of its mark.
+    let height = line_words(ui, width - 24.0 - LINE_GAP, label, hint, pal.fg).2;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     let t = hover_t(ui, &resp);
     let p = ui.painter();

@@ -755,6 +755,39 @@ fn a_slider_is_heard_while_it_moves_and_once_it_settles() {
 }
 
 #[test]
+fn a_settings_line_grows_with_its_words() {
+    const LONG: &str = "Développer les RAW sans perte en PNG 16 bits, environ dix fois plus \
+        lourds, puis garder l'original à côté pour pouvoir recommencer";
+    on_each(|setup| {
+        let bench = setup().size(320.0, 600.0).page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                ui.switch_line("Short", None, true);
+                ui.switch_line(LONG, None, true);
+                ui.radio_line("One of them", Some(LONG), false);
+                ui.setting_line("Folder", Some(LONG), |ui| {
+                    ui.action_chip("Choose", crate::components::ChipKind::Neutral);
+                });
+            });
+        });
+        let drawn = bench.drawn();
+        assert!(drawn.iter().all(|line| !line.words.contains('\u{2026}')));
+        let tall = |name: &str| bench.part(name).rect;
+        assert_eq!(tall("Short").height, 40.0);
+        let (switch, radio, folder) = (tall(LONG), tall("One of them"), tall("Folder"));
+        assert!(switch.height > 60.0, "{switch:?}");
+        assert!(radio.height > 70.0, "{radio:?}");
+        assert!(folder.height > 70.0, "{folder:?}");
+        assert!(radio.y >= switch.bottom() - 0.5 && folder.y >= radio.bottom() - 0.5);
+        let words = drawn
+            .iter()
+            .filter(|line| line.words.starts_with("Développer"));
+        for (line, room) in words.zip([switch, radio, folder]) {
+            assert!(line.rect.y >= room.y - 0.5 && line.rect.bottom() <= room.bottom() + 0.5);
+        }
+    });
+}
+
+#[test]
 fn columns_wrap_too() {
     on_each(|setup| {
         let bench = setup().page((), |(), ctx| {

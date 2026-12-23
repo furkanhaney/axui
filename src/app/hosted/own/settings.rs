@@ -11,6 +11,7 @@ use super::said::Role;
 use super::text::Face;
 use crate::app::hosted::backend::{Draw, Words};
 use crate::app::hosted::Row;
+use crate::components::settings::{LINE_PAD, LINE_ROWS};
 use crate::components::{lerp_color, BAND_CONTROL_H};
 use crate::design::geometry::Radius;
 use crate::design::icons::Icon;
@@ -124,17 +125,27 @@ fn tall(hint: Option<&str>) -> f32 {
     }
 }
 
+/// How tall it is once its words have `width`: it grows with them.
+fn grown(brush: &Brush<'_>, width: f32, label: &str, hint: Option<&str>) -> f32 {
+    let ink = palette::current().fg;
+    let words = stacked(brush, width, label, hint, ink).height();
+    tall(hint).max(words + LINE_PAD)
+}
+
 /// A line's words at the left of `rect`, in the middle of its height.
 fn words(brush: &Brush<'_>, rect: Rect, label: &str, hint: Option<&str>) {
     words_in(brush, rect, label, hint, palette::current().fg);
 }
-fn words_in(brush: &Brush<'_>, rect: Rect, label: &str, hint: Option<&str>, ink: Color) {
-    let pal = palette::current();
-    let width = rect.width.max(1.0);
-    let lay = |token: Token, words: &str| brush.shortened(token.into(), words, width, 2).0;
+fn stacked(brush: &Brush<'_>, width: f32, label: &str, hint: Option<&str>, ink: Color) -> Stacked {
+    let faint = palette::current().fg_faint;
+    let width = width.max(1.0);
+    let lay = |token: Token, words: &str| brush.shortened(token.into(), words, width, LINE_ROWS).0;
     let mut runs = vec![(lay(Token::Control, label), ink)];
-    runs.extend(hint.map(|hint| (lay(Token::Subtitle, hint), pal.fg_faint)));
-    let words = Stacked { runs, gap: 2.0 };
+    runs.extend(hint.map(|hint| (lay(Token::Subtitle, hint), faint)));
+    Stacked { runs, gap: 2.0 }
+}
+fn words_in(brush: &Brush<'_>, rect: Rect, label: &str, hint: Option<&str>, ink: Color) {
+    let words = stacked(brush, rect.width, label, hint, ink);
     let top = rect.center().y - words.height() / 2.0;
     words.draw(brush, Point::new(rect.x, top));
 }
@@ -167,9 +178,10 @@ fn named<R>(
 /// A line with a control at its end, which is drawn first: the words have what
 /// it leaves.
 pub fn line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, draw: Draw<'_>) {
-    let height = tall(hint);
-    let rect = pane.flow.place(pane.flow.breadth(), height);
     let own = pane.next_id();
+    let kept = pane.core.with(|s| s.measured(own).map(|sizes| sizes[0]));
+    let height = kept.unwrap_or_else(|| tall(hint));
+    let rect = pane.flow.place(pane.flow.breadth(), height);
     let flow = Flow::new(rect, Way::Back, false, &[height]).spaced(pane.flow.gap);
     let used = named(pane, own, rect, (label, hint), || {
         pane.inner(own, flow, draw).used().0
@@ -178,13 +190,18 @@ pub fn line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, draw: Draw<'_>
         width: (rect.width - used - APART).max(0.0),
         ..rect
     };
+    let needed = grown(&pane.brush(), room.width, label, hint);
+    pane.core.with(|s| s.measure(own, vec![needed]));
     words(&pane.brush(), room, label, hint);
 }
 
 /// One of a list where one is chosen. Answers whether it was newly chosen.
 pub fn radio_line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, chosen: bool) -> bool {
     const TICK: f32 = 16.0;
-    let rect = pane.flow.place(pane.flow.breadth(), tall(hint));
+    let width = pane.flow.breadth();
+    // Its words stand 4 points in, and end before the 20 of its tick.
+    let height = grown(&pane.brush(), width - 24.0 - APART, label, hint);
+    let rect = pane.flow.place(width, height);
     let (own, response) = pane.sense(rect, Kind::Button, label, false);
     pane.core.with(|s| s.mark(Some(chosen)));
     pane.tell(own, |said| said.about = hint.map(str::to_owned));
@@ -265,7 +282,9 @@ pub fn toggle_chip(pane: &mut Pane<'_>, label: &str, on: bool) -> bool {
 
 /// A line with a switch at its end, pressed anywhere.
 pub fn switch_line(pane: &mut Pane<'_>, label: &str, hint: Option<&str>, on: bool) -> Row {
-    let rect = pane.flow.place(pane.flow.breadth(), tall(hint));
+    let width = pane.flow.breadth();
+    let height = grown(&pane.brush(), width - 36.0 - APART, label, hint);
+    let rect = pane.flow.place(width, height);
     let (own, response) = pane.sense(rect, Kind::Button, label, false);
     pane.core.with(|s| s.mark(Some(on)));
     checks(pane, own, hint);
@@ -302,13 +321,11 @@ pub fn choice_line(
     let brush = pane.brush();
     let wide = |words: &str| brush.lay_out(Token::Control.into(), words, None).width + 32.0;
     let strip: f32 = options.iter().map(|(words, _)| wide(words)).sum();
-    let rect = pane.flow.place(pane.flow.breadth(), tall(hint));
-    let beside = options.len() <= 3 && strip <= rect.width * SHARE;
-    let width = if beside {
-        strip
-    } else {
-        WIDEST.min(rect.width)
-    };
+    let whole = pane.flow.breadth();
+    let beside = options.len() <= 3 && strip <= whole * SHARE;
+    let width = if beside { strip } else { WIDEST.min(whole) };
+    let height = grown(&brush, whole - width - APART, label, hint);
+    let rect = pane.flow.place(whole, height);
     let end = Rect {
         x: rect.right() - width,
         width,
