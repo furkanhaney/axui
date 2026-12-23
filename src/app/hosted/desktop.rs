@@ -2277,8 +2277,8 @@ impl Parts for egui::Ui {
         items: &[Item<'_>],
         draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
     ) -> Option<String> {
-        let opener = self.push_id(("menu", id), |ui| ui.scope(|ui| draw(ui)).inner);
-        components::menu::dropped(&opener.response, opener.inner, items)
+        let (opener, pressed) = layout::opener(self, ("menu", id), draw);
+        components::menu::dropped(&opener, pressed, items)
     }
     fn drop_down(
         &mut self,
@@ -2287,8 +2287,8 @@ impl Parts for egui::Ui {
         button: &mut dyn FnMut(&mut dyn Parts) -> bool,
         draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
     ) -> bool {
-        let opener = self.push_id(("drop down", id), |ui| ui.scope(|ui| button(ui)).inner);
-        components::menu::dropped_box(&opener.response, opener.inner, width, |ui| draw(ui))
+        let (opener, pressed) = layout::opener(self, ("drop down", id), button);
+        components::menu::dropped_box(&opener, pressed, width, |ui| draw(ui))
     }
     fn piece(
         &mut self,

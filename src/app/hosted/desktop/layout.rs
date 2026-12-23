@@ -157,6 +157,32 @@ fn tallest_since(ui: &egui::Ui, met: usize, row: &egui::Response) -> f32 {
     })
 }
 
+/// Draws the button that something drops from, and answers its place and whether
+/// it was pressed. In a row that wraps it is a part of that row like any other: a
+/// room of its own would begin in what is left of a line and not move down whole.
+pub fn opener(
+    ui: &mut egui::Ui,
+    key: (&str, &str),
+    draw: &mut dyn FnMut(&mut dyn Parts) -> bool,
+) -> (egui::Response, bool) {
+    if !ui.layout().main_wrap() {
+        let drawn = ui.push_id(key, |ui| ui.scope(|ui| draw(ui)).inner);
+        return (drawn.response, drawn.inner);
+    }
+    let layer = ui.layer_id();
+    let met = so_far(ui);
+    let pressed = draw(ui);
+    let place = ui.ctx().viewport(|v| {
+        let parts = v.this_pass.widgets.get_layer(layer).skip(met);
+        parts
+            .map(|part| part.rect)
+            .reduce(|all, rect| all.union(rect))
+    });
+    let place = place.unwrap_or_else(|| ui.cursor());
+    let id = ui.id().with(key);
+    (ui.interact(place, id, egui::Sense::hover()), pressed)
+}
+
 /// Draws parts whose state goes with `key`, where they would be without it.
 pub fn keyed(ui: &mut egui::Ui, key: &str, draw: &mut dyn FnMut(&mut dyn Parts)) {
     let mut part = ui.new_child(egui::UiBuilder::new().id_salt(key));

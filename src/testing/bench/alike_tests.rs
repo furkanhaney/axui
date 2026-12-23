@@ -558,3 +558,43 @@ fn a_row_in_a_low_line_keeps_to_its_height() {
         assert!(gap < 12.0, "the line grew: {gap}");
     });
 }
+
+#[test]
+fn a_button_that_drops_something_wraps_like_any_other() {
+    use crate::components::menu::Item;
+    on_each(|setup| {
+        let mut bench = setup().size(320.0, 400.0).page(None, |chosen, ctx| {
+            ctx.body(false, |ui| {
+                ui.wrapped(8.0, |ui| {
+                    ui.button(180.0, "First");
+                    let items = [Item::action("near", "Near")];
+                    if let Some(id) = ui.menu("move", &items, |ui| ui.button(160.0, "Move")) {
+                        *chosen = Some(id);
+                    }
+                    ui.button(100.0, "Between");
+                    ui.drop_down(
+                        "more",
+                        160.0,
+                        |ui| ui.button(170.0, "More"),
+                        |ui| ui.button(100.0, "Inside"),
+                    );
+                });
+            });
+        });
+        let place = |bench: &Bench<_>, name: &str| bench.part(name).rect;
+        let (first, moved) = (place(&bench, "First"), place(&bench, "Move"));
+        let (between, more) = (place(&bench, "Between"), place(&bench, "More"));
+        assert!(moved.y >= first.bottom(), "{first:?} {moved:?}");
+        assert!((moved.x - first.x).abs() < 0.5, "{first:?} {moved:?}");
+        assert!((between.y - moved.y).abs() < 0.5 && between.x >= moved.right() + 7.5);
+        assert!(more.y >= between.bottom() && (more.x - first.x).abs() < 0.5);
+        bench.press("Move");
+        assert!(place(&bench, "Near").y >= moved.bottom());
+        bench.press("Near");
+        assert_eq!(bench.app().state.as_deref(), Some("near"));
+        bench.press("More");
+        assert!(place(&bench, "Inside").y >= more.bottom());
+        bench.press("Inside");
+        assert!(!bench.has("Inside"));
+    });
+}
