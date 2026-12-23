@@ -271,9 +271,8 @@ impl Pane<'_> {
             Nest::Tip(tip) => {
                 // Laid out the way the parts around it are.
                 let (way, wraps) = (self.flow.way, self.flow.wraps);
-                let along = &|room: Rect, rows: &[f32]| {
-                    Flow::new(room, way, wraps, rows).spaced(gap)
-                };
+                let along =
+                    &|room: Rect, rows: &[f32]| Flow::new(room, way, wraps, rows).spaced(gap);
                 let shape: Shape<'_> = if way == Way::Down { down } else { along };
                 let rect = self.part(NONE, shape, draw);
                 self.core.with(|s| {
