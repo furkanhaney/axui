@@ -1368,6 +1368,11 @@ impl Ui<'_> {
     pub fn tip_at(&mut self, rect: Rect, tip: &str) {
         self.0.tip_at(rect, tip);
     }
+    /// [`Ui::tip_at`] that shows a picture under its `title`, fitted in a square
+    /// of `side`: a larger look at a thumbnail.
+    pub fn tip_picture(&mut self, rect: Rect, title: &str, image: &Image, side: f32) {
+        self.0.tip_picture(rect, title, image, side);
+    }
     /// Says that what is drawn in `rect` is a meter, such as a dial, at `value`
     /// from 0 to `full`. `about` is its description and the tip over it.
     pub fn meter(&mut self, rect: Rect, name: &str, value: f64, full: f64, about: &str) {

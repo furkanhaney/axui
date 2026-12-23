@@ -552,6 +552,42 @@ fn a_button_drops_a_menu_that_the_keyboard_walks() {
 }
 
 #[test]
+fn a_picture_marks_a_menu_row_and_shows_large_in_a_tip() {
+    use crate::app::hosted::Image;
+    use crate::components::menu::{MenuRow, RowMark};
+    let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).expect("two pixels");
+    let mut bench = Setup::new().page(image, |image, ctx| {
+        ctx.body(false, |ui| {
+            let items = [MenuRow::new("pen", "Pen")
+                .mark(RowMark::Picture(image))
+                .into()];
+            ui.menu("add", &items, |ui| ui.button(90.0, "Add"));
+            ui.tip_picture(rect_of(40.0, 200.0, 30.0, 30.0), "A pen", image, 160.0);
+        });
+    });
+    assert!(bench.pictures().is_empty());
+    bench.press("Add");
+    let row = bench.part("Pen").rect;
+    let [mark] = bench.pictures() else {
+        panic!("{:?}", bench.pictures());
+    };
+    // Not stretched, and inside its row.
+    assert!((mark.rect.width - 2.0 * mark.rect.height).abs() < 0.01);
+    assert!(mark.rect.x >= row.x && mark.rect.right() < row.right());
+    bench.press("Add");
+    assert!(bench.pictures().is_empty());
+    bench.point_at(Point::new(50.0, 210.0));
+    for _ in 0..4 {
+        bench.step_after(0.5);
+    }
+    assert!(bench.shows("A pen"));
+    let [large] = bench.pictures() else {
+        panic!("{:?}", bench.pictures());
+    };
+    assert_eq!((large.rect.width, large.rect.height), (160.0, 80.0));
+}
+
+#[test]
 fn pictures_fingers_keys_and_the_screen_are_the_benchs_too() {
     use crate::app::hosted::Image;
     use crate::surface::Pictures;

@@ -35,6 +35,7 @@ mod parts;
 mod registration;
 use backend::{Control, Field, Keep, Nest, Page, Panel, Parts, Start, Window, Words};
 pub(in crate::app) use desktop::listed;
+pub(crate) use desktop::paint_fitted;
 #[cfg(target_os = "android")]
 pub use desktop::run_android;
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
