@@ -382,6 +382,11 @@ impl From<egui::Key> for Key {
             K::Slash => Self::Slash,
             K::Space => Self::Space,
             K::Questionmark => Self::Question,
+            K::Colon => Self::Colon,
+            K::Exclamationmark => Self::Exclamation,
+            K::Pipe => Self::Pipe,
+            K::OpenCurlyBracket => Self::OpenBrace,
+            K::CloseCurlyBracket => Self::CloseBrace,
             K::A => Self::A,
             K::B => Self::B,
             K::C => Self::C,
@@ -1987,8 +1992,11 @@ impl Parts for egui::Ui {
                 let r =
                     components::search_field(self, text, width, name, clear, Placeholder(label));
                 // The editor inside can leave the cursor short of the field's edge.
-                let short = r.rect.right() - self.cursor().min.x;
-                self.add_space(short.max(0.));
+                // Down a column there is nothing beside it to keep clear.
+                if self.layout().is_horizontal() {
+                    let short = r.rect.right() - self.cursor().min.x;
+                    self.add_space(short.max(0.));
+                }
                 components::action_bar::search_ends(self, r.rect.right());
                 if focus {
                     r.request_focus();

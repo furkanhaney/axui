@@ -1451,6 +1451,26 @@ mod desktop {
         assert!(found[7], "{found:?}");
     }
 
+    /// The search keeps the actions beside it clear, which must not become
+    /// height when it stands on its own in a column.
+    #[test]
+    fn a_search_down_a_column_takes_only_its_own_height() {
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut query = String::new();
+        let mut taken = 0.;
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            Context::from(ctx).body(false, |ui| {
+                ui.column(300., |ui| {
+                    let before = ui.room().y;
+                    ui.search(&mut query, "Find", false);
+                    taken = ui.room().y - before;
+                });
+            });
+        });
+        assert!((30. ..60.).contains(&taken), "{taken}");
+    }
+
     #[test]
     fn a_game_reads_its_clock_the_keys_held_and_the_wheel() {
         let ctx = egui::Context::default();
