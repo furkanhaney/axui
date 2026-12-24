@@ -1,0 +1,414 @@
+//! What an app keeps between runs, without a word about where.
+//!
+//! The host hands an app its [`Store`]. A [`Document`] in it is work held in
+//! memory and saved whole: the app changes it with [`Document::edit`], and it
+//! is written shortly after, away from the page's thread. [`Document::state`]
+//! says how that went, and says [`Kept::Saved`] only when the bytes are safe.
+//!
+//! In a folder:
+//! - a save leaves the old bytes or the new ones, never half of either;
+//! - the bytes before it stay as a backup, one generation;
+//! - a document that is damaged comes from its backup, and
+//!   [`Document::origin`] says so;
+//! - one that no part of can be read, or that a newer app wrote, is never
+//!   written over;
+//! - of two pages or programs with the same store, the first writes and the
+//!   other only reads.
+//!
+//! What a person opens and saves by name, such as a text or a picture, does not
+//! belong here.
+use std::collections::BTreeMap;
+use std::io;
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+use web_time::Instant;
+
+mod atomic;
+mod files;
+mod memory;
+#[cfg(test)]
+mod tests;
+
+/// A pause in the changes this long starts a save.
+const PAUSE: Duration = Duration::from_millis(900);
+/// Changes that never pause are saved this often.
+const LONGEST: Duration = Duration::from_secs(5);
+/// How long after a save that failed the next is tried.
+const AGAIN: Duration = Duration::from_secs(5);
+
+type Readable = fn(&[u8]) -> bool;
+
+/// How a document becomes bytes and comes back. The bytes are the app's own
+/// format; its files stay as they were.
+pub trait Written: Sized {
+    fn written(&self) -> Vec<u8>;
+    fn read(bytes: &[u8]) -> Result<Self, Unread>;
+}
+
+/// Why bytes are no document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// Its backup may still be good.
+    Damaged(String),
+    /// A newer version of the app wrote it. This one leaves it alone.
+    Newer,
+}
+
+/// How far a document, or all of a store, is kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kept {
+    Saved,
+    Saving,
+    /// The last save failed, and this is why. It is tried again by itself.
+    Failed(String),
+    /// Changes are not saved.
+    ReadOnly(Barred),
+}
+
+/// Why nothing is written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Barred {
+    /// Another page or program has the store.
+    InUse,
+    /// A newer version of the app wrote the document.
+    Newer,
+    /// Neither the document nor its backup can be read. It was left as it is.
+    Damaged(String),
+    /// The place itself cannot be used.
+    Trouble(String),
+}
+
+/// Where a document came from when it was opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// There was none, so it is new.
+    Fresh,
+    Kept,
+    /// It was damaged, and this is how. What is shown is the backup.
+    Backup(String),
+    /// It could not be read, so what is shown is not what is kept.
+    Unread,
+}
+
+/// Where the bytes go. Only one call to `write` is made at a time.
+trait Backing: Send + Sync {
+    fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>>;
+    fn backup(&self, name: &str) -> io::Result<Option<Vec<u8>>>;
+    /// `readable` says whether what is there now is good enough for a backup.
+    fn write(&self, name: &str, bytes: &[u8], readable: Readable) -> io::Result<()>;
+}
+
+/// What one app keeps. A copy is the same store.
+#[derive(Clone)]
+pub struct Store(Arc<Shared>);
+
+struct Shared {
+    backing: Box<dyn Backing>,
+    /// Kept apart, for what a test asks of it.
+    memory: Option<memory::Memory>,
+    barred: Option<Barred>,
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    waiting: BTreeMap<String, Waiting>,
+    /// The document being written now, by whichever thread.
+    writing: Option<String>,
+    failed: BTreeMap<String, String>,
+    /// The thread that saves is running.
+    running: bool,
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+struct Waiting {
+    bytes: Vec<u8>,
+    readable: Readable,
+    since: Instant,
+    due: Instant,
+}
+
+impl Store {
+    /// A store in a folder, which is made if it is not there.
+    pub fn in_folder(dir: impl Into<PathBuf>) -> Self {
+        let (folder, barred) = files::Folder::open(dir.into());
+        Self::with(Box::new(folder), None, barred)
+    }
+    /// A store that lasts as long as the app: for tests, and for pages that show
+    /// made-up things.
+    pub fn in_memory() -> Self {
+        let memory = memory::Memory::default();
+        Self::with(Box::new(memory.clone()), Some(memory), None)
+    }
+    fn with(
+        backing: Box<dyn Backing>,
+        memory: Option<memory::Memory>,
+        barred: Option<Barred>,
+    ) -> Self {
+        Self(Arc::new(Shared {
+            backing,
+            memory,
+            barred,
+            state: Mutex::default(),
+            changed: Condvar::new(),
+        }))
+    }
+
+    /// Opens a document, or a new one if there is none. `name` is the app's
+    /// own, such as `words.tsv`. Open each document once.
+    pub fn document<T: Written + Default>(&self, name: &str) -> Document<T> {
+        let (value, origin, own) = self.0.open::<T>(name);
+        Document {
+            store: self.clone(),
+            name: name.to_owned(),
+            bytes: value.written(),
+            value,
+            origin,
+            barred: self.0.barred.clone().or(own),
+        }
+    }
+
+    /// How all of it is kept: the worst that is true of any document. One that
+    /// is only read loses nothing and does not count.
+    pub fn state(&self) -> Kept {
+        let state = self.0.lock();
+        match state.failed.values().next() {
+            Some(why) => Kept::Failed(why.clone()),
+            None if state.idle() => Kept::Saved,
+            None => Kept::Saving,
+        }
+    }
+
+    /// Saves now what still waits, and answers how it went. The host does this
+    /// before a page goes away.
+    pub fn finish(&self) -> Kept {
+        let mut state = self.0.lock();
+        while state.writing.is_some() {
+            state = self.0.wait(state, None);
+        }
+        let names: Vec<String> = state.waiting.keys().cloned().collect();
+        for name in names {
+            // Meanwhile the thread may have begun the next.
+            while state.writing.is_some() {
+                state = self.0.wait(state, None);
+            }
+            state = self.0.save(state, &name);
+        }
+        drop(state);
+        self.state()
+    }
+
+    /// Whom to wake when [`Store::state`] has changed.
+    pub(crate) fn wakes(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.0.lock().wake = Some(wake);
+    }
+
+    /// Puts bytes in a store in memory, as if an earlier run had left them.
+    pub fn with_bytes(self, name: &str, bytes: impl Into<Vec<u8>>) -> Self {
+        if let Some(memory) = &self.0.memory {
+            memory.put(name, bytes.into());
+        }
+        self
+    }
+    /// What a store in memory holds under `name`.
+    pub fn bytes(&self, name: &str) -> Option<Vec<u8>> {
+        self.0.memory.as_ref()?.get(name)
+    }
+    /// Makes a store in memory fail each save with `why`, as a full disk does,
+    /// or work again.
+    pub fn refuse(&self, why: Option<&str>) {
+        if let Some(memory) = &self.0.memory {
+            memory.refuse(why);
+        }
+    }
+}
+
+impl State {
+    fn idle(&self) -> bool {
+        self.waiting.is_empty() && self.writing.is_none()
+    }
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    fn wait<'a>(
+        &self,
+        state: MutexGuard<'a, State>,
+        most: Option<Duration>,
+    ) -> MutexGuard<'a, State> {
+        match most {
+            None => self
+                .changed
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner),
+            Some(most) => {
+                self.changed
+                    .wait_timeout(state, most)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0
+            }
+        }
+    }
+
+    fn open<T: Written + Default>(&self, name: &str) -> (T, Origin, Option<Barred>) {
+        let damage = match self.backing.read(name) {
+            Ok(None) => return (T::default(), Origin::Fresh, None),
+            Ok(Some(bytes)) => match T::read(&bytes) {
+                Ok(value) => return (value, Origin::Kept, None),
+                Err(Unread::Newer) => {
+                    return (T::default(), Origin::Unread, Some(Barred::Newer));
+                }
+                Err(Unread::Damaged(why)) => why,
+            },
+            Err(why) => why.to_string(),
+        };
+        if let Ok(Some(bytes)) = self.backing.backup(name) {
+            if let Ok(value) = T::read(&bytes) {
+                return (value, Origin::Backup(damage), None);
+            }
+        }
+        (T::default(), Origin::Unread, Some(Barred::Damaged(damage)))
+    }
+
+    /// Writes `name` now, if it waits. Nothing else may be writing.
+    fn save<'a>(&'a self, mut state: MutexGuard<'a, State>, name: &str) -> MutexGuard<'a, State> {
+        let Some(job) = state.waiting.remove(name) else {
+            return state;
+        };
+        state.writing = Some(name.to_owned());
+        drop(state);
+        let result = self.backing.write(name, &job.bytes, job.readable);
+        let mut state = self.lock();
+        state.writing = None;
+        match result {
+            Ok(()) => {
+                state.failed.remove(name);
+            }
+            Err(why) => {
+                state.failed.insert(name.to_owned(), why.to_string());
+                let due = Instant::now() + AGAIN;
+                // A change that came meanwhile is newer.
+                state
+                    .waiting
+                    .entry(name.to_owned())
+                    .or_insert(Waiting { due, ..job });
+            }
+        }
+        self.changed.notify_all();
+        if let Some(wake) = state.wake.clone() {
+            drop(state);
+            wake();
+            state = self.lock();
+        }
+        state
+    }
+
+    /// The thread that saves. It ends when nothing waits.
+    fn work(&self) {
+        let mut state = self.lock();
+        loop {
+            if state.writing.is_some() {
+                state = self.wait(state, None);
+                continue;
+            }
+            let next = state.waiting.iter().min_by_key(|(_, job)| job.due);
+            let Some((name, due)) = next.map(|(name, job)| (name.clone(), job.due)) else {
+                state.running = false;
+                return;
+            };
+            let left = due.saturating_duration_since(Instant::now());
+            state = if left.is_zero() {
+                self.save(state, &name)
+            } else {
+                self.wait(state, Some(left))
+            };
+        }
+    }
+}
+
+fn readable<T: Written>(bytes: &[u8]) -> bool {
+    T::read(bytes).is_ok()
+}
+
+/// Work held in memory and saved whole.
+pub struct Document<T> {
+    store: Store,
+    name: String,
+    value: T,
+    /// As it was last given to the store, or read.
+    bytes: Vec<u8>,
+    origin: Origin,
+    barred: Option<Barred>,
+}
+
+impl<T: Written> Document<T> {
+    pub fn get(&self) -> &T {
+        &self.value
+    }
+    /// Changes it. It is saved after a short pause, and not at all if it is
+    /// written as it was before.
+    pub fn edit<R>(&mut self, change: impl FnOnce(&mut T) -> R) -> R {
+        let answer = change(&mut self.value);
+        let bytes = self.value.written();
+        if bytes != self.bytes {
+            self.bytes = bytes;
+            if self.barred.is_none() {
+                self.put();
+            }
+        }
+        answer
+    }
+    pub fn set(&mut self, value: T) {
+        self.edit(|now| *now = value);
+    }
+    pub fn origin(&self) -> &Origin {
+        &self.origin
+    }
+    /// Whether changes are saved. If not, offer none.
+    pub fn writable(&self) -> bool {
+        self.barred.is_none()
+    }
+    pub fn state(&self) -> Kept {
+        if let Some(why) = &self.barred {
+            return Kept::ReadOnly(why.clone());
+        }
+        let state = self.store.0.lock();
+        let waits = state.waiting.contains_key(&self.name);
+        match state.failed.get(&self.name) {
+            Some(why) => Kept::Failed(why.clone()),
+            None if waits || state.writing.as_ref() == Some(&self.name) => Kept::Saving,
+            None => Kept::Saved,
+        }
+    }
+
+    fn put(&self) {
+        let shared = &self.store.0;
+        let mut state = shared.lock();
+        let now = Instant::now();
+        let since = state.waiting.get(&self.name).map_or(now, |job| job.since);
+        let job = Waiting {
+            bytes: self.bytes.clone(),
+            readable: readable::<T>,
+            since,
+            due: (now + PAUSE).min(since + LONGEST).max(now),
+        };
+        state.waiting.insert(self.name.clone(), job);
+        if state.running {
+            shared.changed.notify_all();
+            return;
+        }
+        let worker = self.store.clone();
+        let started = std::thread::Builder::new()
+            .name("store".to_owned())
+            .spawn(move || worker.0.work());
+        state.running = started.is_ok();
+        // A platform without threads saves at once.
+        if started.is_err() && state.writing.is_none() {
+            drop(shared.save(state, &self.name));
+        }
+    }
+}

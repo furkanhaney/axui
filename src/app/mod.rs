@@ -14,6 +14,8 @@ pub mod preferences;
 pub mod prefs;
 #[cfg(feature = "app")]
 pub mod runtime;
+#[cfg(feature = "app")]
+pub mod store;
 #[cfg(unix)]
 pub mod verbs;
 #[cfg(feature = "app")]

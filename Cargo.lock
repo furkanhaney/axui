@@ -450,6 +450,7 @@ dependencies = [
  "softbuffer",
  "swash",
  "sys-locale",
+ "tempfile",
  "ttf-parser 0.21.1",
  "uax14-linebreak",
  "unicode-bidi",
