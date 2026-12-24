@@ -453,3 +453,78 @@ fn a_spaced_column_keeps_its_own_gap_and_the_page_its_own() {
         assert!(apart("Three", "Four") > 2.0, "{}", apart("Three", "Four"));
     });
 }
+
+#[test]
+fn a_seek_bar_goes_to_the_cell_that_is_pointed_at_or_typed() {
+    on_each(|setup| {
+        let mut bench = setup().page((0, Vec::new()), |(at, painted), ctx| {
+            ctx.body(false, |ui| {
+                let shown = |cell: usize| format!("Frame {} of 5", cell + 1);
+                let mut seen = 0;
+                let next = ui.seek_bar(20.0, "Timeline", (*at, 5), shown, |_, _, at| seen = at);
+                painted.push(seen);
+                if let Some(next) = next {
+                    *at = next;
+                }
+            });
+        });
+        let heard = |bench: &Bench<_>| {
+            let part = bench.part("Timeline");
+            (part.kind, part.value)
+        };
+        let at = |cell: usize| (Kind::Slider, Some(format!("Frame {} of 5", cell + 1)));
+        assert_eq!(heard(&bench), at(0));
+        let room = bench.part("Timeline").rect;
+        let spot = |part: f32| Point::new(room.x + room.width * part, room.center().y);
+        // Just before the end of the fourth cell, which is not rounded up.
+        bench.click(spot(0.79));
+        assert_eq!(bench.app().state.0, 3);
+        assert_eq!(heard(&bench), at(3));
+        // One press goes one cell, and no further than the last.
+        bench.focus("Timeline");
+        bench.key(Shortcut::Plain, Key::ArrowLeft);
+        assert_eq!(bench.app().state.0, 2);
+        bench.key(Shortcut::Plain, Key::End);
+        bench.key(Shortcut::Plain, Key::ArrowRight);
+        assert_eq!(bench.app().state.0, 4);
+        bench.key(Shortcut::Plain, Key::Home);
+        assert_eq!(heard(&bench), at(0));
+        assert_eq!(bench.app().state.1.last(), Some(&0));
+        bench.drag(spot(0.1), spot(0.92));
+        assert_eq!(heard(&bench), at(4));
+    });
+}
+
+#[test]
+fn a_seek_bar_without_cells_is_only_painted() {
+    on_each(|setup| {
+        let bench = setup().page((None, 0), |(chosen, painted), ctx| {
+            ctx.body(false, |ui| {
+                let paint = |_: &mut dyn crate::surface::Canvas, _, _| *painted += 1;
+                *chosen = ui.seek_bar(20.0, "Timeline", (0, 0), |_| String::new(), paint);
+            });
+        });
+        assert_eq!(bench.app().state.0, None);
+        assert!(bench.app().state.1 > 0);
+        assert!(!bench.has("Timeline"));
+    });
+}
+
+#[test]
+fn a_painted_button_that_refuses_stays_a_button_and_does_nothing() {
+    on_each(|setup| {
+        let mut bench = setup().page((None, 0), |(why, runs), ctx| {
+            ctx.body(false, |ui| {
+                let pressed = ui.painted_unless(*why, 90.0, 30.0, "Segment", |_, _, _| {});
+                *runs += usize::from(pressed);
+            });
+        });
+        bench.press("Segment");
+        assert_eq!(bench.app().state.1, 1);
+        bench.app_mut().state.0 = Some("Load a model first");
+        bench.settle();
+        assert_eq!(bench.part("Segment").kind, Kind::Button);
+        bench.press("Segment");
+        assert_eq!(bench.app().state.1, 1);
+    });
+}

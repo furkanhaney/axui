@@ -2,7 +2,7 @@
 //! [`super`] to a toolkit is in this file.
 use super::backend::{
     Amount, Control, Draw, Field, Keep, Look, Nest, Page, Panel, Parts, Quantity, Reading,
-    Resident, Said, Spot, Start, Window, Words,
+    Resident, Said, Seek, Spot, Start, Window, Words,
 };
 use super::{
     App, Button, By, Captured, Caret, Charted, Choice, Colours, Context, Cursor, Divider, Document,
@@ -54,6 +54,7 @@ mod layout;
 mod nests;
 #[cfg(feature = "wgpu")]
 mod scene;
+mod seeking;
 mod strip;
 mod target;
 mod wheel;
@@ -2537,6 +2538,13 @@ impl Parts for egui::Ui {
     }
     fn explorer_tree(&mut self, explorer: &mut Explorer) -> ExplorerResponse {
         explorer.show_tree(self)
+    }
+    fn seek_bar(
+        &mut self,
+        seek: &Seek<'_>,
+        paint: &mut dyn FnMut(&mut dyn Canvas, Rect, usize),
+    ) -> Option<usize> {
+        seeking::seek_bar(self, seek, paint)
     }
     fn painted(
         &mut self,

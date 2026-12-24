@@ -5,13 +5,13 @@ use super::core::{id, Id, Kind, Response};
 use super::pane::Pane;
 use super::said::Number;
 use super::text::Face;
-use crate::app::hosted::backend::Amount;
+use crate::app::hosted::backend::{Amount, Seek};
 use crate::app::hosted::Slid;
 use crate::app::hosted::{Key, Shortcut};
 use crate::components::BAND_CONTROL_H;
 use crate::design::geometry::Radius;
 use crate::design::{palette, typography::Token};
-use crate::surface::{Point, Rect};
+use crate::surface::{Canvas, Point, Rect};
 
 const KNOB: f32 = 7.0;
 const TRACK: f32 = 3.0;
@@ -387,4 +387,45 @@ pub fn places(pane: &mut Pane<'_>, label: &str, at: &mut usize, last: usize) -> 
         brush.text(start, START, face, label, pal.fg_dim);
     }
     std::mem::replace(at, next) != next
+}
+
+/// A line of cells the page paints. Answers a newly chosen one.
+pub fn seek_bar(
+    pane: &mut Pane<'_>,
+    seek: &Seek<'_>,
+    paint: &mut dyn FnMut(&mut dyn Canvas, Rect, usize),
+) -> Option<usize> {
+    let rect = pane.flow.place(pane.flow.breadth(), seek.height);
+    if seek.of == 0 {
+        paint(&mut pane.brush().within(rect), rect, 0);
+        return None;
+    }
+    let (own, response) = pane.sense(rect, Kind::Slider, seek.name, false);
+    let last = seek.of - 1;
+    let put = put(pane, own, &response).map_or(seek.at, |x| seek.under(x, rect));
+    let ends = (0.0, last as f64);
+    // Who hears it counts from 1.
+    let asked = pane
+        .core
+        .with(|s| s.asked_number(own, put as f64 + 1.0, 1.0));
+    let next = match asked {
+        Some(to) => to - 1.0,
+        None => typed(pane, (own, &response), put as f64, 1.0, ends),
+    };
+    let next = next.round().clamp(ends.0, ends.1) as usize;
+    let number = Number {
+        now: next as f64 + 1.0,
+        least: 1.0,
+        most: seek.of as f64,
+        step: 1.0,
+    };
+    told(pane, own, number, Some((seek.shown)(next)));
+    let brush = pane.brush();
+    paint(&mut brush.within(rect), rect, next);
+    focus_ring(&brush, rect, Radius::Inset.pt(), &response);
+    if let Some(at) = response.hover {
+        let tip = (seek.shown)(seek.under(at.x, rect));
+        pane.core.with(|s| s.tip(rect, &tip));
+    }
+    (next != seek.at).then_some(next)
 }

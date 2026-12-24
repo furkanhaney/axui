@@ -1,6 +1,6 @@
 //! The parts a page is laid out from: rows, columns, cards, lists, tables and
 //! decorative drawings, each over the Axui component of the same purpose.
-use super::backend::{Amount, Look, Quantity, Reading, Said, Spot};
+use super::backend::{Amount, Look, Quantity, Reading, Said, Seek, Spot};
 use super::KeyMove;
 use super::{
     once, Choice, Context, Control, Field, FieldResponse, Image, Mesh, Nest, Panel, Ui, Words,
@@ -1917,6 +1917,51 @@ impl Ui<'_> {
         paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
     ) -> bool {
         self.paint_button(Spot::Next(width, height), name, paint)
+    }
+    /// [`Ui::painted`] that refuses while there is a reason `why`, as
+    /// [`Ui::action_chip_unless`] does.
+    pub fn painted_unless(
+        &mut self,
+        why: Option<&str>,
+        width: f32,
+        height: f32,
+        name: &str,
+        paint: impl FnOnce(&mut dyn Canvas, Rect, Row),
+    ) -> bool {
+        let Some(why) = why else {
+            return self.painted(width, height, name, paint);
+        };
+        self.paint_button(Spot::Refusing { width, height, why }, name, paint);
+        false
+    }
+    /// A slider the page paints: a line of `of` equal cells, such as a film's
+    /// frames, that is `at` one of them, counted from 0. It takes the width
+    /// there is. A click or a drag picks the cell under the pointer, an arrow
+    /// key the next one, Home and End the outermost. `shown` puts a cell in
+    /// words, for the tip over it and for who hears where it is. `paint` gets
+    /// its room and the cell it is at now. The host adds the focus ring.
+    /// Answers a newly chosen cell. Without cells it is only painted.
+    pub fn seek_bar(
+        &mut self,
+        height: f32,
+        name: &str,
+        (at, of): (usize, usize),
+        shown: impl Fn(usize) -> String,
+        paint: impl FnOnce(&mut dyn Canvas, Rect, usize),
+    ) -> Option<usize> {
+        let seek = Seek {
+            height,
+            name,
+            at: at.min(of.saturating_sub(1)),
+            of,
+            shown: &shown,
+        };
+        let mut paint = Some(paint);
+        self.0.seek_bar(&seek, &mut |canvas, rect, at| {
+            if let Some(paint) = paint.take() {
+                paint(canvas, rect, at);
+            }
+        })
     }
     /// [`Ui::painted`] on a raised card that lifts when it is pointed at.
     pub fn painted_card(

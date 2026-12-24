@@ -31,7 +31,7 @@ use super::table;
 use super::text::Face;
 use super::work;
 use crate::app::hosted::backend::{
-    Amount, Control, Draw, Field, Nest, Parts, Quantity, Reading, Said, Spot, Words,
+    Amount, Control, Draw, Field, Nest, Parts, Quantity, Reading, Said, Seek, Spot, Words,
 };
 use crate::app::hosted::{
     Captured, Caret, Charted, Chip, Choice, Colours, Cursor, Divider, Document, Embedded,
@@ -609,6 +609,13 @@ impl Parts for Pane<'_> {
             self.sense(rect, Kind::Picture, name, true);
         }
         paint(&mut self.brush().within(rect.inset(-BLEED)), rect);
+    }
+    fn seek_bar(
+        &mut self,
+        seek: &Seek<'_>,
+        paint: &mut dyn FnMut(&mut dyn Canvas, Rect, usize),
+    ) -> Option<usize> {
+        sliders::seek_bar(self, seek, paint)
     }
     fn painted(
         &mut self,

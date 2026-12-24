@@ -457,6 +457,24 @@ pub enum Field<'a> {
     Search { find: Find<'a>, width: Option<f32> },
 }
 
+/// A line of `of` equal cells, one of which it is `at`, counted from 0.
+pub struct Seek<'a> {
+    pub height: f32,
+    pub name: &'a str,
+    pub at: usize,
+    pub of: usize,
+    /// A cell in words, for the tip over it and for who hears where it is.
+    pub shown: &'a dyn Fn(usize) -> String,
+}
+
+impl Seek<'_> {
+    /// The cell under `x` in `room`.
+    pub fn under(&self, x: f32, room: Rect) -> usize {
+        let part = ((x - room.x) / room.width.max(1.0)).clamp(0.0, 1.0);
+        ((f64::from(part) * self.of as f64) as usize).min(self.of.saturating_sub(1))
+    }
+}
+
 /// What a [`Parts::painted`] button is said to be, and whether it is on.
 #[derive(Clone, Copy)]
 pub enum Said {
@@ -684,6 +702,13 @@ pub trait Parts: Pictures {
         said: Said,
         paint: &mut dyn FnMut(&mut dyn Canvas, Rect, Row),
     ) -> Row;
+    /// A slider along cells the page paints, focus ring aside. `paint` gets its
+    /// room and the cell it is at now. Answers a newly chosen one.
+    fn seek_bar(
+        &mut self,
+        seek: &Seek<'_>,
+        paint: &mut dyn FnMut(&mut dyn Canvas, Rect, usize),
+    ) -> Option<usize>;
     /// `paint` gets the picture's room.
     fn picture_card(
         &mut self,
