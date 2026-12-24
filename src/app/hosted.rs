@@ -21,6 +21,7 @@ use std::time::Duration;
 
 mod backend;
 mod desktop;
+mod gate;
 #[cfg(feature = "wgpu")]
 mod gpu;
 mod guests;
@@ -43,6 +44,8 @@ pub(crate) use desktop::paint_fitted;
 pub use desktop::run_android;
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
 pub(in crate::app) use desktop::{listed, waker_of};
+pub use gate::run_private;
+pub(in crate::app) use gate::started;
 #[cfg(feature = "wgpu")]
 pub use gpu::{Gpu, GpuImage};
 pub use guests::{application_ink, Guest, Offered, WindowTabs};
@@ -56,8 +59,8 @@ pub use parts::{
 };
 pub(in crate::app) use registration::Maker;
 pub use registration::{Create, Registration};
-pub use shelf::Folder;
 pub(in crate::app) use shelf::Shelf;
+pub use shelf::{Folder, Locker};
 pub use tools::{Chip, Choice, SplitPressed, SplitTool};
 pub use work::{Opened, Pull, Work};
 
@@ -178,6 +181,11 @@ impl<'a> Host<'a> {
     /// made-up things, it starts empty.
     pub fn cache(&self) -> Cache {
         self.1.cache()
+    }
+    /// Locks the person's safe, for an app that offers it. Only an app that is
+    /// private has one.
+    pub fn locker(&self) -> Option<Locker> {
+        self.1.locker()
     }
     /// The graphics device, if the window is drawn with one: for an app whose
     /// `AppSpec::renderer` asks for it.

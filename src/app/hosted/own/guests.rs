@@ -7,7 +7,7 @@
 use super::core::{Core, Remembered, State};
 use crate::app::hosted::backend::{Keep, Resident, Start, Window};
 use crate::app::hosted::desktop::Through;
-use crate::app::hosted::{listed, App, Context, Host, Maker, Registration, Saved, Shelf};
+use crate::app::hosted::{listed, started, App, Context, Host, Maker, Registration, Saved, Shelf};
 use crate::app::runtime::hosting::{create_unseen, HostedApp};
 use crate::app::runtime::{Harness, KitApp, Renderer};
 use crate::components::menu::Menu;
@@ -71,7 +71,9 @@ impl Starting<'_> {
                             core: self.core,
                             values: stored.unwrap_or(&nothing),
                         };
-                        Ok(listed(create(&Host(&start, shelf), harness, args)?))
+                        let host = Host(&start, shelf);
+                        let app = started(&registration.spec, create, &host, harness, args);
+                        Ok(listed(app?))
                     }
                 }
             })

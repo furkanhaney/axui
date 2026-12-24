@@ -19,6 +19,8 @@ pub mod partition_store;
 pub mod preferences;
 pub mod prefs;
 #[cfg(feature = "app")]
+pub mod private;
+#[cfg(feature = "app")]
 pub mod runtime;
 #[cfg(feature = "app")]
 pub mod store;

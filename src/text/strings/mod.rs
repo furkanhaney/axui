@@ -211,10 +211,18 @@ pub enum Word {
     Maximize,
     Restore,
     Close,
+    Opening,
+    Passphrase,
+    Unlock,
+    WrongPassphrase,
+    VaultLocked,
+    KeptUnsaved,
+    NoVault,
+    VaultUnreachable,
 }
 
 impl Word {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 31] = [
         Self::File,
         Self::Quit,
         Self::View,
@@ -238,6 +246,14 @@ impl Word {
         Self::Maximize,
         Self::Restore,
         Self::Close,
+        Self::Opening,
+        Self::Passphrase,
+        Self::Unlock,
+        Self::WrongPassphrase,
+        Self::VaultLocked,
+        Self::KeptUnsaved,
+        Self::NoVault,
+        Self::VaultUnreachable,
     ];
 
     /// `[en, tr, es, fr, zh-Hans]`, in [`Lang::ALL`] order.
@@ -288,6 +304,14 @@ impl Word {
             Self::Maximize => ["Maximize", "Büyüt", "Maximizar", "Agrandir", "最大化"],
             Self::Restore => ["Restore", "Geri yükle", "Restaurar", "Restaurer", "还原"],
             Self::Close => ["Close", "Kapat", "Cerrar", "Fermer", "关闭"],
+            Self::Opening => ["Opening…", "Açılıyor…", "Abriendo…", "Ouverture…", "正在打开…"],
+            Self::Passphrase => ["Passphrase", "Parola", "Frase de contraseña", "Phrase secrète", "口令"],
+            Self::Unlock => ["Unlock", "Kilidi aç", "Desbloquear", "Déverrouiller", "解锁"],
+            Self::WrongPassphrase => ["That passphrase is not right.", "Bu parola doğru değil.", "Esa frase de contraseña no es correcta.", "Cette phrase secrète n’est pas la bonne.", "口令不正确。"],
+            Self::VaultLocked => ["This is private. Unlock it with your vault’s passphrase.", "Bu özeldir. Kasanızın parolasıyla açın.", "Esto es privado. Desbloquéalo con la frase de contraseña de tu bóveda.", "Ceci est privé. Déverrouillez-le avec la phrase secrète de votre coffre.", "此内容为私密。请用保险库的口令解锁。"],
+            Self::KeptUnsaved => ["Work that was not saved yet is still here. Unlock to go on.", "Henüz kaydedilmemiş çalışmanız burada. Devam etmek için kilidi açın.", "Aún hay trabajo sin guardar aquí. Desbloquea para continuar.", "Un travail non enregistré est encore ici. Déverrouillez pour continuer.", "尚未保存的内容仍在这里。解锁后可继续。"],
+            Self::NoVault => ["This is private, and there is no vault to keep it in yet. Open Vault to make one, then come back.", "Bu özeldir ve onu saklayacak bir kasa henüz yok. Vault’u açıp bir kasa kurun, sonra geri gelin.", "Esto es privado y aún no hay una bóveda donde guardarlo. Abre Vault para crear una y vuelve.", "Ceci est privé et il n’y a pas encore de coffre pour le garder. Ouvrez Vault pour en créer un, puis revenez.", "此内容为私密，但还没有可存放的保险库。请打开 Vault 创建一个，然后回来。"],
+            Self::VaultUnreachable => ["The vault does not answer. This page keeps trying.", "Kasa yanıt vermiyor. Bu sayfa denemeye devam ediyor.", "La bóveda no responde. Esta página sigue intentándolo.", "Le coffre ne répond pas. Cette page continue d’essayer.", "保险库没有响应。此页面会继续尝试。"],
         }
     }
 

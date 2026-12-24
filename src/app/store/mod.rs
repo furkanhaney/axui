@@ -30,6 +30,7 @@ pub use super::cache::Cache;
 
 mod files;
 mod memory;
+mod sealed;
 #[cfg(test)]
 mod tests;
 
@@ -145,6 +146,11 @@ impl Store {
         let memory = memory::Memory::default();
         Self::with(Box::new(memory.clone()), Some(memory), None)
     }
+    /// A store that `safe` seals, with a lock against other writers in `place`.
+    pub(crate) fn in_safe(safe: Arc<dyn super::private::Safe>, place: Option<PathBuf>) -> Self {
+        let (sealed, barred) = sealed::Sealed::open(safe, place);
+        Self::with(Box::new(sealed), None, barred)
+    }
     fn with(
         backing: Box<dyn Backing>,
         memory: Option<memory::Memory>,
@@ -206,6 +212,13 @@ impl Store {
     /// Whom to wake when [`Store::state`] has changed.
     pub(crate) fn wakes(&self, wake: Arc<dyn Fn() + Send + Sync>) {
         self.0.lock().wake = Some(wake);
+    }
+
+    /// Lets go of what still waits, unsaved.
+    pub(crate) fn abandon(&self) {
+        let mut state = self.0.lock();
+        state.waiting.clear();
+        state.failed.clear();
     }
 
     /// Puts bytes in a store in memory, as if an earlier run had left them.

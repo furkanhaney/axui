@@ -430,6 +430,18 @@ pub fn run_with_args<A: App + 'static>(
     spec: runtime::AppSpec,
     build: impl FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A + 'static,
 ) -> Result<(), String> {
+    if spec.private.is_some() {
+        return Err(format!(
+            "{} is private: start it with run_private",
+            spec.name
+        ));
+    }
+    run_any(spec, build)
+}
+pub(super) fn run_any<A: App + 'static>(
+    spec: runtime::AppSpec,
+    build: impl FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A + 'static,
+) -> Result<(), String> {
     #[cfg(all(
         feature = "own-backend",
         not(any(target_os = "android", target_arch = "wasm32"))

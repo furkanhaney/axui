@@ -142,11 +142,11 @@ impl HostedApp {
             let host = HostContext { creation, storage };
             match registration.create {
                 Maker::Toolkit(create) => create(host, harness, args),
-                Maker::Neutral(create) => Ok(hosted::listed(create(
-                    &Host::with(&host, shelf),
-                    harness,
-                    args,
-                )?)),
+                Maker::Neutral(create) => {
+                    let host = Host::with(&host, shelf);
+                    let app = hosted::started(&registration.spec, create, &host, harness, args);
+                    Ok(hosted::listed(app?))
+                }
             }
         })
     }

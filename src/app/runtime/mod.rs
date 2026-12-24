@@ -38,6 +38,7 @@ pub use web_time::Instant;
 
 use crate::app::hosted::Folder;
 use crate::app::prefs::PrefSchema;
+use crate::app::private::OpenSafe;
 use crate::design::palette::Palette;
 
 /// One extra typeface beyond the kit's bundled families, reachable as
@@ -190,6 +191,11 @@ pub struct AppSpec {
     /// [`Host::store`]: crate::app::hosted::Host::store
     /// [`Host::cache`]: crate::app::hosted::Host::cache
     pub keeps: Folder,
+    /// Keeps everything the app has in the person's safe, and shows a locked
+    /// page while that is locked: see [`private`](crate::app::private). Such
+    /// an app is started by a host, or by
+    /// [`run_private`](crate::app::hosted::run_private).
+    pub private: Option<OpenSafe>,
 }
 
 impl Default for AppSpec {
@@ -211,6 +217,7 @@ impl Default for AppSpec {
             positional: Positional::None,
             renderer: Renderer::Glow,
             keeps: Folder::Own,
+            private: None,
         }
     }
 }
