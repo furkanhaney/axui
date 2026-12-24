@@ -6,7 +6,9 @@
 //! over one pixel, and colours blend in sRGB as stored, which is how the
 //! design system's translucent inks were chosen.
 
-use std::sync::OnceLock;
+pub use super::picture::Picture;
+use super::picture::Spread;
+use super::spans::{Band, Convex, Span};
 
 /// A straight-alpha colour: red, green, blue, opacity.
 pub type Paint = [u8; 4];
@@ -31,6 +33,11 @@ impl Area {
     pub const fn is_empty(self) -> bool {
         self.left >= self.right || self.top >= self.bottom
     }
+    /// How many pixels it has.
+    pub fn size(self) -> i64 {
+        let side = |from: i32, to: i32| i64::from(to.saturating_sub(from).max(0));
+        side(self.left, self.right) * side(self.top, self.bottom)
+    }
     pub fn and(self, other: Self) -> Self {
         Self {
             left: self.left.max(other.left),
@@ -38,6 +45,16 @@ impl Area {
             right: self.right.min(other.right),
             bottom: self.bottom.min(other.bottom),
         }
+    }
+    pub const fn across(self) -> Span {
+        Span {
+            from: self.left,
+            to: self.right,
+        }
+    }
+    /// One part of one of its rows.
+    const fn row(self, y: i32, on: Span) -> Self {
+        Self::new(on.from, y, on.to, y + 1)
     }
     /// The smallest area around both.
     pub fn around(self, other: Self) -> Self {
@@ -166,6 +183,9 @@ impl Pixels {
     }
     /// Blends `paint` where `cover` says how much of each pixel is covered.
     fn cover(&mut self, area: Area, paint: Paint, cover: impl Fn(i32, i32) -> f32) {
+        if area.is_empty() {
+            return;
+        }
         for y in area.top..area.bottom {
             for (x, pixel) in (area.left..).zip(self.row(y, area.left, area.right)) {
                 blend(pixel, paint, amount(cover(x, y)));
@@ -236,12 +256,18 @@ impl Pixels {
         let area = around(&[from, to], width / 2.0 + 1.0)
             .and(clip)
             .and(self.area());
-        self.cover(area, paint, |x, y| {
-            let (px, py) = (x as f32 + 0.5 - from.0, y as f32 + 0.5 - from.1);
-            let along = px * dx + py * dy - long / 2.0;
-            let across = px * dy - py * dx;
-            overlap(along, long / 2.0) * overlap(across, width / 2.0)
-        });
+        let Some(band) = Band::new(from, to, width / 2.0 + 0.5) else {
+            return;
+        };
+        for y in area.top..area.bottom {
+            let on = band.on(y, area.across());
+            self.cover(area.row(y, on), paint, |x, y| {
+                let (px, py) = (x as f32 + 0.5 - from.0, y as f32 + 0.5 - from.1);
+                let along = px * dx + py * dy - long / 2.0;
+                let across = px * dy - py * dx;
+                overlap(along, long / 2.0) * overlap(across, width / 2.0)
+            });
+        }
     }
 
     /// A line through `points` with round joints and ends. Where it crosses
@@ -259,6 +285,8 @@ impl Pixels {
         if area.is_empty() {
             return;
         }
+        /// The fewest pixels across for which it pays to leave some out.
+        const SHORT: i32 = 12;
         // Each piece is measured only where it can reach, so a line of many
         // pieces costs about as much as one.
         let wide = (area.right - area.left) as usize;
@@ -266,8 +294,13 @@ impl Pixels {
         for i in 0..last {
             let (from, to) = (points[i], points[(i + 1) % points.len()]);
             let part = around(&[from, to], width / 2.0 + 1.0).and(area);
+            // A short piece has hardly a pixel to spare.
+            let band = Some(part).filter(|part| part.right - part.left > SHORT);
+            let band = band.and_then(|_| Band::new(from, to, width / 2.0 + 0.5));
             for y in part.top..part.bottom {
-                for x in part.left..part.right {
+                let row = part.across();
+                let row = band.as_ref().map_or(row, |band| band.on(y, row));
+                for x in row.from..row.to {
                     let p = (x as f32 + 0.5, y as f32 + 0.5);
                     let i = (y - area.top) as usize * wide + (x - area.left) as usize;
                     near[i] = near[i].min(distance(p, from, to));
@@ -287,10 +320,16 @@ impl Pixels {
         }
         let area = around(corners, 1.0).and(clip).and(self.area());
         let turn = turn(corners);
-        self.cover(area, paint, |x, y| {
-            let at = (x as f32 + 0.5, y as f32 + 0.5);
-            inside(corners, turn, at)
-        });
+        let (shape, sides) = (Convex::new(corners, turn), sides(corners, turn));
+        for y in area.top..area.bottom {
+            let (touched, covered) = shape.on(y, area.across());
+            self.span(y, covered.from, covered.to, paint);
+            for (from, to) in [(touched.from, covered.from), (covered.to, touched.to)] {
+                self.cover(area.row(y, Span { from, to }), paint, |x, y| {
+                    inside(&sides, (x as f32 + 0.5, y as f32 + 0.5))
+                });
+            }
+        }
     }
 
     /// Filled triangles as one shape: pixels two of them share an edge in
@@ -305,19 +344,34 @@ impl Pixels {
         let width = (area.right - area.left) as usize;
         let mut cover = vec![0.0; width * (area.bottom - area.top) as usize];
         for triangle in corners {
-            let turn = turn(triangle);
             let part = around(triangle, 1.0).and(area);
+            if part.is_empty() {
+                continue;
+            }
+            let turn = turn(triangle);
+            let (shape, sides) = (Convex::new(triangle, turn), sides(triangle, turn));
             for y in part.top..part.bottom {
-                for x in part.left..part.right {
-                    let at = (x as f32 + 0.5, y as f32 + 0.5);
-                    let i = (y - area.top) as usize * width + (x - area.left) as usize;
-                    cover[i] += inside(triangle, turn, at).max(0.0);
+                let (touched, covered) = shape.on(y, part.across());
+                let row = (y - area.top) as usize * width;
+                let i = |x: i32| row + (x - area.left) as usize;
+                for (from, to) in [(touched.from, covered.from), (covered.to, touched.to)] {
+                    for x in from..to {
+                        let at = (x as f32 + 0.5, y as f32 + 0.5);
+                        cover[i(x)] += inside(&sides, at).max(0.0);
+                    }
+                }
+                for own in &mut cover[i(covered.from)..i(covered.to)] {
+                    *own += 1.0;
                 }
             }
         }
-        self.cover(area, paint, |x, y| {
-            cover[(y - area.top) as usize * width + (x - area.left) as usize].min(1.0)
-        });
+        for (y, cover) in (area.top..).zip(cover.chunks_exact(width)) {
+            for (pixel, &cover) in self.row(y, area.left, area.right).iter_mut().zip(cover) {
+                if cover > 0.0 {
+                    blend(pixel, paint, amount(cover));
+                }
+            }
+        }
     }
 
     /// Stretches what `view` shows of a picture over `place`, `strength` opaque.
@@ -335,37 +389,32 @@ impl Pixels {
             place.right as i32,
             place.bottom as i32,
         );
-        // A step to the right and one down, in the picture's own pixels.
-        let own = |(x, y): (f32, f32), over: f32| {
-            (
-                x * picture.width as f32 / over,
-                y * picture.height as f32 / over,
-            )
-        };
-        let across = own(view.across, place.right - place.left);
-        let down = own(view.down, place.bottom - place.top);
-        let from = own(view.from, 1.0);
         let area = area.and(clip).and(self.area());
         if area.is_empty() {
             return;
         }
-        let round = place.corner() > 0.0;
-        // One of the two is 0: a picture lies along its place or across it.
-        let step = |(x, y): (f32, f32)| x.abs().max(y.abs());
-        let (picture, half) = picture.shrunk(step(across).max(step(down)));
-        let [across, down, from] = [across, down, from].map(|(x, y)| (x * half, y * half));
-        let squares = picture.crisp && step(across) <= 1.0 && step(down) <= 1.0;
+        let corner = Area::new(place.left as i32, place.top as i32, 0, 0);
+        let size = (place.right - place.left, place.bottom - place.top);
+        let columns = area.left - corner.left..area.right - corner.left;
+        let rows = area.top - corner.top..area.bottom - corner.top;
+        let spread = Spread::new(picture, view, size, columns, rows);
+        let mut line = vec![0; (area.right - area.left) as usize];
+        // Past the round corners it covers its pixels whole.
+        let round = place.corner().ceil() as i32;
+        let straight = place.shrink(round as f32);
         for y in area.top..area.bottom {
-            let deep = y as f32 + 0.5 - place.top;
-            for (x, pixel) in (area.left..).zip(self.row(y, area.left, area.right)) {
-                let wide = x as f32 + 0.5 - place.left;
-                let u = from.0 + wide * across.0 + deep * down.0;
-                let v = from.1 + wide * across.1 + deep * down.1;
-                let mut strength = u32::from(strength);
-                if round {
-                    strength = (strength * amount(place.cover(x, y)) + 127) / 255;
-                }
-                blend(pixel, picture.at(u, v, squares), strength);
+            spread.read((y - area.top) as usize, &mut line);
+            let row = self.row(y, area.left, area.right);
+            let middle = y as f32 + 0.5;
+            let whole = round == 0 || middle > straight.top && middle < straight.bottom;
+            if whole {
+                lay_line(row, &line, strength);
+                continue;
+            }
+            for ((x, pixel), own) in (area.left..).zip(row).zip(&line) {
+                let cover = amount(place.cover(x, y));
+                let strength = by_255(u32::from(strength) * cover);
+                blend(pixel, own.to_le_bytes(), strength);
             }
         }
     }
@@ -391,87 +440,6 @@ impl Pixels {
     }
 }
 
-/// An image, four bytes a pixel.
-#[derive(Debug, Default)]
-pub struct Picture {
-    pub width: usize,
-    pub height: usize,
-    pub pixels: Vec<u8>,
-    /// Its pixels show as squares, not blended into each other.
-    pub crisp: bool,
-    /// It is shown much smaller than it is, so smaller copies are made of it
-    /// for every pixel of it to count.
-    pub reduced: bool,
-    half: OnceLock<Option<Box<Picture>>>,
-}
-impl Picture {
-    pub fn new(width: usize, height: usize, pixels: Vec<u8>) -> Self {
-        Self {
-            width,
-            height,
-            pixels,
-            ..Self::default()
-        }
-    }
-    /// The copy to show when `by` of its pixels go in one, and how large it is
-    /// beside this one.
-    pub fn shrunk(&self, by: f32) -> (&Self, f32) {
-        let (mut at, mut size) = (self, 1.0);
-        while self.reduced && by * size > 1.5 {
-            let Some(half) = at.half.get_or_init(|| at.halved()) else {
-                break;
-            };
-            (at, size) = (half, size / 2.0);
-        }
-        (at, size)
-    }
-    fn halved(&self) -> Option<Box<Self>> {
-        if self.width < 2 || self.height < 2 {
-            return None;
-        }
-        let (width, height) = (self.width.div_ceil(2), self.height.div_ceil(2));
-        let corners = (0..height).flat_map(|y| (0..width).map(move |x| (2 * x, 2 * y)));
-        // The middle of four pixels is as much of each of them.
-        let pixels = corners.flat_map(|(x, y)| self.at(x as f32 + 1.0, y as f32 + 1.0, false));
-        Some(Box::new(Self {
-            reduced: true,
-            ..Self::new(width, height, pixels.collect())
-        }))
-    }
-    fn pixel(&self, x: f32, y: f32) -> Paint {
-        let x = (x.max(0.0) as usize).min(self.width - 1);
-        let y = (y.max(0.0) as usize).min(self.height - 1);
-        let at = (y * self.width + x) * 4;
-        [0, 1, 2, 3].map(|i| self.pixels[at + i])
-    }
-    /// The colour at a point, in the picture's own pixels.
-    pub fn at(&self, x: f32, y: f32, squares: bool) -> Paint {
-        if squares {
-            return self.pixel(x.floor(), y.floor());
-        }
-        let (x, y) = (x - 0.5, y - 0.5);
-        let (left, top) = (x.floor(), y.floor());
-        let (across, down) = (x - left, y - top);
-        let near = [
-            (left, top, (1.0 - across) * (1.0 - down)),
-            (left + 1.0, top, across * (1.0 - down)),
-            (left, top + 1.0, (1.0 - across) * down),
-            (left + 1.0, top + 1.0, across * down),
-        ];
-        // A clear pixel's colour must not show at the edge of a solid one.
-        let mut sum = [0.0; 4];
-        for (x, y, share) in near {
-            let [r, g, b, a] = self.pixel(x, y).map(f32::from);
-            for (sum, part) in sum.iter_mut().zip([r * a, g * a, b * a, a]) {
-                *sum += part * share;
-            }
-        }
-        let [r, g, b, a] = sum;
-        let whole = a.max(0.001);
-        [r / whole, g / whole, b / whole, a].map(|v| v.round() as u8)
-    }
-}
-
 /// Text, ready to be tinted.
 #[derive(Debug, Default)]
 pub struct Mask {
@@ -494,24 +462,42 @@ fn overlap(at: f32, half: f32) -> f32 {
 }
 
 /// The sides of a shape, without the ones that have no length.
-fn sides(corners: &[(f32, f32)]) -> impl Iterator<Item = (&(f32, f32), &(f32, f32))> {
+fn ends(corners: &[(f32, f32)]) -> impl Iterator<Item = (&(f32, f32), &(f32, f32))> {
     let next = corners.iter().cycle().skip(1);
     corners.iter().zip(next).filter(|(a, b)| a != b)
 }
 /// Which way round the corners go: 1 or -1.
 fn turn(corners: &[(f32, f32)]) -> f32 {
-    let area: f32 = sides(corners).map(|(a, b)| a.0 * b.1 - b.0 * a.1).sum();
+    let area: f32 = ends(corners).map(|(a, b)| a.0 * b.1 - b.0 * a.1).sum();
     area.signum()
 }
+/// A side of a shape with no dents, ready to measure many pixels from.
+struct Edge {
+    from: (f32, f32),
+    way: (f32, f32),
+    long: f32,
+    turn: f32,
+}
+fn sides(corners: &[(f32, f32)], turn: f32) -> Vec<Edge> {
+    let side = |(a, b): (&(f32, f32), &(f32, f32))| {
+        let way = (b.0 - a.0, b.1 - a.1);
+        Edge {
+            from: *a,
+            way,
+            long: way.0.hypot(way.1),
+            turn,
+        }
+    };
+    ends(corners).map(side).collect()
+}
 /// How much of the pixel around a point a convex shape covers.
-fn inside(corners: &[(f32, f32)], turn: f32, (x, y): (f32, f32)) -> f32 {
-    sides(corners)
-        .map(|(a, b)| {
-            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-            let depth = (dx * (y - a.1) - dy * (x - a.0)) * turn;
-            depth / dx.hypot(dy) + 0.5
-        })
-        .fold(1.0, f32::min)
+fn inside(sides: &[Edge], (x, y): (f32, f32)) -> f32 {
+    let cover = |side: &Edge| {
+        let ((ax, ay), (dx, dy)) = (side.from, side.way);
+        let depth = (dx * (y - ay) - dy * (x - ax)) * side.turn;
+        depth / side.long + 0.5
+    };
+    sides.iter().map(cover).fold(1.0, f32::min)
 }
 
 fn distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
@@ -533,16 +519,48 @@ pub const fn pack(paint: Paint) -> u32 {
     (paint[0] as u32) << 16 | (paint[1] as u32) << 8 | paint[2] as u32
 }
 
+/// `v / 255`, rounded, for the product of two bytes.
+pub const fn by_255(v: u32) -> u32 {
+    let v = v + 127;
+    (v + 1 + (v >> 8)) >> 8
+}
+
+#[inline]
 pub fn blend(pixel: &mut u32, paint: Paint, cover: u32) {
-    let alpha = (u32::from(paint[3]) * cover + 127) / 255;
-    if alpha == 0 {
+    match by_255(paint[3] as u32 * cover) {
+        0 => {}
+        255 => *pixel = pack(paint),
+        alpha => lay(pixel, pack(paint), alpha),
+    }
+}
+/// Mixes a pixel with another, `alpha` of 255 parts of it.
+#[inline]
+fn lay(pixel: &mut u32, new: u32, alpha: u32) {
+    /// Red and blue, which lie far enough apart to be mixed at once.
+    const PAIR: u32 = 0xff_00ff;
+    let (old, rest) = (*pixel, 255 - alpha);
+    // Divides as `by_255` does, both at once.
+    let pair = (new & PAIR) * alpha + (old & PAIR) * rest + 0x7f_007f;
+    let pair = (pair + 0x1_0001 + (pair >> 8 & PAIR)) >> 8 & PAIR;
+    let green = by_255((new >> 8 & 0xff) * alpha + (old >> 8 & 0xff) * rest);
+    *pixel = pair | green << 8;
+}
+/// Lays a row of a picture's pixels on as many others.
+fn lay_line(row: &mut [u32], line: &[u32], strength: u8) {
+    // A photograph hides all that is under it, so it is only copied.
+    let opaque = line.iter().fold(u32::MAX, |all, own| all & own) >> 24 == 255;
+    if opaque && strength == 255 {
+        for (pixel, own) in row.iter_mut().zip(line) {
+            *pixel = own.swap_bytes() >> 8;
+        }
         return;
     }
-    let mix = |shift: u32, new: u8| {
-        let old = (*pixel >> shift) & 0xff;
-        ((u32::from(new) * alpha + old * (255 - alpha) + 127) / 255) << shift
-    };
-    *pixel = mix(16, paint[0]) | mix(8, paint[1]) | mix(0, paint[2]);
+    for (pixel, own) in row.iter_mut().zip(line) {
+        // Most of a mask is clear.
+        if own >> 24 != 0 {
+            blend(pixel, own.to_le_bytes(), u32::from(strength));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -643,9 +661,10 @@ mod tests {
 
     #[test]
     fn a_picture_is_stretched_over_its_place_and_a_crisp_one_stays_square() {
-        let picture = |crisp| Picture {
-            crisp,
-            ..Picture::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255])
+        let picture = |crisp| {
+            let mut picture = Picture::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]);
+            picture.crisp = crisp;
+            picture
         };
         let place = round(10.0, 10.0, 30.0, 20.0, 0.0);
         let show = |crisp| drawn(|p, all| p.picture(all, place, &picture(crisp), WHOLE, 255));
@@ -668,10 +687,8 @@ mod tests {
             [0, 255, 0, 255],
             [255; 4],
         ];
-        let picture = Picture {
-            crisp: true,
-            ..Picture::new(2, 2, bytes.concat())
-        };
+        let mut picture = Picture::new(2, 2, bytes.concat());
+        picture.crisp = true;
         let view = View {
             from: (0.0, 1.0),
             across: (0.0, -1.0),
@@ -712,6 +729,24 @@ mod tests {
     }
 
     #[test]
+    fn a_product_of_bytes_is_divided_as_it_should_be() {
+        for v in 0..=255 * 255 {
+            assert_eq!(by_255(v), (v + 127) / 255);
+        }
+        for alpha in 0..=255 {
+            for old in 0..=255 {
+                let new = (old * 7 + alpha) & 255;
+                let mut pixel = old << 16 | (255 - old) << 8 | old;
+                lay(&mut pixel, new << 16 | new << 8 | (255 - new), alpha);
+                let mixed = |new, old| (new * alpha + old * (255 - alpha) + 127) / 255;
+                let green = mixed(new, 255 - old);
+                let want = mixed(new, old) << 16 | green << 8 | mixed(255 - new, old);
+                assert_eq!(pixel, want, "{old} {new} {alpha}");
+            }
+        }
+    }
+
+    #[test]
     fn a_translucent_paint_mixes_with_what_is_under_it() {
         let p = drawn(|p, a| {
             p.fill(a, round(0., 0., 40., 30., 0.), [200, 100, 0, 255]);
@@ -729,10 +764,8 @@ mod tests {
                 .chain([255])
         });
         let row: Vec<u8> = row.collect();
-        let picture = Picture {
-            reduced: true,
-            ..Picture::new(64, 64, row.repeat(64))
-        };
+        let mut picture = Picture::new(64, 64, row.repeat(64));
+        picture.reduced = true;
         let pixels = drawn(|p, all| {
             let place = round(10.0, 10.0, 18.0, 18.0, 4.0);
             p.picture(all, place, &picture, WHOLE, 255);

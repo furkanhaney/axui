@@ -55,22 +55,25 @@ impl View {
     }
 
     /// Draws what differs from the picture before, and answers where that is.
-    pub fn draw(&mut self, items: Vec<Item>) -> Area {
+    pub fn draw(&mut self, items: Vec<Item>) -> Vec<Area> {
         let size = self.window.inner_size();
         let (width, height) = (size.width as usize, size.height as usize);
-        let area = if (self.pixels.width, self.pixels.height) == (width, height) {
-            changed(&self.items, &items).and(self.pixels.area())
+        let areas = if (self.pixels.width, self.pixels.height) == (width, height) {
+            let whole = self.pixels.area();
+            let seen = changed(&self.items, &items);
+            let seen = seen.into_iter().map(|area| area.and(whole));
+            seen.filter(|area| !area.is_empty()).collect()
         } else {
             self.pixels = Pixels::new(width, height);
-            self.pixels.area()
+            vec![self.pixels.area()]
         };
-        draw(&items, &mut self.pixels, area);
+        draw(&items, &mut self.pixels, &areas);
         self.items = items;
-        area
+        areas
     }
 
-    /// Puts `area` of the picture on the screen.
-    pub fn show(&mut self, area: Area) -> Result<(), softbuffer::SoftBufferError> {
+    /// Puts `areas` of the picture on the screen.
+    pub fn show(&mut self, areas: &[Area]) -> Result<(), softbuffer::SoftBufferError> {
         let (Some(width), Some(height)) = (
             NonZeroU32::new(self.pixels.width as u32),
             NonZeroU32::new(self.pixels.height as u32),
@@ -82,25 +85,28 @@ impl View {
         self.window.pre_present_notify();
         // The system may hand back an older picture or an empty one; only
         // over the last one is it enough to copy what changed.
-        if buffer.age() != 1 || area.is_empty() {
+        if buffer.age() != 1 || areas.is_empty() {
             buffer.copy_from_slice(&self.pixels.data);
             return buffer.present();
         }
         let row = self.pixels.width;
-        for y in area.top as usize..area.bottom as usize {
-            let span = y * row + area.left as usize..y * row + area.right as usize;
-            buffer[span.clone()].copy_from_slice(&self.pixels.data[span]);
+        for area in areas {
+            for y in area.top as usize..area.bottom as usize {
+                let span = y * row + area.left as usize..y * row + area.right as usize;
+                buffer[span.clone()].copy_from_slice(&self.pixels.data[span]);
+            }
         }
         let side = |from: i32, to: i32| NonZeroU32::new((to - from) as u32);
-        match (side(area.left, area.right), side(area.top, area.bottom)) {
-            (Some(width), Some(height)) => buffer.present_with_damage(&[softbuffer::Rect {
+        let place = |area: &Area| {
+            Some(softbuffer::Rect {
                 x: area.left as u32,
                 y: area.top as u32,
-                width,
-                height,
-            }]),
-            _ => buffer.present(),
-        }
+                width: side(area.left, area.right)?,
+                height: side(area.top, area.bottom)?,
+            })
+        };
+        let places: Vec<_> = areas.iter().filter_map(place).collect();
+        buffer.present_with_damage(&places)
     }
 
     pub fn write(&self, path: &Path) -> Result<(), String> {

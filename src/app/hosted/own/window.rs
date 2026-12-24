@@ -260,27 +260,27 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         let items = self.core.with(|s| std::mem::take(&mut s.items));
         let count = items.len();
         let Some(view) = &mut self.view else { return };
-        let area = view.draw(items);
+        let areas = view.draw(items);
         self.core.with(|s| {
             if s.heard_out {
                 view.tell(|| self.known.news(s, &self.title));
             }
         });
         let drawn = Instant::now();
-        if !area.is_empty() {
-            if let Err(error) = view.show(area) {
+        if !areas.is_empty() {
+            if let Err(error) = view.show(&areas) {
                 return self.fail(events, error.to_string());
             }
         }
         if self.times {
             let ms = |from: Instant, to: Instant| (to - from).as_secs_f64() * 1000.0;
             eprintln!(
-                "frame: describe {:.2} ms, draw {:.2} ms, show {:.2} ms, {count} items, {}x{} px",
+                "frame: describe {:.2} ms, draw {:.2} ms, show {:.2} ms, {count} items, {} px in {} areas",
                 ms(start, described),
                 ms(described, drawn),
                 ms(drawn, Instant::now()),
-                area.right - area.left,
-                area.bottom - area.top,
+                areas.iter().map(|area| area.size()).sum::<i64>(),
+                areas.len(),
             );
         }
         self.take_shot(events);

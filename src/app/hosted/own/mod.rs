@@ -88,6 +88,7 @@ mod panels;
 mod part_tests;
 mod parts;
 mod passages;
+mod picture;
 mod pictures;
 mod prose;
 pub(crate) mod raster;
@@ -102,6 +103,7 @@ mod shell;
 mod side;
 mod sidebar;
 mod sliders;
+mod spans;
 #[cfg(feature = "accesskit")]
 pub(crate) mod still;
 mod surface;
