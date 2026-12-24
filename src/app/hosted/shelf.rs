@@ -1,9 +1,10 @@
 //! Where a host puts an app's store. The store is opened when the app first
 //! asks for it, so an app that keeps nothing leaves nothing.
 use super::Waker;
+use crate::app::cache;
 use crate::app::prefs;
 use crate::app::runtime::{AppSpec, Harness};
-use crate::app::store::{Kept, Store};
+use crate::app::store::{Cache, Kept, Store};
 use std::cell::{OnceCell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -29,6 +30,22 @@ impl Folder {
             Self::Settings(name) => prefs::config_dir(name),
         }
     }
+    fn cache(self, app_id: &str) -> PathBuf {
+        match self {
+            Self::Own => cache::root().join(app_id),
+            Self::Data(name) | Self::Settings(name) => cache::root().join(name),
+        }
+    }
+}
+
+impl Cache {
+    /// The cache [`Host::cache`] gives the app, for a command of its that opens
+    /// no window.
+    ///
+    /// [`Host::cache`]: super::Host::cache
+    pub fn of(spec: &AppSpec) -> Self {
+        Self::in_folder(spec.keeps.cache(spec.app_id))
+    }
 }
 
 /// `$RASAT_DATA_DIR/<name>`, or `rasat/<name>` in the system's place for data.
@@ -51,6 +68,7 @@ thread_local! {
 }
 
 /// From now on, stores on this thread are in memory, and the next is `store`.
+#[cfg(feature = "accesskit")]
 pub(crate) fn on_a_bench(store: Option<Store>) {
     BENCH.with(|bench| *bench.borrow_mut() = Some(store));
 }
@@ -60,6 +78,7 @@ pub(in crate::app) struct Shelf(Rc<Inside>);
 struct Inside {
     place: Place,
     store: OnceCell<Store>,
+    cache: Cache,
     waker: Option<Waker>,
 }
 enum Place {
@@ -78,16 +97,21 @@ impl Shelf {
             None if made_up => Place::Memory,
             None => Place::Folder(spec.keeps.path(spec.app_id)),
         };
-        Self::with(place, Some(waker))
+        let cache = match place {
+            Place::Folder(_) => Cache::of(spec),
+            _ => Cache::in_memory(),
+        };
+        Self::with(place, cache, Some(waker))
     }
     /// For a page that no host of ours starts.
     pub fn in_memory() -> Self {
-        Self::with(Place::Memory, None)
+        Self::with(Place::Memory, Cache::in_memory(), None)
     }
-    fn with(place: Place, waker: Option<Waker>) -> Self {
+    fn with(place: Place, cache: Cache, waker: Option<Waker>) -> Self {
         Self(Rc::new(Inside {
             place,
             store: OnceCell::new(),
+            cache,
             waker,
         }))
     }
@@ -104,6 +128,9 @@ impl Shelf {
             store
         };
         self.0.store.get_or_init(open).clone()
+    }
+    pub fn cache(&self) -> Cache {
+        self.0.cache.clone()
     }
     /// Whether closing now would lose something.
     pub fn unsaved(&self) -> bool {

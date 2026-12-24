@@ -185,9 +185,10 @@ pub struct AppSpec {
     /// Which backend eframe draws through; see [`Renderer`]. The default is
     /// `Glow` and every app but a 3-D one leaves it alone.
     pub renderer: Renderer,
-    /// Where [`Host::store`] is.
+    /// Where [`Host::store`] is, and by the same name [`Host::cache`].
     ///
     /// [`Host::store`]: crate::app::hosted::Host::store
+    /// [`Host::cache`]: crate::app::hosted::Host::cache
     pub keeps: Folder,
 }
 

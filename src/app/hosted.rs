@@ -3,7 +3,7 @@
 //! traits, and `desktop` is the one that implements them today.
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
-use crate::app::store::Store;
+use crate::app::store::{Cache, Store};
 use crate::components::menu::Menu;
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
@@ -173,6 +173,11 @@ impl<'a> Host<'a> {
     /// [`Guest::dirty`], so the app need not.
     pub fn store(&self) -> Store {
         self.1.store()
+    }
+    /// Where the app puts what it can make again. In a test, and on a page of
+    /// made-up things, it starts empty.
+    pub fn cache(&self) -> Cache {
+        self.1.cache()
     }
     /// The graphics device, if the window is drawn with one: for an app whose
     /// `AppSpec::renderer` asks for it.

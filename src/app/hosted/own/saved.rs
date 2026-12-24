@@ -2,8 +2,9 @@
 //! app's data directory, beside the desktop's own.
 use super::core::{Id, State};
 use super::scroll::Scrolled;
+use crate::app::atomic;
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 pub struct Kept {
@@ -14,11 +15,10 @@ pub struct Kept {
 
 impl Kept {
     pub fn open(path: Option<PathBuf>) -> Self {
-        let read = |path: &PathBuf| std::fs::read(path).ok();
+        let read = |path: &Path| parsed(&std::fs::read(path).ok()?);
         let values = path
             .as_ref()
-            .and_then(read)
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .and_then(|path| read(path).or_else(|| read(&atomic::backup_path(path))))
             .unwrap_or_default();
         Self { path, values }
     }
@@ -32,13 +32,13 @@ impl Kept {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let new = path.with_extension("new");
-        std::fs::write(&new, serde_json::to_vec_pretty(&self.values)?)?;
-        std::fs::rename(new, path)
+        let bytes = serde_json::to_vec_pretty(&self.values)?;
+        atomic::save_bytes_checked(path, &bytes, |old| parsed(old).is_some()).into_result()
     }
+}
+
+fn parsed(bytes: &[u8]) -> Option<BTreeMap<String, String>> {
+    serde_json::from_slice(bytes).ok()
 }
 
 /// The name the window's own layout is kept under, among the app's values.
@@ -82,7 +82,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn values_outlive_the_window_and_a_bad_file_is_no_values() {
+    fn values_outlive_the_window_and_a_bad_file() {
         let dir = std::env::temp_dir().join(format!("axui-own-{}", std::process::id()));
         let path = dir.join("deep/own.json");
         let mut kept = Kept::open(Some(path.clone()));
@@ -90,7 +90,11 @@ mod tests {
         let best = BTreeMap::from([("best".to_owned(), "7".to_owned())]);
         kept.save(best.clone()).unwrap();
         assert_eq!(Kept::open(Some(path.clone())).values, best);
+        let better = BTreeMap::from([("best".to_owned(), "9".to_owned())]);
+        kept.save(better).unwrap();
         std::fs::write(&path, "not json").unwrap();
+        assert_eq!(Kept::open(Some(path.clone())).values, best, "the backup");
+        std::fs::write(atomic::backup_path(&path), "nor this").unwrap();
         assert!(Kept::open(Some(path)).values.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }

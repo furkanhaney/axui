@@ -1,5 +1,10 @@
 //! Application lifecycle, hosting, preferences, and platform services.
 
+// Without the `app` feature only settings and thumbnails are written.
+#[cfg_attr(not(feature = "app"), allow(dead_code))]
+pub(crate) mod atomic;
+#[cfg_attr(not(feature = "app"), allow(dead_code))]
+pub(crate) mod cache;
 pub mod catalogue;
 pub mod close_guard;
 #[cfg(feature = "app")]

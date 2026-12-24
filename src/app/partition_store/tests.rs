@@ -117,7 +117,7 @@ fn store_round_trips_and_misses_cleanly() {
     let leftovers = std::fs::read_dir(store.dir())
         .unwrap()
         .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
         .count();
     assert_eq!(leftovers, 0);
     let _ = std::fs::remove_dir_all(&root);
@@ -182,23 +182,6 @@ fn get_or_bake_climbs_rungs_and_keeps_the_prefix() {
         .is_none());
     assert!(!store.path(content_key(b"broken")).exists());
     let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn cache_root_resolution_order() {
-    let os = |s: &str| Some(std::ffi::OsString::from(s));
-    assert_eq!(
-        resolve_cache_root(os("/o"), os("/x"), os("/h")),
-        PathBuf::from("/o")
-    );
-    assert_eq!(
-        resolve_cache_root(None, os("/x"), os("/h")),
-        PathBuf::from("/x/rasat")
-    );
-    assert_eq!(
-        resolve_cache_root(os(""), None, os("/h")),
-        PathBuf::from("/h/.cache/rasat")
-    );
 }
 
 /// `put`'s doc promise is atomic: temp file + rename, so "a reader never sees a partial write."

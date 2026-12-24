@@ -190,7 +190,7 @@ fn open_writes_are_atomic_no_temp_file_survives() {
     let leftovers: Vec<_> = std::fs::read_dir(&dir.0)
         .unwrap()
         .filter_map(Result::ok)
-        .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp-"))
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp"))
         .collect();
     assert!(
         leftovers.is_empty(),
@@ -484,7 +484,7 @@ fn open_with_seed_on_a_missing_file_applies_the_seed_in_a_single_write() {
     let leftovers: Vec<_> = std::fs::read_dir(&dir.0)
         .unwrap()
         .filter_map(Result::ok)
-        .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp-"))
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp"))
         .collect();
     assert!(
         leftovers.is_empty(),
@@ -710,38 +710,6 @@ fn store_schema_returns_exactly_the_schema_it_was_opened_with() {
     );
     assert_eq!(store.schema().app, "widget-lab");
     assert_eq!(store.schema().prefs.len(), 2);
-}
-
-// --- temp_sibling: same directory (atomic rename never crosses a filesystem boundary), and
-// never repeats within a process (two writers must not collide on one temp name) -------------
-
-#[test]
-fn temp_sibling_lands_in_the_same_directory_as_its_target() {
-    let target = Path::new("/some/scratch/dir/settings.toml");
-    let tmp = temp_sibling(target);
-    assert_eq!(
-        tmp.parent(),
-        target.parent(),
-        "the rename in write_atomic can only be crash-atomic if the temp file is a SIBLING \
-         of the target, never in a different directory"
-    );
-    // Hidden, and visibly a temp file — matches what open_writes_are_atomic_no_temp_file_survives
-    // already greps for.
-    let name = tmp.file_name().unwrap().to_string_lossy().into_owned();
-    assert!(name.starts_with('.'));
-    assert!(name.contains(".tmp-"));
-}
-
-#[test]
-fn temp_sibling_never_repeats_for_the_same_path_within_one_process() {
-    let target = Path::new("/some/scratch/dir/settings.toml");
-    let names: std::collections::HashSet<PathBuf> =
-        (0..200).map(|_| temp_sibling(target)).collect();
-    assert_eq!(
-        names.len(),
-        200,
-        "two writers computing a temp name for the same target must never collide"
-    );
 }
 
 // --- Store::poll_throttled: the throttle is a relationship over TIME. `interval` is the only

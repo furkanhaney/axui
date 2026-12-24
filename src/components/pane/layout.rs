@@ -351,10 +351,7 @@ pub(crate) fn current(spec: &PaneSpec, path: &Path) -> PaneLayout {
 
 pub(crate) fn store(path: &Path, layout: &PaneLayout, write: bool) {
     if write {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(path, layout.to_text());
+        let _ = crate::app::atomic::replace(path, layout.to_text().as_bytes());
     }
     let mut cache = CACHE
         .lock()

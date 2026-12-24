@@ -158,6 +158,7 @@
 //!   original, system-monitor's current); not yet worth a shared abstraction for one call site
 //!   per viewer's own read, but the second data point is now on record.**
 
+use super::atomic::replace;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -434,7 +435,7 @@ impl Store {
                 };
                 if !existed {
                     let text = render_values(&schema, &values, &kept);
-                    if let Err(err) = write_atomic(&path, &text) {
+                    if let Err(err) = replace(&path, text.as_bytes()) {
                         eprintln!(
                             "prefs({}): could not write {}: {err}",
                             schema.app,
@@ -619,7 +620,7 @@ impl Store {
         self.kept[index] = None;
         if let Some(path) = &self.values_path {
             let text = render_values(&self.schema, &self.values, &self.kept);
-            if let Err(err) = write_atomic(path, &text) {
+            if let Err(err) = replace(path, text.as_bytes()) {
                 eprintln!(
                     "prefs({}): could not write {}: {err}",
                     self.schema.app,
@@ -846,33 +847,6 @@ fn parse_flat_toml(text: &str) -> Option<Vec<(String, RawScalar)>> {
         out.push((key.to_string(), parse_scalar(value)?));
     }
     Some(out)
-}
-
-// The raw write lands in a same-directory temp file that is then renamed over the target: a
-// reader sees the old file or the new one, never a torn one, which is the shape the
-// disallowed-method rule exists to enforce.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "temp sibling then rename: crash-atomic by construction"
-)]
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    let tmp = temp_sibling(path);
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
-}
-
-static TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A same-directory temp path — same directory so the final `rename` can never cross a
-/// filesystem boundary. The pid and a process-local counter together keep two stores opened (or
-/// written) back to back in one test process from ever colliding on the same temp name.
-fn temp_sibling(path: &Path) -> PathBuf {
-    let n = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let name = path.file_name().map_or_else(
-        || "settings".to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    );
-    path.with_file_name(format!(".{name}.tmp-{}-{n}", std::process::id()))
 }
 
 /// (Re)write `<dir>/settings.schema.toml` from `schema`. [`Store::open`] calls this

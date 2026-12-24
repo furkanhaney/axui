@@ -31,9 +31,11 @@
 //!    hit with enough sites: read      short: decode → prepare at the rung → extend → put
 //! ```
 
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::{fmt, io};
 
+use crate::app::cache::{self, Cache};
 use crate::components::partition::Partition;
 
 /// The one bake budget every Rasat surface shares. A picture baked at this standard serves a
@@ -272,9 +274,27 @@ pub fn standard_render(part: &Partition, edge: usize) -> egui::ColorImage {
 }
 
 /// One on-disk store of baked partitions, shared by every app on the machine.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Those not looked at for longest go when it is full.
+#[derive(Clone)]
 pub struct PartitionStore {
     dir: PathBuf,
+    cache: Cache,
+}
+
+impl fmt::Debug for PartitionStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("PartitionStore").field(&self.dir).finish()
+    }
+}
+impl PartialEq for PartitionStore {
+    fn eq(&self, other: &Self) -> bool {
+        self.dir == other.dir
+    }
+}
+impl Eq for PartitionStore {}
+
+fn entry(key: u128) -> String {
+    format!("{key:032x}.part")
 }
 
 impl PartitionStore {
@@ -289,20 +309,24 @@ impl PartitionStore {
         if cfg!(target_arch = "wasm32") {
             return Self::at("/rasat-no-store");
         }
-        Self::at(resolve_cache_root(
-            std::env::var_os(CACHE_DIR_ENV),
-            std::env::var_os("XDG_CACHE_HOME"),
-            std::env::var_os("HOME"),
-        ))
+        // Kept from the last time, so that its size is counted once.
+        static LAST: Mutex<Option<PartitionStore>> = Mutex::new(None);
+        let now = Self::at(cache::root());
+        let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.as_ref() != Some(&now) {
+            *last = Some(now.clone());
+        }
+        last.clone().unwrap_or(now)
     }
 
     /// A store rooted at an explicit cache root (tests, or an app that must not share).
     #[must_use]
     pub fn at(cache_root: impl Into<PathBuf>) -> Self {
+        let root = cache_root.into();
+        let dir = root.join(format!("partitions-v{STORE_VERSION}"));
         Self {
-            dir: cache_root
-                .into()
-                .join(format!("partitions-v{STORE_VERSION}")),
+            cache: Cache::in_folder(&dir),
+            dir,
         }
     }
 
@@ -315,39 +339,19 @@ impl PartitionStore {
     /// Path of the entry for `key` (whether or not it exists).
     #[must_use]
     pub fn path(&self, key: u128) -> PathBuf {
-        self.dir.join(format!("{key:032x}.part"))
+        self.dir.join(entry(key))
     }
 
     /// The stored partition for `key`, if any. A truncated file decodes to its valid prefix;
     /// an unreadable or headerless one is a miss.
     #[must_use]
     pub fn get(&self, key: u128) -> Option<Partition> {
-        let bytes = std::fs::read(self.path(key)).ok()?;
-        Partition::from_bytes(&bytes)
+        Partition::from_bytes(&self.cache.get(&entry(key))?)
     }
 
     /// Store `part` under `key`, atomically: a reader never sees a partial write.
     pub fn put(&self, key: u128, part: &Partition) -> io::Result<()> {
-        static NONCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        std::fs::create_dir_all(&self.dir)?;
-        let final_path = self.path(key);
-        // Process id + a process-wide counter: two threads baking the same key never share a
-        // temp file, and the rename still makes the last writer win atomically.
-        let tmp = self.dir.join(format!(
-            ".{key:032x}.{}.{}.tmp",
-            std::process::id(),
-            NONCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        {
-            #[allow(
-                clippy::disallowed_methods,
-                reason = "a nonce'd temp file, synced, then renamed over the key: crash-atomic by construction"
-            )]
-            let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(&part.to_bytes())?;
-            f.sync_all()?;
-        }
-        std::fs::rename(&tmp, &final_path)
+        self.cache.try_put(&entry(key), &part.to_bytes())
     }
 
     /// The chain for `key` with at least the sites a render at `edge` deserves (see
@@ -378,23 +382,6 @@ impl PartitionStore {
         let _ = self.put(key, &part);
         Some(part)
     }
-}
-
-fn resolve_cache_root(
-    override_dir: Option<std::ffi::OsString>,
-    xdg_cache_home: Option<std::ffi::OsString>,
-    home: Option<std::ffi::OsString>,
-) -> PathBuf {
-    if let Some(dir) = override_dir.filter(|d| !d.is_empty()) {
-        return PathBuf::from(dir);
-    }
-    if let Some(dir) = xdg_cache_home.filter(|d| !d.is_empty()) {
-        return PathBuf::from(dir).join("rasat");
-    }
-    if let Some(home) = home.filter(|d| !d.is_empty()) {
-        return PathBuf::from(home).join(".cache").join("rasat");
-    }
-    std::env::temp_dir().join("rasat")
 }
 
 #[cfg(test)]

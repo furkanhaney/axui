@@ -1,22 +1,23 @@
 //! The one writer of files: the old bytes or the new ones, never half of either.
 //! It came from Rasat's Keep, with its tests.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A failed final sync is different from a failure before replacement. Callers must
 /// retain dirty state for both errors and permit retrying the bytes already applied.
 #[derive(Debug)]
-pub(super) enum WriteOutcome {
+pub(crate) enum WriteOutcome {
     Failed(io::Error),
     Durable,
     AppliedNotDurable(io::Error),
 }
 
 impl WriteOutcome {
-    pub(super) fn into_result(self) -> io::Result<()> {
+    pub(crate) fn into_result(self) -> io::Result<()> {
         match self {
             Self::Durable => Ok(()),
             Self::Failed(e) | Self::AppliedNotDurable(e) => Err(e),
@@ -24,10 +25,20 @@ impl WriteOutcome {
     }
 }
 
+/// Replaces a small file whole, for what is not a document: settings, lists and
+/// layouts. Bytes that are in place but may not outlast a power cut are an error
+/// for a document and good enough here.
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    match write_bytes_atomic(path, bytes) {
+        WriteOutcome::Failed(why) => Err(why),
+        WriteOutcome::Durable | WriteOutcome::AppliedNotDurable(_) => Ok(()),
+    }
+}
+
 /// Replace a native-format document without adding an envelope or backup policy.
 /// Creates and syncs missing ancestors. Retrying identical bytes syncs the directory
 /// again without rewriting the file. Writers to one path must be serialized by callers.
-pub(super) fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> WriteOutcome {
+pub(crate) fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> WriteOutcome {
     write(path, bytes, || Ok(()), |_| Ok(()))
 }
 
@@ -45,7 +56,7 @@ fn save_bytes(path: &Path, bytes: &[u8]) -> WriteOutcome {
 /// path instead, and the existing `.bak`, perhaps the only good copy, is left alone.
 /// The target itself stays in place until the new bytes are renamed over it, so a
 /// crash at any point leaves a load able to fall back to the backup.
-pub(super) fn save_bytes_checked(
+pub(crate) fn save_bytes_checked(
     path: &Path,
     bytes: &[u8],
     readable: impl Fn(&[u8]) -> bool,
@@ -58,14 +69,39 @@ pub(super) fn save_bytes_checked(
 fn set_prior_aside(path: &Path, readable: &impl Fn(&[u8]) -> bool) -> io::Result<()> {
     match fs::read(path) {
         Ok(prior) if readable(&prior) => {
-            write_bytes_atomic(&crate::app::store::files::backup_path(path), &prior).into_result()
+            write_bytes_atomic(&backup_path(path), &prior).into_result()
         }
-        Ok(prior) => {
-            write_bytes_atomic(&crate::app::store::files::trash_slot(path), &prior).into_result()
-        }
+        Ok(prior) => write_bytes_atomic(&trash_slot(path), &prior).into_result(),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     }
+}
+
+/// The `.bak` beside a document.
+pub(crate) fn backup_path(path: &Path) -> PathBuf {
+    path.with_extension(match path.extension().and_then(|e| e.to_str()) {
+        Some(ext) => format!("{ext}.bak"),
+        None => "bak".to_owned(),
+    })
+}
+
+/// A free name for `path` in the `.trash/` beside it: the file name and the
+/// moment, numbered if that is taken. Not created here.
+pub(crate) fn trash_slot(path: &Path) -> PathBuf {
+    let bin = path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(".trash");
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let first = bin.join(format!("{name}.{stamp}"));
+    let numbered = (1..).map(|n| bin.join(format!("{name}.{stamp}.{n}")));
+    std::iter::once(first)
+        .chain(numbered)
+        .find(|slot| !slot.exists())
+        .unwrap_or_else(|| bin.join(name))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +124,7 @@ fn parent(path: &Path) -> &Path {
 fn sync_dir(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
-        File::open(path)?.sync_all()
+        fs::File::open(path)?.sync_all()
     }
     // Unix directory fsync is the tested contract. std does not expose the required
     // directory-open flags on Windows; as with Studio, that platform is best effort.
@@ -110,12 +146,28 @@ fn durable_parents(path: &Path, gate: &mut impl FnMut(Stage) -> io::Result<()>) 
             dir
         };
         gate(Stage::AncestorSync)?;
-        sync_dir(dir)?;
+        match sync_dir(dir) {
+            // A phone lets an app pass through the folders above its own but not
+            // open them, and it made none of them.
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && dir != path => {}
+            synced => synced?,
+        }
     }
     Ok(())
 }
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+/// A name beside `path` that no other writer has, here or in another program.
+pub(crate) fn numbered(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(format!(
+        ".tmp.{}.{}",
+        std::process::id(),
+        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+    ));
+    PathBuf::from(name)
+}
 
 struct Temp(PathBuf);
 impl Drop for Temp {
@@ -146,13 +198,7 @@ fn write(
     if !already_applied {
         let result = (|| {
             gate(Stage::Create)?;
-            let mut name = path.as_os_str().to_os_string();
-            name.push(format!(
-                ".tmp.{}.{}",
-                std::process::id(),
-                NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
-            ));
-            let temp_path = PathBuf::from(name);
+            let temp_path = numbered(path);
             // Never truncate another writer's temporary file or follow a planted symlink.
             let mut file = OpenOptions::new()
                 .write(true)
@@ -221,7 +267,7 @@ mod tests {
         let outcome = write(
             &target,
             b"new",
-            || fs::copy(&target, crate::app::store::files::backup_path(&target)).map(|_| ()),
+            || fs::copy(&target, backup_path(&target)).map(|_| ()),
             |stage| {
                 if stage == Stage::ParentSync {
                     Err(io::Error::other("injected"))
@@ -234,10 +280,7 @@ mod tests {
         let modified = fs::metadata(&target).unwrap().modified().unwrap();
         assert!(matches!(save_bytes(&target, b"new"), WriteOutcome::Durable));
         assert_eq!(fs::metadata(&target).unwrap().modified().unwrap(), modified);
-        assert_eq!(
-            fs::read(crate::app::store::files::backup_path(&target)).unwrap(),
-            b"old"
-        );
+        assert_eq!(fs::read(backup_path(&target)).unwrap(), b"old");
     }
 
     #[test]
@@ -271,12 +314,27 @@ mod tests {
         assert_eq!(fs::read(target).unwrap(), b"new");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_above_that_cannot_be_opened_is_no_hindrance() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join("closed/own");
+        fs::create_dir_all(&own).unwrap();
+        let closed = own.parent().unwrap();
+        let may = |mode| fs::set_permissions(closed, fs::Permissions::from_mode(mode)).unwrap();
+        may(0o311);
+        let outcome = write_bytes_atomic(&own.join("document"), b"new");
+        may(0o755);
+        assert!(matches!(outcome, WriteOutcome::Durable), "{outcome:?}");
+    }
+
     #[test]
     fn failed_backup_leaves_target_untouched() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("document");
         fs::write(&target, b"old").unwrap();
-        fs::create_dir(crate::app::store::files::backup_path(&target)).unwrap();
+        fs::create_dir(backup_path(&target)).unwrap();
         assert!(matches!(
             save_bytes(&target, b"new"),
             WriteOutcome::Failed(_)
@@ -289,7 +347,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("document");
         fs::write(&target, b"torn").unwrap();
-        fs::write(crate::app::store::files::backup_path(&target), b"good").unwrap();
+        fs::write(backup_path(&target), b"good").unwrap();
         (dir, target)
     }
 
@@ -313,10 +371,7 @@ mod tests {
         let outcome = save_bytes_checked(&target, b"new", readable);
         assert!(matches!(outcome, WriteOutcome::Durable), "{outcome:?}");
         assert_eq!(fs::read(&target).unwrap(), b"new");
-        assert_eq!(
-            fs::read(crate::app::store::files::backup_path(&target)).unwrap(),
-            b"good"
-        );
+        assert_eq!(fs::read(backup_path(&target)).unwrap(), b"good");
         assert_eq!(trashed(dir.path()), vec![b"torn".to_vec()]);
     }
 
@@ -338,7 +393,7 @@ mod tests {
             );
             assert!(!matches!(outcome, WriteOutcome::Durable), "{fault:?}");
             assert_eq!(
-                fs::read(crate::app::store::files::backup_path(&target)).unwrap(),
+                fs::read(backup_path(&target)).unwrap(),
                 b"good",
                 "{fault:?}: the only good copy survives"
             );
@@ -353,10 +408,7 @@ mod tests {
         fs::write(&target, b"old").unwrap();
         let outcome = save_bytes_checked(&target, b"new", readable);
         assert!(matches!(outcome, WriteOutcome::Durable), "{outcome:?}");
-        assert_eq!(
-            fs::read(crate::app::store::files::backup_path(&target)).unwrap(),
-            b"old"
-        );
+        assert_eq!(fs::read(backup_path(&target)).unwrap(), b"old");
         assert!(trashed(dir.path()).is_empty());
     }
 }

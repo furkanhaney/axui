@@ -1868,10 +1868,7 @@ impl Explorer {
             .map(|text| parse_memory(&text))
             .unwrap_or_default();
         all.insert(self.root.clone(), self.open.iter().cloned().collect());
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(&path, memory_text(&all));
+        let _ = crate::app::atomic::replace(&path, memory_text(&all).as_bytes());
     }
 }
 

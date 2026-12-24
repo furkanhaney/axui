@@ -15,6 +15,8 @@
 //! - of two pages or programs with the same store, the first writes and the
 //!   other only reads.
 //!
+//! What can be made again goes in a [`Cache`] instead.
+//!
 //! What a person opens and saves by name, such as a text or a picture, does not
 //! belong here.
 use std::collections::BTreeMap;
@@ -24,7 +26,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use web_time::Instant;
 
-mod atomic;
+pub use super::cache::Cache;
+
 mod files;
 mod memory;
 #[cfg(test)]

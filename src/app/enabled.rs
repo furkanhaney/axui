@@ -91,13 +91,7 @@ pub fn set_enabled(id: &str, enabled: bool) -> std::io::Result<()> {
         ids.insert(id.to_owned())
     };
     if changed {
-        let path = path();
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let staged = path.with_extension("txt.tmp");
-        std::fs::write(&staged, render(&ids))?;
-        std::fs::rename(&staged, &path)?;
+        crate::app::atomic::replace(&path(), render(&ids).as_bytes())?;
     }
     *CACHE
         .lock()

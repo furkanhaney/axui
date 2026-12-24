@@ -590,20 +590,9 @@ impl ThemeFile {
                 "not a valid theme slug",
             ));
         }
-        std::fs::create_dir_all(dir)?;
         let path = dir.join(format!("{}.toml", self.slug));
-        let tmp = dir.join(format!(".{}.toml.tmp", self.slug));
-        write_file(&tmp, &self.to_toml())?;
-        std::fs::rename(&tmp, path)
+        crate::app::atomic::replace(&path, self.to_toml().as_bytes())
     }
-}
-
-#[allow(
-    clippy::disallowed_methods,
-    reason = "temp sibling then rename: crash-atomic by construction"
-)]
-fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
-    std::fs::write(path, text)
 }
 
 /// Delete a theme file and reload. The family stops being offered; a tab still

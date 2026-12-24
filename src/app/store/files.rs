@@ -1,10 +1,10 @@
 //! A store in a folder of ordinary files, which a person can find and copy.
-use super::atomic::save_bytes_checked;
 use super::{Backing, Readable};
+use crate::app::atomic::{backup_path, save_bytes_checked};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 const LOCK: &str = "store.lock";
 
@@ -68,31 +68,4 @@ impl Backing for Folder {
     fn write(&self, name: &str, bytes: &[u8], readable: Readable) -> io::Result<()> {
         save_bytes_checked(&self.path(name), bytes, readable).into_result()
     }
-}
-
-/// The `.bak` beside a document.
-pub(super) fn backup_path(path: &Path) -> PathBuf {
-    path.with_extension(match path.extension().and_then(|e| e.to_str()) {
-        Some(ext) => format!("{ext}.bak"),
-        None => "bak".to_owned(),
-    })
-}
-
-/// A free name for `path` in the `.trash/` beside it: the file name and the
-/// moment, numbered if that is taken. Not created here.
-pub(super) fn trash_slot(path: &Path) -> PathBuf {
-    let bin = path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(".trash");
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let first = bin.join(format!("{name}.{stamp}"));
-    let numbered = (1..).map(|n| bin.join(format!("{name}.{stamp}.{n}")));
-    std::iter::once(first)
-        .chain(numbered)
-        .find(|slot| !slot.exists())
-        .unwrap_or_else(|| bin.join(name))
 }
