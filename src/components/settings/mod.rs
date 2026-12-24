@@ -78,10 +78,6 @@ pub fn section_card<R>(
 /// of a copied magic number that can silently drift out of sync.
 pub const SEG_PICK_HEIGHT: f32 = crate::design::geometry::Height::Control.pt();
 
-/// How far the selected capsule sits inside its segment. One value, so the thumb is
-/// symmetric on all four sides at every position in the strip.
-const SEG_THUMB_INSET: f32 = 3.0;
-
 /// The web mock's `.seg`: joined pill buttons sharing one outline, the selected one filled
 /// `accent_soft` with accent-coloured text — visually one strip, not `choice_pill`'s separate
 /// floating pills. `options` is `(label, selected)` in display order; returns the clicked
@@ -121,7 +117,7 @@ pub fn seg_pick(ui: &mut egui::Ui, options: &[(&str, bool)]) -> Option<usize> {
             let t = hover_t(ui, &resp);
             let selected = *selected;
             // 2026-08-23 (owner, asked four times): the SELECTED fill is a true capsule,
-            // inset inside the track — never a position-dependent corner set. Deriving the
+            // filling its segment — never a position-dependent corner set. Deriving the
             // corners from the segment's index made the last segment render capped on the
             // right and SQUARE on the left, which is an off-tier corner on an interactive
             // one-line control and therefore unrepresentable by `geometry::pill`. The
@@ -139,15 +135,17 @@ pub fn seg_pick(ui: &mut egui::Ui, options: &[(&str, bool)]) -> Option<usize> {
                 ne: if i + 1 == n { RADIUS } else { 0 },
                 se: if i + 1 == n { RADIUS } else { 0 },
             };
+            // The track runs behind the selected capsule's corners too, and the capsule
+            // fills its whole segment (owner, 2026-12-24): inset, it stood in a gap where
+            // the page showed through.
+            let warm = if selected { 0.0 } else { t };
+            p.rect_filled(rect, corners, lerp_color(glass_btn(), glass_btn_hover(), warm));
             if selected {
-                let thumb = rect.shrink(SEG_THUMB_INSET);
                 p.rect_filled(
-                    thumb,
-                    crate::design::geometry::pill(thumb.height()),
+                    rect,
+                    crate::design::geometry::pill(rect.height()),
                     pal.accent_soft,
                 );
-            } else {
-                p.rect_filled(rect, corners, lerp_color(glass_btn(), glass_btn_hover(), t));
             }
             let fg = if selected { pal.accent } else { pal.fg_dim };
             Token::Control.paint(p, rect.center(), Align2::CENTER_CENTER, *label, fg);

@@ -367,13 +367,13 @@ pub fn segments(pane: &mut Pane<'_>, options: &[(&str, bool)]) -> Option<usize> 
         let (id, response) = pane.sense(rect, Kind::Button, label, false);
         pane.core.with(|s| s.mark(Some(selected)));
         let t = warmth(pane, id, &response);
+        // A piece of the whole capsule, so only its ends are round. The chosen
+        // one has it too, behind the corners of its own capsule.
+        let warm = if selected { 0.0 } else { t };
+        let ground = lerp_color(pal.panel, pal.edge, warm);
+        brush.within(rect).fill(strip, RADIUS, ground);
         if selected {
-            let thumb = rect.inset(3.0);
-            brush.fill(thumb, thumb.height / 2.0, pal.accent_soft);
-        } else {
-            // A piece of the whole capsule, so only its ends are round.
-            let ground = lerp_color(pal.panel, pal.edge, t);
-            brush.within(rect).fill(strip, RADIUS, ground);
+            brush.fill(rect, RADIUS, pal.accent_soft);
         }
         let ink = if selected { pal.accent } else { pal.fg_dim };
         brush.text(rect.center(), MIDDLE, Token::Control, label, ink);
