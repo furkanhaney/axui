@@ -4,7 +4,7 @@ use super::colors;
 use super::core::Core;
 use super::facets::Facets;
 use super::list::{Item, Shape};
-use super::raster::{Area, Mask, Picture, Round};
+use super::raster::{Area, Mask, Picture, Round, View};
 use super::text::{self, Face, Run, Setting};
 use crate::design::palette::{self, Color};
 use crate::surface::{Point, Rect, Side};
@@ -134,10 +134,13 @@ impl<'a> Brush<'a> {
     }
     /// `part` of a picture, as fractions of its size, stretched over `rect`.
     pub fn picture(&self, rect: Rect, picture: Arc<Picture>, part: Rect, radius: f32) {
+        let view = View::part([part.x, part.y, part.right(), part.bottom()]);
+        self.viewed(rect, picture, view, radius);
+    }
+    /// What `view` shows of a picture, stretched over `rect`.
+    pub fn viewed(&self, rect: Rect, picture: Arc<Picture>, view: View, radius: f32) {
         self.add(palette::color([255; 3]), |scale| {
-            let place = snapped(rect, radius, scale);
-            let part = [part.x, part.y, part.right(), part.bottom()];
-            Shape::Picture(picture, place, part)
+            Shape::Picture(picture, snapped(rect, radius, scale), view)
         });
     }
 

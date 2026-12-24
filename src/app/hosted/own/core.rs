@@ -163,6 +163,8 @@ impl Response {
 
 /// The most time between the two clicks of a double one, in seconds.
 pub const DOUBLE: f64 = 0.3;
+/// How long a finger stays before it is the secondary button, in seconds.
+const LONG: f64 = 0.8;
 
 /// How far the pointer goes from a press before it drags, as on the desktop.
 const FAR: f32 = 6.0;
@@ -384,6 +386,10 @@ pub struct State {
     /// pointer moves about on its part.
     tipped: bool,
     held: Option<Held>,
+    /// When the last press began.
+    pressed_at: f64,
+    /// It is a finger that presses.
+    finger: bool,
     /// The pointer went far enough from the last press for that to be a drag.
     far: bool,
     /// The press whose button came up this frame.
@@ -488,6 +494,8 @@ impl State {
             pressed_here: false,
             tipped: false,
             held: None,
+            pressed_at: 0.0,
+            finger: false,
             far: false,
             ended: None,
             turned_far: false,
@@ -569,7 +577,9 @@ impl State {
         while let Some(&event) = self.queue.get(taken) {
             let button = matches!(event, Event::Button(..));
             let done = self.clicked.is_some() || self.ended.is_some();
-            if button && (self.pressed.is_some() || done) {
+            // A finger is gone as soon as it is up; what it did comes first.
+            let ends = button || matches!(event, Event::Left);
+            if ends && done || button && self.pressed.is_some() {
                 break;
             }
             // The last of a drag is shown before it ends.
@@ -594,11 +604,45 @@ impl State {
             }
         }
         self.queue.drain(..taken);
+        self.stay_put();
         self.moved = match (from, self.pointer) {
             (Some(from), Some(to)) => (to.x - from.x, to.y - from.y),
             _ => (0.0, 0.0),
         };
         self.point();
+    }
+
+    /// A finger that stays where it went down is the secondary button, and
+    /// does nothing more when it is taken away.
+    fn stay_put(&mut self) {
+        if !self.finger || self.far || self.held.is_none() {
+            return;
+        }
+        let left = LONG - (self.now - self.pressed_at);
+        if left >= 0.0 {
+            // Just past it, or the frame then would still be too early.
+            self.again(Duration::from_secs_f64(left + 0.001));
+        } else {
+            self.lift(Button::Secondary);
+        }
+    }
+    /// What was held is let go, as a press of `button`.
+    fn lift(&mut self, button: Button) {
+        self.ended = self.held.take().map(|held| Held { button, ..held });
+        let on = self.ended.as_ref().and_then(|held| held.on);
+        let (Some(on), Some(at)) = (on, self.pointer) else {
+            return;
+        };
+        if self.hit(at) != Some(on) {
+            return;
+        }
+        self.clicked = Some((on, button, at));
+        let first = self.before.replace((on, self.now));
+        self.double = button == Button::Primary
+            && first.is_some_and(|(was, then)| was == on && self.now - then < DOUBLE);
+        if self.double {
+            self.before = None;
+        }
     }
 
     fn take(&mut self, event: Event) {
@@ -643,6 +687,7 @@ impl State {
                 self.pressed = Some((button, at));
                 // A second button does not take over the first one's press.
                 if self.held.is_none() {
+                    self.pressed_at = self.now;
                     self.held = Some(Held {
                         on,
                         button,
@@ -658,21 +703,11 @@ impl State {
                     return;
                 }
                 self.released |= button == Button::Primary;
-                self.ended = self.held.take();
-                let on = self.ended.as_ref().and_then(|held| held.on);
-                if let (Some(on), Some(at)) = (on, self.pointer) {
-                    if self.hit(at) == Some(on) {
-                        self.clicked = Some((on, button, at));
-                        let first = self.before.replace((on, self.now));
-                        self.double = button == Button::Primary
-                            && first
-                                .is_some_and(|(was, then)| was == on && self.now - then < DOUBLE);
-                        if self.double {
-                            self.before = None;
-                        }
-                    }
-                }
+                // It may be up before a frame could tell that it stayed.
+                let long = self.finger && !self.far && self.now - self.pressed_at > LONG;
+                self.lift(if long { Button::Secondary } else { button });
             }
+            Event::Finger(on) => self.finger = on,
             Event::Key(press) => {
                 if self.moves_focus(event) {
                     self.step_focus(press.mods.shift);
@@ -852,7 +887,7 @@ impl State {
     pub fn has_focus(&self, id: Id) -> bool {
         self.focus == Some(id)
     }
-    fn focus_is(&self, kind: Kind) -> bool {
+    pub fn focus_is(&self, kind: Kind) -> bool {
         let has = |region: &Region| Some(region.id) == self.focus && region.kind == kind;
         self.last.iter().any(has)
     }
@@ -1130,6 +1165,11 @@ impl State {
             let_go: held.is_none(),
         });
         (pull, None)
+    }
+    /// The button that went down on `id` and still is, and where it is now.
+    pub fn holds(&self, id: Id) -> Option<(Button, Point)> {
+        let held = self.held.as_ref().filter(|held| held.on == Some(id))?;
+        Some((held.button, self.pointer?))
     }
     /// Where the press began that drags `id` with the primary button.
     pub fn dragged(&self, id: Id) -> Option<Point> {

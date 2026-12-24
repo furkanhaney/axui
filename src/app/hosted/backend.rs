@@ -10,8 +10,8 @@
 //! [`Host`]: super::Host
 use super::{
     Captured, Caret, Charted, Choice, Colours, Cursor, Divider, Document, Edge, Embedded, Entry,
-    FieldResponse, Find, Frame, Ground, Handled, Held, Image, Input, Key, KeyMove, Landing, Mesh,
-    Notice, OpenTab, Opened, Passage, Piece, Place, Registration, Row, Saved, Shortcut, Span,
+    FieldResponse, Find, Frame, Ground, Handled, Held, Image, Input, Key, KeyMove, Laid, Landing,
+    Mesh, Notice, OpenTab, Opened, Passage, Piece, Place, Registration, Row, Saved, Shortcut, Span,
     Strip, Sweep, Thing, Touched, Trace, Typed, Waker, Wording, Work,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
@@ -141,6 +141,8 @@ pub enum Panel<'a> {
 /// One window's page.
 pub trait Page {
     fn width(&self) -> f32;
+    /// How many pixels an image may have across or down to be shown whole.
+    fn image_side(&self) -> usize;
     fn focused(&self) -> bool;
     fn menu_open(&self) -> bool;
     fn modal_open(&self) -> bool;
@@ -148,7 +150,8 @@ pub trait Page {
     fn copy_image(&self, image: &Image);
     /// Whether a text field is taking what is typed.
     fn typing(&self) -> bool;
-    /// Whether the keyboard's focus is on a control that is not a text field.
+    /// Whether the keyboard's focus is on a control that has a use for Enter
+    /// and Space and is not a text field.
     fn control_focused(&self) -> bool;
     fn release_keyboard(&self);
     fn consume(&self, modifier: Shortcut, key: Key) -> bool;
@@ -543,6 +546,7 @@ pub trait Parts: Pictures {
     fn icon_at(&mut self, rect: Rect, icon: Icon, ink: Ink);
     /// `part` of the image, as fractions of its size, stretched over `rect`.
     fn image_at(&mut self, rect: Rect, image: &Image, part: Rect, radius: f32);
+    fn image_laid_at(&mut self, rect: Rect, image: &Image, laid: Laid);
     fn reveal(&mut self, rect: Rect);
     fn reveal_first(&mut self, rect: Rect);
     fn thumbnail(&mut self, rect: Rect, name: &str, image: Option<&Image>, initial: char) -> bool;

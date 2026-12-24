@@ -326,6 +326,19 @@ impl Canvas for Brush<'_> {
         let face = Face::scaled(token(style), scale);
         Brush::text(self, at, anchor(sides), face, text, colors::of(ink));
     }
+    fn write_cut(
+        &mut self,
+        at: Point,
+        sides: (Side, Side),
+        style: Style,
+        width: f32,
+        text: &str,
+        ink: Ink,
+    ) {
+        let (run, _) = self.shortened(Face::from(token(style)), text, width, 1);
+        let place = run.around(at, anchor(sides));
+        self.put(&run, Point::new(place.x, place.y), colors::of(ink));
+    }
     fn measure_scaled(&mut self, style: Style, scale: f32, text: &str) -> (f32, f32) {
         let run = self.lay_out(Face::scaled(token(style), scale), text, None);
         (run.width, run.height)

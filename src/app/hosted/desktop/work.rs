@@ -19,6 +19,8 @@ struct Press {
     button: (PointerButton, Button),
     from: Pos2,
     far: bool,
+    /// Since when a finger is on it, if it is one.
+    touched: Option<f64>,
 }
 
 pub fn target(ui: &mut egui::Ui, rect: Rect, name: &str) -> Work {
@@ -31,6 +33,10 @@ pub fn target(ui: &mut egui::Ui, rect: Rect, name: &str) -> Work {
     let point = |p: Pos2| Point::new(p.x, p.y);
     let pointer = ui.input(|i| i.pointer.clone());
     let (wheel, zoom) = ui.input(|i| (i.raw_scroll_delta.y, i.zoom_delta()));
+    let (now, touches) = ui.input(|i| (i.time, i.any_touches()));
+    let long = ui
+        .ctx()
+        .options(|options| options.input_options.max_click_duration);
     let at = pointer.interact_pos();
     let on = resp.is_pointer_button_down_on();
     let down = |(raw, _): &&(PointerButton, Button)| {
@@ -45,6 +51,7 @@ pub fn target(ui: &mut egui::Ui, rect: Rect, name: &str) -> Work {
             button,
             from,
             far: false,
+            touched: touches.then_some(now),
         })
     };
     let press = kept.or_else(anew).zip(at).and_then(|(press, at)| {
@@ -55,6 +62,11 @@ pub fn target(ui: &mut egui::Ui, rect: Rect, name: &str) -> Work {
         let far = press.far || press.from.distance(at) > FAR;
         held.then_some((Press { far, ..press }, at, far && !press.far, let_go))
     });
+    // A finger that stays put is the secondary button, and is then done.
+    let stayed = |&(press, ..): &(Press, Pos2, bool, bool)| {
+        !press.far && press.touched.is_some_and(|since| now - since > long)
+    };
+    let (long, press) = (press.filter(stayed), press.filter(|press| !stayed(press)));
     ui.data_mut(|data| match press {
         Some((press, _, _, false)) => data.insert_temp(own, press),
         _ => data.remove::<Press>(own),
@@ -79,6 +91,10 @@ pub fn target(ui: &mut egui::Ui, rect: Rect, name: &str) -> Work {
     let clicked = press
         .filter(|(press, _, _, let_go)| *let_go && !press.far && resp.contains_pointer())
         .map(|(press, ..)| (press.button.1, point(press.from)));
+    let long = long.filter(|_| resp.contains_pointer());
+    let clicked = long.map_or(clicked, |(press, ..)| {
+        Some((Button::Secondary, point(press.from)))
+    });
     let hover = resp.hover_pos().map(point);
     let zoom = hover.map_or(1.0, |_| zoom);
     if hover.is_some() {
@@ -87,6 +103,9 @@ pub fn target(ui: &mut egui::Ui, rect: Rect, name: &str) -> Work {
     Work {
         hover,
         pressed: pressed.map(|((_, button), at)| (button, point(at))),
+        held: press
+            .filter(|(.., let_go)| !let_go)
+            .map(|(press, at, ..)| (press.button.1, point(at))),
         clicked,
         double_clicked: clicked.is_some() && resp.double_clicked(),
         pull,

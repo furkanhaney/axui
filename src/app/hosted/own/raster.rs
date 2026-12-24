@@ -94,6 +94,26 @@ impl Round {
     }
 }
 
+/// What of a picture shows in its place, as fractions of the picture: the point
+/// at the place's top left, and how far on it is at its top right and its
+/// bottom left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub from: (f32, f32),
+    pub across: (f32, f32),
+    pub down: (f32, f32),
+}
+impl View {
+    /// A part from its left and top to its right and bottom, lying straight.
+    pub fn part([left, top, right, bottom]: [f32; 4]) -> Self {
+        Self {
+            from: (left, top),
+            across: (right - left, 0.0),
+            down: (0.0, bottom - top),
+        }
+    }
+}
+
 /// The pixels a set of points can touch when each is `reach` wide.
 pub fn around(points: &[(f32, f32)], reach: f32) -> Area {
     let mut area = Area::default();
@@ -300,13 +320,13 @@ impl Pixels {
         });
     }
 
-    /// Stretches a part of a picture over `place`, `strength` opaque.
+    /// Stretches what `view` shows of a picture over `place`, `strength` opaque.
     pub fn picture(
         &mut self,
         clip: Area,
         place: Round,
         picture: &Picture,
-        [left, top, right, bottom]: [f32; 4],
+        view: View,
         strength: u8,
     ) {
         let area = Area::new(
@@ -315,21 +335,32 @@ impl Pixels {
             place.right as i32,
             place.bottom as i32,
         );
-        let across = (right - left) * picture.width as f32 / (place.right - place.left);
-        let down = (bottom - top) * picture.height as f32 / (place.bottom - place.top);
-        let from = (left * picture.width as f32, top * picture.height as f32);
+        // A step to the right and one down, in the picture's own pixels.
+        let own = |(x, y): (f32, f32), over: f32| {
+            (
+                x * picture.width as f32 / over,
+                y * picture.height as f32 / over,
+            )
+        };
+        let across = own(view.across, place.right - place.left);
+        let down = own(view.down, place.bottom - place.top);
+        let from = own(view.from, 1.0);
         let area = area.and(clip).and(self.area());
         if area.is_empty() {
             return;
         }
         let round = place.corner() > 0.0;
-        let (picture, half) = picture.shrunk(across.abs().max(down.abs()));
-        let (across, down, from) = (across * half, down * half, (from.0 * half, from.1 * half));
-        let squares = picture.crisp && across.abs() <= 1.0 && down.abs() <= 1.0;
+        // One of the two is 0: a picture lies along its place or across it.
+        let step = |(x, y): (f32, f32)| x.abs().max(y.abs());
+        let (picture, half) = picture.shrunk(step(across).max(step(down)));
+        let [across, down, from] = [across, down, from].map(|(x, y)| (x * half, y * half));
+        let squares = picture.crisp && step(across) <= 1.0 && step(down) <= 1.0;
         for y in area.top..area.bottom {
-            let v = from.1 + (y as f32 + 0.5 - place.top) * down;
+            let deep = y as f32 + 0.5 - place.top;
             for (x, pixel) in (area.left..).zip(self.row(y, area.left, area.right)) {
-                let u = from.0 + (x as f32 + 0.5 - place.left) * across;
+                let wide = x as f32 + 0.5 - place.left;
+                let u = from.0 + wide * across.0 + deep * down.0;
+                let v = from.1 + wide * across.1 + deep * down.1;
                 let mut strength = u32::from(strength);
                 if round {
                     strength = (strength * amount(place.cover(x, y)) + 127) / 255;
@@ -519,6 +550,11 @@ mod tests {
     use super::*;
 
     const WHITE: Paint = [255; 4];
+    const WHOLE: View = View {
+        from: (0.0, 0.0),
+        across: (1.0, 0.0),
+        down: (0.0, 1.0),
+    };
 
     fn round(left: f32, top: f32, right: f32, bottom: f32, radius: f32) -> Round {
         Round {
@@ -612,9 +648,7 @@ mod tests {
             ..Picture::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255])
         };
         let place = round(10.0, 10.0, 30.0, 20.0, 0.0);
-        let show = |crisp| {
-            drawn(|p, all| p.picture(all, place, &picture(crisp), [0.0, 0.0, 1.0, 1.0], 255))
-        };
+        let show = |crisp| drawn(|p, all| p.picture(all, place, &picture(crisp), WHOLE, 255));
         let at = |pixels: &Pixels, x: usize, y: usize| pixels.data[y * pixels.width + x];
         let crisp = show(true);
         assert_eq!((at(&crisp, 19, 12), at(&crisp, 20, 12)), (0xff_0000, 0xff));
@@ -623,6 +657,31 @@ mod tests {
         let middle = at(&soft, 20, 12);
         assert!((middle >> 16).abs_diff(middle & 255) < 30, "{middle:x}");
         assert_eq!(at(&soft, 10, 12), 0xff_0000);
+    }
+
+    #[test]
+    fn a_picture_turned_to_the_right_has_its_left_on_top() {
+        // Red beside blue, over green beside white.
+        let bytes = [
+            [255, 0, 0, 255],
+            [0, 0, 255, 255],
+            [0, 255, 0, 255],
+            [255; 4],
+        ];
+        let picture = Picture {
+            crisp: true,
+            ..Picture::new(2, 2, bytes.concat())
+        };
+        let view = View {
+            from: (0.0, 1.0),
+            across: (0.0, -1.0),
+            down: (1.0, 0.0),
+        };
+        let place = round(10.0, 10.0, 30.0, 20.0, 0.0);
+        let p = drawn(|p, all| p.picture(all, place, &picture, view, 255));
+        let at = |x: usize, y: usize| p.data[y * p.width + x];
+        assert_eq!((at(11, 11), at(29, 11)), (0xff00, 0xff_0000));
+        assert_eq!((at(11, 19), at(29, 19)), (0xff_ffff, 0xff));
     }
 
     #[test]
@@ -676,7 +735,7 @@ mod tests {
         };
         let pixels = drawn(|p, all| {
             let place = round(10.0, 10.0, 18.0, 18.0, 4.0);
-            p.picture(all, place, &picture, [0.0, 0.0, 1.0, 1.0], 255);
+            p.picture(all, place, &picture, WHOLE, 255);
         });
         for x in 11..17 {
             let value = at(&pixels, x, 14) & 255;

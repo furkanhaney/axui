@@ -103,6 +103,14 @@ impl<A> Own<A> {
                     Mouse::Forward => side(true),
                 }]
             }
+            Act::Finger(at, true) => {
+                let down = Event::Button(Button::Primary, true);
+                vec![Event::Moved(at), Event::Finger(true), down]
+            }
+            Act::Finger(at, false) => {
+                let up = Event::Button(Button::Primary, false);
+                vec![Event::Moved(at), up, Event::Left, Event::Finger(false)]
+            }
             Act::Wheel(x, y) => vec![Event::Turn(By::Points, x, y), Event::rolled(x, y, mods)],
             Act::Key(key, down) => strike(key, down, mods),
             Act::Text(text) => text.chars().map(Event::Text).collect(),

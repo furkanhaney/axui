@@ -40,6 +40,9 @@ pub enum Event {
     Moved(Point),
     Left,
     Button(Button, bool),
+    /// From here on it is a finger that presses, or no longer. It is where
+    /// the pointer is, and presses the primary button.
+    Finger(bool),
     Key(Press),
     /// A key went down or came up, for a page that plays the keyboard.
     Move(KeyMove),

@@ -1,6 +1,6 @@
 //! One window's page: [`Page`] over [`Core`].
 use super::brush::Brush;
-use super::core::{id, layer, Core, Shot};
+use super::core::{id, layer, Core, Kind, Shot};
 use super::{explorer, filters, notices, sheet, sidebar, tabs};
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::hosted::backend::{Draw, Field, Page, Panel};
@@ -23,6 +23,10 @@ impl Page for Core {
     fn width(&self) -> f32 {
         self.with(|s| s.size.0)
     }
+    fn image_side(&self) -> usize {
+        // There is no card whose memory it has to fit.
+        usize::MAX
+    }
     fn focused(&self) -> bool {
         self.with(|s| s.front)
     }
@@ -39,6 +43,10 @@ impl Page for Core {
         self.with(|s| s.clipboard.copy(value));
     }
     fn copy_image(&self, image: &Image) {
+        // One that was handed over has none.
+        if image.pixels().is_empty() {
+            return;
+        }
         let (width, height) = image.size();
         let pixels = image.pixels().to_vec();
         self.with(|s| s.clipboard.copy_image(width, height, pixels));
@@ -47,7 +55,7 @@ impl Page for Core {
         self.with(|s| s.drop_focus());
     }
     fn control_focused(&self) -> bool {
-        self.with(|s| s.focused() && !s.typing())
+        self.with(|s| s.focused() && !s.typing() && !s.focus_is(Kind::Target))
     }
     fn key_moves(&self) -> Vec<KeyMove> {
         self.with(|s| s.key_moves.clone())

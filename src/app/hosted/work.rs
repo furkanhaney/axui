@@ -7,10 +7,17 @@ use crate::surface::{Point, Rect};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Work {
     pub hover: Option<Point>,
-    /// A button went down on it, here.
+    /// A button went down on it, here. It may yet become a pull, or a finger
+    /// that stays put: what a click does belongs to `clicked`.
     pub pressed: Option<(Button, Point)>,
+    /// The button that went down on it and is still down, and where it is now,
+    /// even once it has left. A finger that stayed put holds nothing any more.
+    pub held: Option<(Button, Point)>,
     /// A button came up again without a [`Pull`], and where it had gone down:
     /// a hand moves a little as it clicks, and means the first place.
+    ///
+    /// A finger that stays put a while is the secondary button: it clicks while
+    /// it is still down, and does nothing more when it is taken away.
     pub clicked: Option<(Button, Point)>,
     /// The click was the second of two in quick succession. The first was also
     /// a click of its own.
@@ -29,6 +36,7 @@ impl Default for Work {
         Self {
             hover: None,
             pressed: None,
+            held: None,
             clicked: None,
             double_clicked: false,
             pull: None,

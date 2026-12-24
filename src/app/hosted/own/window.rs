@@ -20,7 +20,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Size};
-use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{
+    ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::ModifiersState;
 use winit::window::{CursorIcon, Fullscreen, Icon, ImePurpose, Window, WindowAttributes, WindowId};
@@ -70,6 +72,8 @@ struct Running<A, B> {
     times: bool,
     /// Where a picture is to show the pointer.
     hover: Option<Point>,
+    /// The finger that is on the screen.
+    finger: Option<u64>,
     failed: Option<String>,
 }
 
@@ -121,6 +125,7 @@ pub fn run<A: App + 'static>(
         known: Known::default(),
         times: std::env::var_os(TIMES).is_some(),
         hover: hover(),
+        finger: None,
         failed: None,
     };
     running.core.with(|s| s.clipboard.connect());
@@ -452,6 +457,36 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         self.tell(Event::rolled(across * unit, down * unit, mods));
     }
 
+    /// The first finger is the pointer; others are not told apart yet.
+    fn touch(&mut self, touch: &Touch) {
+        if *self.finger.get_or_insert(touch.id) != touch.id {
+            return;
+        }
+        let scale = self.scale();
+        let at = touch.location;
+        self.tell(Event::Moved(Point::new(
+            at.x as f32 / scale,
+            at.y as f32 / scale,
+        )));
+        match touch.phase {
+            TouchPhase::Started => {
+                self.tell(Event::Finger(true));
+                self.tell(Event::Button(Button::Primary, true));
+            }
+            TouchPhase::Moved => {}
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                // One the system took over has pressed nothing.
+                if touch.phase == TouchPhase::Cancelled {
+                    self.core.with(|s| s.let_go());
+                }
+                self.tell(Event::Button(Button::Primary, false));
+                self.tell(Event::Left);
+                self.tell(Event::Finger(false));
+                self.finger = None;
+            }
+        }
+    }
+
     fn front(&mut self, front: bool) {
         self.tell(Event::Front(front));
         if front {
@@ -546,6 +581,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
                 self.core.with(|s| s.files_over = 0);
                 self.redraw();
             }
+            WindowEvent::Touch(touch) => self.touch(&touch),
             WindowEvent::MouseInput { state, button, .. } => {
                 let down = state == ElementState::Pressed;
                 let side = |forward| Event::Side { forward, down };

@@ -2,7 +2,7 @@
 //! once lets a frame be compared with the one before it, so only the pixels
 //! that changed are drawn again, and lets tests read what was drawn.
 use super::facets::Facets;
-use super::raster::{around, Area, Mask, Paint, Picture, Pixels, Round};
+use super::raster::{around, Area, Mask, Paint, Picture, Pixels, Round, View};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -15,9 +15,8 @@ pub enum Shape {
     Path(Vec<(f32, f32)>, bool, f32),
     Convex(Vec<(f32, f32)>),
     Triangles(Vec<[(f32, f32); 3]>),
-    /// A picture, its place, and the part of it shown: its left, top, right
-    /// and bottom as fractions of its size.
-    Picture(Arc<Picture>, Round, [f32; 4]),
+    /// A picture, its place, and what of it is shown there.
+    Picture(Arc<Picture>, Round, View),
     /// Triangles with a colour at each corner, or wearing a picture.
     Facets(Arc<Facets>),
     /// A mask and its top left corner. The words are for a bench.
@@ -84,8 +83,8 @@ impl Item {
             }
             Shape::Convex(points) => pixels.convex(clip, points, paint),
             Shape::Triangles(corners) => pixels.triangles(clip, corners, paint),
-            Shape::Picture(picture, place, part) => {
-                pixels.picture(clip, *place, picture, *part, paint[3]);
+            Shape::Picture(picture, place, view) => {
+                pixels.picture(clip, *place, picture, *view, paint[3]);
             }
             Shape::Facets(facets) => facets.draw(pixels, clip, paint[3]),
             Shape::Text(mask, at, _) => pixels.mask(clip, *at, mask, paint),

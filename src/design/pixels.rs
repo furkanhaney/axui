@@ -51,7 +51,20 @@ fn regroup(w: usize, h: usize, rgba: &[u8]) -> ColorImage {
     }
 }
 
-/// Build a [`ColorImage`], taking the zero-math path when the buffer is fully opaque.
+/// Whether every pixel is opaque or all zero, and so the same premultiplied.
+///
+/// Branchless, not `.all(…)`: the early exit defeats the vectorizer and turns a ~4 ms
+/// sweep into a scalar per-pixel loop. A buffer that is neither pays one full sweep before
+/// the exact path, which is acceptable because photographs and masks are the common case.
+fn keeps_its_bytes(rgba: &[u8]) -> bool {
+    rgba.chunks_exact(4).fold(true, |all, c| {
+        let pixel = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+        all & (pixel >= 0xff00_0000 || pixel == 0)
+    })
+}
+
+/// Build a [`ColorImage`], taking the zero-math path when the buffer is fully opaque, or
+/// opaque in some places and all zero in the others, as a mask is.
 ///
 /// Exact for every input: semi-transparent buffers fall back to
 /// `ColorImage::from_rgba_unmultiplied` unchanged. The opacity scan touches one byte in
@@ -67,15 +80,7 @@ fn regroup(w: usize, h: usize, rgba: &[u8]) -> ColorImage {
 /// opaque pays one full sweep before taking the exact path, which is the right trade here
 /// because opaque is overwhelmingly the common case.
 pub fn color_image_auto(w: usize, h: usize, rgba: &[u8]) -> ColorImage {
-    // Branchless AND-reduce over the alpha bytes, not `.all(|c| c[3] == 255)`: the
-    // early-exit form defeats the vectorizer and turns a ~4 ms sweep into a scalar
-    // per-pixel loop. A non-opaque buffer pays one full sweep before the exact path —
-    // acceptable, because opaque is the overwhelmingly common case here.
-    let mut acc: u8 = 0xFF;
-    for c in rgba.chunks_exact(4) {
-        acc &= c[3];
-    }
-    if acc == 0xFF {
+    if keeps_its_bytes(rgba) {
         regroup(w, h, rgba)
     } else {
         ColorImage::from_rgba_unmultiplied([w, h], rgba)
@@ -128,11 +133,7 @@ pub fn color_image_opaque_or_zero(w: usize, h: usize, rgba: &[u8]) -> ColorImage
 /// optimisation and never a contract the caller has to prove.
 pub fn color_image_from_opaque_rgba_vec(w: usize, h: usize, rgba: Vec<u8>) -> ColorImage {
     debug_assert_eq!(rgba.len(), w * h * 4);
-    let mut acc: u8 = 0xFF;
-    for c in rgba.chunks_exact(4) {
-        acc &= c[3];
-    }
-    if acc != 0xFF || rgba.len() != w * h * 4 || !rgba.capacity().is_multiple_of(4) {
+    if !keeps_its_bytes(&rgba) || rgba.len() != w * h * 4 || !rgba.capacity().is_multiple_of(4) {
         return color_image_auto(w, h, &rgba);
     }
     let mut rgba = std::mem::ManuallyDrop::new(rgba);
@@ -143,7 +144,7 @@ pub fn color_image_from_opaque_rgba_vec(w: usize, h: usize, rgba: Vec<u8>) -> Co
     //   exactly and the reclaimed capacity covers the same bytes;
     // - the allocation layout is unchanged: `cap` u8s (size `cap`, align 1) vs `cap/4`
     //   Color32s (size `cap`, align 1) — identical, so the eventual dealloc is valid;
-    // - every pixel was verified `a == 255`, for which unmultiplied and premultiplied
+    // - every pixel was verified `a == 255` or all zero, for which unmultiplied and premultiplied
     //   RGBA are the same bytes, so reinterpreting is the exact conversion.
     let pixels = unsafe { Vec::from_raw_parts(ptr.cast::<Color32>(), len / 4, cap / 4) };
     ColorImage {
@@ -230,5 +231,10 @@ mod pixels_tests {
         let fast = color_image_opaque_or_zero(4, 4, &rgba);
         let exact = ColorImage::from_rgba_unmultiplied([4, 4], &rgba);
         assert_eq!(fast.pixels, exact.pixels);
+        assert!(keeps_its_bytes(&rgba));
+        assert_eq!(color_image_auto(4, 4, &rgba).pixels, exact.pixels);
+        // Clear, but not zero: its colour has to go.
+        rgba[4] = 9;
+        assert!(!keeps_its_bytes(&rgba));
     }
 }
