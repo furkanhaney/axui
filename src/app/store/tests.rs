@@ -207,3 +207,55 @@ fn finishing_while_it_saves_leaves_the_newest() {
         assert_eq!(bytes.as_deref(), Some(&b"v1:new"[..]), "round {round}");
     }
 }
+
+/// A page closed while its save is under way: the host finishes, lets go, and
+/// may open the page again at once.
+#[test]
+fn a_page_closed_during_a_save_opens_again_with_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    for round in 0..20 {
+        let mut note = reopened(dir.path());
+        assert!(note.writable(), "round {round}");
+        let first = format!("{round}{}", "x".repeat(1 << 20));
+        write(&mut note, &first);
+        let saving = note.store.clone();
+        let thread = std::thread::spawn(move || saving.finish());
+        while note.store.0.lock().writing.is_none() && !thread.is_finished() {
+            std::thread::yield_now();
+        }
+        write(&mut note, &format!("{round} last"));
+        note.store.finish();
+        thread.join().unwrap();
+        drop(note);
+        assert_eq!(reopened(dir.path()).get().0, format!("{round} last"));
+    }
+}
+
+/// Needs a disk to fill, 1 MB or so, named by `AXUI_SMALL_DISK`. On Linux:
+/// `unshare -rm sh -c 'mount -t tmpfs -o size=1m none /mnt && AXUI_SMALL_DISK=/mnt cargo test --lib full_disk -- --ignored'`
+#[test]
+#[ignore = "needs a small disk to fill"]
+fn a_full_disk_keeps_the_last_save_and_takes_the_next() {
+    let disk = PathBuf::from(std::env::var_os("AXUI_SMALL_DISK").expect("AXUI_SMALL_DISK"));
+    let dir = disk.join("app");
+    let mut note = reopened(&dir);
+    write(&mut note, "before");
+    assert_eq!(note.save_now(), Kept::Saved);
+    let filler = disk.join("filler");
+    let mut file = fs::File::create(&filler).unwrap();
+    while std::io::Write::write_all(&mut file, &[0; 4096]).is_ok() {}
+    drop(file);
+    let long = "long ".repeat(4000);
+    write(&mut note, &long);
+    assert!(matches!(note.save_now(), Kept::Failed(_)));
+    assert_eq!(note.get().0, long);
+    assert_eq!(fs::read(dir.join("note.txt")).unwrap(), b"v1:before");
+    let left = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name());
+    assert!(left
+        .into_iter()
+        .all(|n| !n.to_string_lossy().contains(".tmp.")));
+    fs::remove_file(filler).unwrap();
+    assert_eq!(note.save_now(), Kept::Saved);
+    drop(note);
+    assert_eq!(reopened(&dir).get().0, long);
+}
