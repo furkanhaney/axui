@@ -69,7 +69,7 @@ pub fn restore(s: &mut State, layout: &str) {
 
 /// The file for an app, where the desktop's toolkit keeps its own.
 pub fn path(app_id: &str) -> Option<PathBuf> {
-    let set = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let set = |name: &str| crate::app::folders::var(name).map(PathBuf::from);
     let root = set("XDG_DATA_HOME")
         .filter(|path| path.is_absolute())
         .or_else(|| set("HOME").map(|home| home.join(".local/share")))?;

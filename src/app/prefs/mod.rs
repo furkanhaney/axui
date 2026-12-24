@@ -159,6 +159,7 @@
 //!   per viewer's own read, but the second data point is now on record.**
 
 use super::atomic::replace;
+use super::folders;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -196,6 +197,8 @@ pub const CONFIG_DIR_ENV: &str = "RASAT_CONFIG_DIR";
 /// can enumerate every installed app's preferences under one directory instead of an app-by-app
 /// table of env-var names.
 ///
+/// A test's [`Folders`](crate::testing::Folders) answer before the environment does.
+///
 /// This is the one function in the module that touches the real process environment; it is a
 /// thin wrapper around `resolve_config_dir`, which takes every input as a parameter and is
 /// what the test suite exercises directly — no test in this crate calls `std::env::set_var`
@@ -204,16 +207,16 @@ pub const CONFIG_DIR_ENV: &str = "RASAT_CONFIG_DIR";
 #[must_use]
 pub fn config_dir(app: &str) -> PathBuf {
     #[cfg(windows)]
-    if std::env::var_os(CONFIG_DIR_ENV).is_none() {
+    if folders::var(CONFIG_DIR_ENV).is_none() {
         if let Some(appdata) = std::env::var_os("APPDATA") {
             return PathBuf::from(appdata).join("rasat").join(app);
         }
     }
     resolve_config_dir(
         app,
-        std::env::var_os(CONFIG_DIR_ENV),
-        std::env::var_os("XDG_CONFIG_HOME"),
-        std::env::var_os("HOME"),
+        folders::var(CONFIG_DIR_ENV),
+        folders::var("XDG_CONFIG_HOME"),
+        folders::var("HOME"),
     )
 }
 

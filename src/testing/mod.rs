@@ -10,5 +10,7 @@ pub mod bench;
 pub mod drive;
 pub mod pointer_gestures;
 
+pub use crate::app::folders::Folders;
+
 #[cfg(test)]
 pub(crate) static SWITCH_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

@@ -4497,13 +4497,13 @@ dependencies = [
 ]
 
 [[patch.unused]]
-name = "rasat-vitals"
-version = "0.1.0"
-
-[[patch.unused]]
 name = "rasat-kit"
 version = "0.1.0"
 
 [[patch.unused]]
 name = "rasat-kit-build"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "rasat-vitals"
 version = "0.1.0"

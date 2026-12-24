@@ -251,7 +251,7 @@ fn trim(dir: &Path, limit: u64) -> u64 {
 /// `<cache>/rasat`, the root of every app's cache: `$RASAT_CACHE_DIR` itself if
 /// it is set, or in the system's place for caches.
 pub(crate) fn root() -> PathBuf {
-    root_from(|key| std::env::var_os(key))
+    root_from(super::folders::var)
 }
 fn root_from(set: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
     let set = |key| set(key).filter(|dir| !dir.is_empty()).map(PathBuf::from);

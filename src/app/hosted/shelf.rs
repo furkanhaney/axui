@@ -50,7 +50,7 @@ impl Cache {
 
 /// `$RASAT_DATA_DIR/<name>`, or `rasat/<name>` in the system's place for data.
 fn data_dir(name: &str) -> PathBuf {
-    let set = |key| std::env::var_os(key).filter(|dir| !dir.is_empty());
+    let set = |key| crate::app::folders::var(key).filter(|dir| !dir.is_empty());
     if let Some(dir) = set("RASAT_DATA_DIR") {
         return PathBuf::from(dir).join(name);
     }
