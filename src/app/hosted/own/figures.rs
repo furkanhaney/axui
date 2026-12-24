@@ -21,7 +21,7 @@ pub fn section(pane: &mut Pane<'_>, title: &str, long: bool) {
         let Some(title) = title.take() else { return };
         let words = crate::app::hosted::backend::Words::Styled(Token::Overline, None);
         if long {
-            let nest = Nest::Column(parts.left().0);
+            let nest = Nest::Column(parts.left().0, None);
             let mut words = Some(words);
             parts.nest(nest, &mut |parts| {
                 if let Some(words) = words.take() {

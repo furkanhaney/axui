@@ -421,11 +421,11 @@ impl Parts for Pane<'_> {
         &mut self,
         height: f32,
         name: &str,
-        chosen: Option<bool>,
+        said: Said,
         menu: &[Item<'_>],
         draw: Draw<'_>,
     ) -> Handled {
-        cards::handle(self, height, (name, chosen), menu, draw)
+        cards::handle(self, height, (name, said), menu, draw)
     }
     fn menu(
         &mut self,

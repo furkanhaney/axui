@@ -125,13 +125,20 @@ pub fn painted(
 pub fn handle(
     pane: &mut Pane<'_>,
     height: f32,
-    (name, chosen): (&str, Option<bool>),
+    (name, said): (&str, Said),
     menu: &[Item<'_>],
     draw: Draw<'_>,
 ) -> Handled {
     let rect = pane.flow.place(pane.flow.breadth(), height);
     let (own, response) = pane.sense(rect, Kind::Button, name, false);
-    pane.core.with(|s| s.mark(chosen));
+    let is = match said {
+        Said::Button => None,
+        Said::Choice(is) | Said::Toggle(is) => Some(is),
+    };
+    pane.core.with(|s| s.mark(is));
+    if matches!(said, Said::Toggle(_)) {
+        pane.tell(own, |said| said.role = Some(Role::CheckBox));
+    }
     let chosen = super::menu::context(pane.core, own, &response, menu);
     let flow = super::flow::Flow::new(rect, super::flow::Way::Across, false, &[height]);
     pane.inner(id(own, "on it"), flow.spaced(pane.flow.gap), draw);

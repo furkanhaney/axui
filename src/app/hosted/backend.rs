@@ -234,7 +234,8 @@ pub enum Nest<'a> {
     Line(f32, f32),
     Region(f32, f32),
     Stack,
-    Column(f32),
+    /// How wide, and with what between two parts, or the page's own.
+    Column(f32, Option<f32>),
     Centered,
     Enabled(bool),
     Inset {
@@ -571,7 +572,7 @@ pub trait Parts: Pictures {
         &mut self,
         height: f32,
         name: &str,
-        chosen: Option<bool>,
+        said: Said,
         menu: &[Item<'_>],
         draw: Draw<'_>,
     ) -> Handled;

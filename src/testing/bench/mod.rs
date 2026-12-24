@@ -21,11 +21,11 @@
 #[cfg(test)]
 mod alike_tests;
 mod desktop;
+#[cfg(test)]
+mod list_tests;
 #[cfg(feature = "own-backend")]
 mod own;
 mod part;
-#[cfg(test)]
-mod list_tests;
 #[cfg(test)]
 mod strip_tests;
 #[cfg(test)]

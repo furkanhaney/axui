@@ -224,7 +224,8 @@ impl Pane<'_> {
             Nest::Stack => {
                 self.hanging(|pane| pane.part(NONE, down, draw));
             }
-            Nest::Column(width) => {
+            Nest::Column(width, apart) => {
+                let gap = apart.map_or(gap, |apart| (gap.0, apart));
                 let column =
                     &|room: Rect, _: &[f32]| Flow::down(Rect { width, ..room }).spaced(gap);
                 self.hanging(|pane| {

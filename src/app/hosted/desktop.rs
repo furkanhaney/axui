@@ -2299,16 +2299,17 @@ impl Parts for egui::Ui {
         &mut self,
         height: f32,
         name: &str,
-        chosen: Option<bool>,
+        said: Said,
         menu: &[Item<'_>],
         draw: Draw<'_>,
     ) -> Handled {
         let size = Vec2::new(self.available_width(), height);
         let (rect, r) = self.allocate_exact_size(size, Sense::click());
         let on = self.is_enabled();
-        r.widget_info(|| match chosen {
-            Some(chosen) => WidgetInfo::selected(WidgetType::SelectableLabel, on, chosen, name),
-            None => WidgetInfo::labeled(WidgetType::Button, on, name),
+        r.widget_info(|| match said {
+            Said::Choice(is) => WidgetInfo::selected(WidgetType::SelectableLabel, on, is, name),
+            Said::Toggle(is) => WidgetInfo::selected(WidgetType::Checkbox, on, is, name),
+            Said::Button => WidgetInfo::labeled(WidgetType::Button, on, name),
         });
         let keys = self.input(|i| i.modifiers);
         let chosen = if menu.is_empty() {

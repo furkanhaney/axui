@@ -881,7 +881,12 @@ impl Ui<'_> {
     }
     /// Parts one under another in a column of fixed width.
     pub fn column(&mut self, width: f32, draw: impl FnOnce(&mut Ui<'_>)) {
-        self.nest(Nest::Column(width), draw);
+        self.nest(Nest::Column(width, None), draw);
+    }
+    /// [`Ui::column`] with `apart` between two parts instead of the page's own
+    /// [`Ui::row_gap`], as for rows that touch.
+    pub fn column_spaced(&mut self, width: f32, apart: f32, draw: impl FnOnce(&mut Ui<'_>)) {
+        self.nest(Nest::Column(width, Some(apart)), draw);
     }
     pub fn centered(&mut self, draw: impl FnOnce(&mut Ui<'_>)) {
         self.nest(Nest::Centered, draw);
@@ -1370,7 +1375,8 @@ impl Ui<'_> {
         menu: &[Item<'_>],
         draw: impl FnOnce(&mut Ui<'_>),
     ) -> Handled {
-        self.0.handle(height, name, None, menu, &mut once(draw))
+        self.0
+            .handle(height, name, Said::Button, menu, &mut once(draw))
     }
     /// A menu that drops from the button `draw` puts there, whatever kind it is.
     /// `draw` answers whether it was pressed. `id` tells the page's menus apart.
@@ -1431,7 +1437,21 @@ impl Ui<'_> {
         draw: impl FnOnce(&mut Ui<'_>),
     ) -> Handled {
         self.0
-            .handle(height, name, Some(chosen), menu, &mut once(draw))
+            .handle(height, name, Said::Choice(chosen), menu, &mut once(draw))
+    }
+    /// [`Ui::handle`] for a row or card that is `on` or off as a whole, such as
+    /// one of the things to include, with a field or a button of its own on it.
+    /// Show whether it is on in the painting; this only says it aloud.
+    pub fn handle_toggle(
+        &mut self,
+        height: f32,
+        name: &str,
+        on: bool,
+        menu: &[Item<'_>],
+        draw: impl FnOnce(&mut Ui<'_>),
+    ) -> Handled {
+        self.0
+            .handle(height, name, Said::Toggle(on), menu, &mut once(draw))
     }
     /// A part `height` tall that scrolls and stays at its end while more is
     /// added there, unless the person has scrolled up.

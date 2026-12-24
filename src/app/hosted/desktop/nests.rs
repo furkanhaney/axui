@@ -48,7 +48,7 @@ pub fn lay(ui: &mut egui::Ui, how: Nest<'_>, draw: Draw<'_>) {
         Nest::Stack => {
             ui.vertical(|ui| draw(ui));
         }
-        Nest::Column(width) => {
+        Nest::Column(width, apart) => {
             // egui learns how wide a nested part is only once it is drawn.
             let room = ui.available_rect_before_wrap();
             let begun = room.left() > ui.max_rect().left() + 0.5;
@@ -57,6 +57,9 @@ pub fn lay(ui: &mut egui::Ui, how: Nest<'_>, draw: Draw<'_>) {
             }
             ui.vertical(|ui| {
                 ui.set_width(width);
+                if let Some(apart) = apart {
+                    ui.spacing_mut().item_spacing.y = apart;
+                }
                 draw(ui);
             });
         }

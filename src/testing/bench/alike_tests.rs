@@ -708,8 +708,12 @@ fn a_tip_around_several_parts_is_told_of_a_group_around_them() {
         assert_ne!(around("Three").0, Role::Group);
         let three = (Role::Group, Some("Those three".to_owned()));
         assert!(["Four", "Five", "Six"].iter().all(|n| around(n) == three));
-        assert!(["Before", "After"].iter().all(|n| around(n).0 != Role::Group));
-        let one = nodes.iter().filter(|(_, n)| n.description() == Some("Those three"));
+        assert!(["Before", "After"]
+            .iter()
+            .all(|n| around(n).0 != Role::Group));
+        let one = nodes
+            .iter()
+            .filter(|(_, n)| n.description() == Some("Those three"));
         assert_eq!(one.count(), 1);
         let about = |name: &str| bench.part(name).about;
         assert_eq!((about("One"), about("Two")), (None, None));

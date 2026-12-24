@@ -1,6 +1,6 @@
 //! A picture that is worked on, on both backends.
 use super::tests::on_each;
-use super::{Bench, Mouse, Page};
+use super::{Bench, Kind, Mouse, Page};
 use crate::app::hosted::{Button, Find, Key, Opened, Place, Pull, Shortcut, Wording, Work};
 use crate::components::menu::{Item, MenuRow};
 use crate::surface::{Point, Rect};
@@ -404,5 +404,52 @@ fn parts_with_a_tip_go_on_to_the_next_line() {
         let [one, two, three] = ["One", "Two", "Three"].map(|name| bench.part(name).rect);
         assert_eq!((two.y, two.x), (one.y, one.right() + 6.0));
         assert_eq!((three.x, three.y), (one.x, one.bottom() + 6.0));
+    });
+}
+
+#[test]
+fn a_card_that_is_on_or_off_is_heard_so_and_keeps_its_own_button() {
+    on_each(|setup| {
+        let mut bench = setup().page((false, 0), |(on, copies), ctx| {
+            ctx.body(false, |ui| {
+                let card = ui.handle_toggle(60.0, "Include Fish", *on, &[], |ui| {
+                    ui.label("Fish");
+                    *copies += usize::from(ui.button(80.0, "Recolour"));
+                });
+                *on ^= card.clicked;
+            });
+        });
+        let card = |bench: &Bench<_>| {
+            let part = bench.part("Include Fish");
+            (part.kind, part.on)
+        };
+        assert_eq!(card(&bench), (Kind::Check, Some(false)));
+        bench.focus("Include Fish");
+        bench.key(Shortcut::Plain, Key::Space);
+        assert_eq!(card(&bench), (Kind::Check, Some(true)));
+        bench.press("Recolour");
+        assert_eq!(bench.app().state, (true, 1));
+    });
+}
+
+#[test]
+fn a_spaced_column_keeps_its_own_gap_and_the_page_its_own() {
+    on_each(|setup| {
+        let bench = setup().page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                ui.column_spaced(200.0, 0.0, |ui| {
+                    ui.button(80.0, "One");
+                    ui.button(80.0, "Two");
+                });
+                ui.column(200.0, |ui| {
+                    ui.button(80.0, "Three");
+                    ui.button(80.0, "Four");
+                });
+            });
+        });
+        let apart =
+            |above: &str, below: &str| bench.part(below).rect.y - bench.part(above).rect.bottom();
+        assert!(apart("One", "Two").abs() < 0.6, "{}", apart("One", "Two"));
+        assert!(apart("Three", "Four") > 2.0, "{}", apart("Three", "Four"));
     });
 }
