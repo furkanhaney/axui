@@ -1,7 +1,7 @@
 //! A surface of many triangles with a colour at each corner, in pixels: what a
 //! `Mesh` is prepared to once. Neighbours share an edge exactly, so none of
 //! its pixels is drawn twice or left out, and its edges are not softened.
-use super::raster::{blend, Area, Paint, Picture, Pixels};
+use super::raster::{blend, by_255, Area, Paint, Picture, Pixels};
 use std::sync::Arc;
 
 /// How finely corners are placed within a pixel.
@@ -44,9 +44,9 @@ impl Facets {
     /// Whether both draw the same. One a page keeps is known at once; one it
     /// makes anew each frame is compared.
     pub fn same(a: &Arc<Self>, b: &Arc<Self>) -> bool {
-        let bare = |facets: &Self| facets.picture.is_none();
+        let worn = |facets: &Self| facets.picture.as_ref().map(Arc::as_ptr);
         let alike = || a.triangles == b.triangles && a.corners == b.corners;
-        Arc::ptr_eq(a, b) || bare(a) && bare(b) && alike()
+        Arc::ptr_eq(a, b) || worn(a) == worn(b) && alike()
     }
 
     pub fn draw(&self, pixels: &mut Pixels, clip: Area, strength: u8) {
@@ -82,7 +82,6 @@ impl Facets {
         if area.is_empty() {
             return;
         }
-        let least = [(pb, pc), (pc, pa), (pa, pb)].map(|(a, b)| i64::from(!keeps(a, b)));
         let flat = a.paint == b.paint && b.paint == c.paint;
         let worn = self.picture.as_deref().map(|picture| {
             let ((ax, ay), (bx, by), (cx, cy)) = (a.on, b.on, c.on);
@@ -93,40 +92,131 @@ impl Facets {
             (picture, size, picture.crisp && by <= 1.0)
         });
         let middle = |v: i32| i64::from(v) * FINE as i64 + FINE as i64 / 2;
+        let corner = (middle(area.left), middle(area.top));
+        let whole = whole as f32;
+        let mut edges = [(pb, pc), (pc, pa), (pa, pb)].map(|(a, b)| Edge::new(a, b, corner));
         for y in area.top..area.bottom {
-            let row = pixels.row(y, area.left, area.right);
-            for (x, pixel) in (area.left..).zip(row) {
-                let p = (middle(x), middle(y));
-                let (wa, wb, wc) = (side(pb, pc, p), side(pc, pa, p), side(pa, pb, p));
-                if wa < least[0] || wb < least[1] || wc < least[2] {
+            // The part of the row that is within all three edges.
+            let (mut from, mut to) = (0, i64::from(area.right - area.left));
+            for edge in &edges {
+                (from, to) = edge.keep(from, to);
+            }
+            let mut inside = edges.each_ref().map(|edge| edge.start + edge.along * from);
+            let along = edges.each_ref().map(|edge| edge.along);
+            edges.iter_mut().for_each(Edge::down);
+            if from >= to {
+                continue;
+            }
+            let row = pixels.row(y, area.left + from as i32, area.left + to as i32);
+            if flat && worn.is_none() {
+                for pixel in row {
+                    blend(pixel, a.paint, u32::from(strength));
+                }
+                continue;
+            }
+            for pixel in row {
+                let share = inside.map(|w| w as f32 / whole);
+                for (inside, along) in inside.iter_mut().zip(along) {
+                    *inside += along;
+                }
+                let mix = |a: f32, b: f32, c: f32| share[0] * a + share[1] * b + share[2] * c;
+                let own = worn.map(|(picture, size, squares)| {
+                    let u = mix(a.on.0, b.on.0, c.on.0) * size;
+                    let v = mix(a.on.1, b.on.1, c.on.1) * size;
+                    picture.at(u, v, squares)
+                });
+                // Most of a mask is clear.
+                if own.is_some_and(|own| own[3] == 0) {
                     continue;
                 }
-                let share = [wa, wb, wc].map(|w| w as f32 / whole as f32);
-                let mix = |f: &dyn Fn(&Corner) -> f32| {
-                    share[0] * f(&a) + share[1] * f(&b) + share[2] * f(&c)
-                };
                 let mut paint = if flat {
                     a.paint
                 } else {
                     // A corner nothing shows at lends the others none of its
                     // colour.
                     let strong = |c: &Corner| f32::from(c.paint[3]);
-                    let whole = mix(&strong);
-                    let part = |i: usize| mix(&|c| f32::from(c.paint[i]) * strong(c));
+                    let whole = mix(strong(&a), strong(&b), strong(&c));
+                    let part = |c: &Corner, i: usize| f32::from(c.paint[i]) * strong(c);
                     [0, 1, 2, 3].map(|i| match i {
                         3 => whole.round() as u8,
-                        i => (part(i) / whole.max(f32::EPSILON)).round() as u8,
+                        i => {
+                            let mixed = mix(part(&a, i), part(&b, i), part(&c, i));
+                            (mixed / whole.max(f32::EPSILON)).round() as u8
+                        }
                     })
                 };
-                if let Some((picture, size, squares)) = worn {
-                    let (u, v) = (mix(&|c| c.on.0) * size, mix(&|c| c.on.1) * size);
-                    let own = picture.at(u, v, squares);
+                if let Some(own) = own {
                     for (tint, own) in paint.iter_mut().zip(own) {
-                        *tint = ((u16::from(*tint) * u16::from(own) + 127) / 255) as u8;
+                        *tint = by_255(u32::from(*tint) * u32::from(own)) as u8;
                     }
                 }
                 blend(pixel, paint, u32::from(strength));
             }
+        }
+    }
+}
+
+/// An edge as the rows go down it: from which pixel of a row on, or up to which,
+/// that row is on the triangle's side. It takes one division for all of them.
+struct Edge {
+    /// How far the first pixel of the row is on that side.
+    start: i64,
+    /// What that grows by for a pixel to the right, and for a row.
+    along: i64,
+    step: i64,
+    /// `n / |along|` and what is left of it, where the edge is `n` away.
+    turns: i64,
+    rest: i64,
+    turns_step: i64,
+    rest_step: i64,
+    keeps: bool,
+}
+impl Edge {
+    /// The side the edge from `a` to `b` has the triangle on, with rows that
+    /// begin at `corner`.
+    fn new(a: Fixed, b: Fixed, corner: Fixed) -> Self {
+        let one = FINE as i64;
+        let start = side(a, b, corner);
+        let along = -(b.1 - a.1) * one;
+        let step = (b.0 - a.0) * one;
+        let keeps = keeps(a, b);
+        let least = i64::from(!keeps);
+        // To the right it gets nearer the edge or farther from it.
+        let (away, away_step) = if along > 0 {
+            (least - start + along - 1, -step)
+        } else {
+            (start - least, step)
+        };
+        let by = along.abs().max(1);
+        Self {
+            start,
+            along,
+            step,
+            turns: away.div_euclid(by),
+            rest: away.rem_euclid(by),
+            turns_step: away_step.div_euclid(by),
+            rest_step: away_step.rem_euclid(by),
+            keeps,
+        }
+    }
+    /// What it leaves of the pixels `from` up to `to` of the row.
+    fn keep(&self, from: i64, to: i64) -> (i64, i64) {
+        match self.along {
+            0 if self.start < i64::from(!self.keeps) => (from, from),
+            0 => (from, to),
+            1.. => (from.max(self.turns), to),
+            _ => (from, to.min(self.turns + 1)),
+        }
+    }
+    /// Goes on to the next row.
+    fn down(&mut self) {
+        self.start += self.step;
+        self.turns += self.turns_step;
+        self.rest += self.rest_step;
+        let by = self.along.abs().max(1);
+        if self.rest >= by {
+            self.rest -= by;
+            self.turns += 1;
         }
     }
 }

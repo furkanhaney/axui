@@ -123,6 +123,8 @@ enum Act {
     /// The pointer left the window.
     Leave,
     Button(Mouse, bool),
+    /// A finger comes down here, or is taken away.
+    Finger(Point, bool),
     /// In points, the way the content moves.
     Wheel(f32, f32),
     Key(Key, bool),
@@ -589,6 +591,28 @@ impl<A> Bench<A> {
             self.act(Act::Button(Mouse::Main, down));
         }
         self.settle();
+    }
+    /// Touches the screen and takes the finger away after so many seconds. One
+    /// that stays put a while is the secondary button.
+    pub fn touch(&mut self, at: Point, seconds: f64) {
+        self.act(Act::Finger(at, true));
+        // As often as a page is drawn that waits for it.
+        for _ in 0..(seconds / 0.1).round() as usize {
+            self.step_after(0.1);
+        }
+        self.acts([Act::Finger(at, false)]);
+    }
+    /// Puts a finger on the screen and leaves it there.
+    #[cfg(test)]
+    fn touch_down(&mut self, at: Point) {
+        self.act(Act::Finger(at, true));
+    }
+    /// A long touch on a machine too busy to draw meanwhile.
+    #[cfg(test)]
+    fn touch_late(&mut self, at: Point) {
+        self.touch_down(at);
+        self.now += 2.0;
+        self.acts([Act::Finger(at, false)]);
     }
     /// Rests the pointer at a place.
     pub fn point_at(&mut self, at: Point) {

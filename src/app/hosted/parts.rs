@@ -3,7 +3,7 @@
 use super::backend::{Amount, Look, Quantity, Reading, Said, Seek, Spot};
 use super::KeyMove;
 use super::{
-    once, Choice, Context, Control, Field, FieldResponse, Image, Mesh, Nest, Panel, Ui, Words,
+    once, Choice, Context, Control, Field, FieldResponse, Image, Laid, Mesh, Nest, Panel, Ui, Words,
 };
 use crate::components::chart::ChartSpec;
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -615,7 +615,8 @@ impl Context<'_> {
         self.0.typing()
     }
     /// Whether the keyboard's focus is on a button or the like. Enter and Space
-    /// are then that control's, so a page that uses them itself should not.
+    /// are then that control's, so a page that uses them itself should not. A
+    /// picture that takes the pointer has no use for them, so it is not one.
     pub fn control_focused(&self) -> bool {
         self.0.control_focused()
     }
@@ -638,6 +639,12 @@ impl Context<'_> {
     /// An action bar holding only a search for the page's content.
     pub fn search_bar(&self, id: &str, query: &mut String, label: &str) {
         self.0.search_bar(id, query, label);
+    }
+    /// How many pixels an [`Image`] may have across or down and still be shown
+    /// whole. A larger one is shown smaller, so a page that wants every pixel
+    /// of it cuts it up. A host without such a limit says `usize::MAX`.
+    pub fn image_side(&self) -> usize {
+        self.0.image_side()
     }
     /// The width of the whole page, to choose between layouts.
     pub fn width(&self) -> f32 {
@@ -1046,6 +1053,11 @@ impl Ui<'_> {
     /// [`Ui::image_part_at`] with round corners.
     pub fn image_rounded_at(&mut self, rect: Rect, image: &Image, part: Rect, radius: f32) {
         self.0.image_at(rect, image, part, radius);
+    }
+    /// [`Ui::image_part_at`] turned, mirrored or seen through, such as a page
+    /// that was scanned on its side or a mask over a photograph.
+    pub fn image_laid_at(&mut self, rect: Rect, image: &Image, laid: Laid) {
+        self.0.image_laid_at(rect, image, laid);
     }
     /// Shows what the app drew on the graphics device, filling `rect`.
     #[cfg(feature = "wgpu")]

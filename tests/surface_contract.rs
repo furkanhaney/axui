@@ -167,6 +167,27 @@ mod desktop {
     }
 
     #[test]
+    fn rectangles_are_made_from_any_two_corners_and_overlap_where_both_are() {
+        let rect = Rect::between(Point::new(9., 2.), Point::new(4., 8.));
+        let (x, y, width, height) = (4., 2., 5., 6.);
+        assert_eq!(
+            rect,
+            Rect {
+                x,
+                y,
+                width,
+                height
+            }
+        );
+        let other = Rect::between(Point::new(7., 0.), Point::new(20., 5.));
+        let shared = Rect::between(Point::new(7., 2.), Point::new(9., 5.));
+        assert_eq!(rect.overlap(other), Some(shared));
+        assert_eq!(other.overlap(rect), Some(shared));
+        let beside = Rect::between(Point::new(9., 2.), Point::new(12., 8.));
+        assert_eq!(rect.overlap(beside), None);
+    }
+
+    #[test]
     fn a_click_activates_once_and_a_disabled_page_never_does() {
         let b = Pos2::new(180., 50.);
         let click = || vec![button(b, true), Vec::new(), button(b, false), Vec::new()];

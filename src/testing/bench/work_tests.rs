@@ -103,6 +103,164 @@ fn a_click_is_where_the_button_went_down_and_no_pull() {
 }
 
 #[test]
+fn a_button_is_held_until_it_is_let_go_wherever_it_goes() {
+    each(|bench| {
+        for (mouse, button) in BUTTONS {
+            bench.point_at(AT);
+            let held = |bench: &Bench<Page<Told>>| {
+                let last = bench.app().state.works.last().expect("a frame");
+                last.held
+            };
+            assert_eq!(held(bench), None);
+            bench.hold(mouse);
+            assert_eq!(held(bench), Some((button, AT)));
+            let away = Point::new(600.0, 100.0);
+            bench.point_at(away);
+            assert_eq!(held(bench), Some((button, away)));
+            bench.let_go(mouse);
+            assert_eq!(held(bench), None);
+        }
+        // One that went down beside it is not held on it.
+        bench.app_mut().state.works.clear();
+        bench.point_at(Point::new(600.0, 400.0));
+        bench.hold(Mouse::Main);
+        bench.point_at(AT);
+        bench.let_go(Mouse::Main);
+        assert!(bench.app().state.works.iter().all(|w| w.held.is_none()));
+    });
+}
+
+#[test]
+fn a_finger_that_stays_put_is_the_secondary_button_and_nothing_else() {
+    each(|bench| {
+        let told = |bench: &mut Bench<Page<Told>>, seconds| {
+            bench.app_mut().state.works.clear();
+            bench.touch(AT, seconds);
+            let told = &bench.app().state;
+            (told.clicks(), told.pulls())
+        };
+        assert_eq!(told(bench, 0.3), (vec![(Button::Primary, AT)], vec![]));
+        assert_eq!(told(bench, 1.5), (vec![(Button::Secondary, AT)], vec![]));
+        // It clicked while the finger was still down, and held nothing then.
+        let works = &bench.app().state.works;
+        let click = works.iter().position(|w| w.clicked.is_some());
+        let click = click.expect("a click");
+        assert!(works.len() - click > 4, "{click} of {}", works.len());
+        assert!(works[click..].iter().all(|w| w.held.is_none()));
+        assert!(works.iter().filter(|w| w.double_clicked).count() == 0);
+        // Up before a frame could tell that it stayed: still no first button.
+        bench.app_mut().state.works.clear();
+        bench.touch_late(AT);
+        assert_eq!(bench.app().state.clicks(), [(Button::Secondary, AT)]);
+        // A slow mouse is no finger.
+        bench.app_mut().state.works.clear();
+        bench.point_at(AT);
+        bench.hold(Mouse::Main);
+        bench.steps(8);
+        bench.let_go(Mouse::Main);
+        assert_eq!(bench.app().state.clicks(), [(Button::Primary, AT)]);
+        // Nor is a finger that went somewhere a click of any kind.
+        bench.app_mut().state.works.clear();
+        bench.at_once(|bench| bench.touch_down(AT));
+        bench.point_at(AT.offset(60.0, 0.0));
+        bench.steps(8);
+        bench.let_go(Mouse::Main);
+        assert_eq!(bench.app().state.clicks(), []);
+        assert_eq!(
+            bench
+                .app()
+                .state
+                .pulls()
+                .iter()
+                .filter(|p| p.let_go)
+                .count(),
+            1
+        );
+    });
+}
+
+#[test]
+fn a_board_with_the_keyboard_has_no_use_for_enter() {
+    on_each(|setup| {
+        let mut bench = setup().page((false, false), |told: &mut (bool, bool), ctx| {
+            ctx.body(false, |ui| {
+                ui.work_target(BOARD, "Board");
+                ui.space(280.0);
+                told.1 = ui.button(80.0, "Go");
+            });
+            told.0 = ctx.control_focused();
+        });
+        bench.focus("Board");
+        assert!(bench.part("Board").focused && !bench.app().state.0);
+        bench.focus("Go");
+        assert!(bench.app().state.0);
+    });
+}
+
+#[test]
+fn a_line_too_long_for_its_room_ends_in_an_ellipsis() {
+    use crate::surface::{Ink, Pictures as _, Side, Style};
+    const LONG: &str = "Quite a long name for so small a picture";
+    on_each(|setup| {
+        let bench = setup().page(0.0, |whole: &mut f32, ctx| {
+            ctx.body(false, |ui| {
+                ui.paint(BOARD, &mut |canvas| {
+                    let ink = Ink::STRONG;
+                    *whole = canvas.measure(Style::Body, LONG).0;
+                    let mut cut = |y, side, width| {
+                        let sides = (side, Side::Middle);
+                        let at = Point::new(180.0, y);
+                        canvas.write_cut(at, sides, Style::Body, width, LONG, ink);
+                    };
+                    cut(60.0, Side::Start, 100.0);
+                    cut(100.0, Side::Middle, 100.0);
+                    cut(140.0, Side::End, 100.0);
+                    cut(180.0, Side::Start, 900.0);
+                });
+            });
+        });
+        let drawn = bench.drawn();
+        assert_eq!(drawn.len(), 4);
+        for (line, left) in drawn.iter().zip([180.0, 130.0, 80.0]) {
+            assert!(line.words.starts_with("Quite"), "{line:?}");
+            let (rect, right) = (line.rect, left + 100.0);
+            assert!(rect.x >= left - 1.0 && rect.right() <= right + 1.0);
+            assert!(rect.width > 70.0, "{line:?}");
+        }
+        assert!((drawn[3].rect.width - bench.app().state).abs() < 2.0);
+    });
+}
+
+#[test]
+fn an_image_handed_over_is_shown_on_every_frame() {
+    use crate::app::hosted::{Image, Laid};
+    on_each(|setup| {
+        let image = Image::new(4, 2, vec![255; 32]).expect("it fits");
+        let mut bench = setup().page(image.handed_over(), |image, ctx| {
+            assert!(ctx.image_side() >= 1024);
+            ctx.copy_image(image);
+            ctx.body(false, |ui| {
+                ui.image_at(BOARD, image);
+                let laid = Laid {
+                    turns: 1,
+                    opacity: 90,
+                    ..Laid::default()
+                };
+                ui.image_laid_at(BOARD.inset(20.0), image, laid);
+            });
+        });
+        let was = bench.pictures().to_vec();
+        assert_eq!(was.len(), 2);
+        assert!(was[0].is(&was[1]) && was[1].rect == BOARD.inset(20.0));
+        assert!(bench.app_mut().state.set(1, 1, vec![9; 4]));
+        bench.settle();
+        assert_eq!(bench.pictures().len(), 2);
+        assert!(bench.app().state.pixels().is_empty());
+        assert!(bench.copied_image().is_none());
+    });
+}
+
+#[test]
 fn the_wheel_turns_or_zooms_and_a_board_switched_off_hears_nothing() {
     each(|bench| {
         bench.point_at(AT);

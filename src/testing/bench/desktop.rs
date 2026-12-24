@@ -147,6 +147,32 @@ impl Desktop {
                 pressed,
                 modifiers,
             },
+            Act::Finger(at, down) => {
+                // A window tells of a finger, and of the pointer it stands for.
+                self.pointer = egui::pos2(at.x, at.y);
+                let pos = self.pointer;
+                input.events.push(egui::Event::Touch {
+                    device_id: egui::TouchDeviceId(0),
+                    id: egui::TouchId(0),
+                    phase: if down {
+                        egui::TouchPhase::Start
+                    } else {
+                        egui::TouchPhase::End
+                    },
+                    pos,
+                    force: None,
+                });
+                input.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: down,
+                    modifiers,
+                });
+                if down {
+                    return;
+                }
+                egui::Event::PointerGone
+            }
             Act::Wheel(x, y) => egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(x, y),

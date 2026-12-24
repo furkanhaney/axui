@@ -35,8 +35,8 @@ use crate::app::hosted::backend::{
 };
 use crate::app::hosted::{
     Captured, Caret, Charted, Chip, Choice, Colours, Cursor, Divider, Document, Embedded,
-    FieldResponse, Ground, Handled, Image, Landing, Mesh, Opened, Passage, Piece, Row, Slid, Span,
-    SplitPressed, SplitTool, Sweep, Touched, Trace, Waker, Work,
+    FieldResponse, Ground, Handled, Image, Laid, Landing, Mesh, Opened, Passage, Piece, Row, Slid,
+    Span, SplitPressed, SplitTool, Sweep, Touched, Trace, Waker, Work,
 };
 use crate::components::chart::{ChartSpec, Mode};
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -222,6 +222,9 @@ impl Parts for Pane<'_> {
     }
     fn image_at(&mut self, rect: Rect, image: &Image, part: Rect, radius: f32) {
         pictures::image(self, rect, image, part, radius);
+    }
+    fn image_laid_at(&mut self, rect: Rect, image: &Image, laid: Laid) {
+        pictures::laid(self, rect, image, laid);
     }
     fn mesh(&mut self, within: Rect, mesh: &Mesh, wearing: Option<&Image>) {
         pictures::mesh(self, within, mesh, wearing);

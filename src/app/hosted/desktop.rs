@@ -7,7 +7,7 @@ use super::backend::{
 use super::{
     App, Button, By, Captured, Caret, Charted, Choice, Colours, Context, Cursor, Divider, Document,
     Edge, Embedded, Entry, FieldResponse, Given, Ground, Handled, Held, Host, Image, Input, Key,
-    KeyMove, Landing, Load, Mesh, Notice, OpenTab, Opened, Passage, Piece, Place, Row, Saved,
+    KeyMove, Laid, Landing, Load, Mesh, Notice, OpenTab, Opened, Passage, Piece, Place, Row, Saved,
     Shortcut, Span, Strip, Sweep, Taken, Thing, Touched, Trace, Typed, Ui, Waker, Work,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
@@ -40,11 +40,14 @@ use crate::components::{ActionBar, DialogFooter, Sidebar, ToolbarActionKind};
 use crate::design::file_icons::FileMark;
 use crate::design::geometry::{Pad, Radius};
 use crate::design::icons::{self, logical, Icon};
+use crate::design::pixels;
 use crate::design::{palette, theme::Theme, typography, typography::Token};
 use crate::surface::{Canvas, Grab, Ink, Pictures, Point, Pointer, Press, Readout, Rect};
 use crate::surface::{Side, Stroke, Surface, Tile, Tone};
 use crate::text::strings::Lang;
+use egui::emath::GuiRounding;
 use egui::{Margin, Sense, Vec2, WidgetInfo, WidgetType};
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -623,6 +626,9 @@ impl Page for egui::Context {
     fn width(&self) -> f32 {
         self.content_rect().width()
     }
+    fn image_side(&self) -> usize {
+        self.input(|i| i.max_texture_side)
+    }
     fn focused(&self) -> bool {
         self.input(|i| i.focused)
     }
@@ -637,7 +643,10 @@ impl Page for egui::Context {
         egui::Context::copy_text(self, value);
     }
     fn copy_image(&self, image: &Image) {
-        egui::Context::copy_image(self, color_image(image));
+        // One that was handed over has none.
+        if !image.pixels().is_empty() {
+            egui::Context::copy_image(self, color_image(image));
+        }
     }
     fn typing(&self) -> bool {
         self.memory(egui::Memory::focused)
@@ -651,7 +660,8 @@ impl Page for egui::Context {
         });
     }
     fn control_focused(&self) -> bool {
-        self.memory(egui::Memory::focused).is_some() && !Page::typing(self)
+        let focused = self.memory(egui::Memory::focused).is_some();
+        focused && !Page::typing(self) && !target::focused(self)
     }
     fn consume(&self, modifier: Shortcut, key: Key) -> bool {
         use egui::Modifiers as M;
@@ -1089,7 +1099,7 @@ fn on_rail<'a>(tabs: &[OpenTab<'a>]) -> Vec<HorizontalTab<'a>> {
 /// The toolkit's own copy of an image, made or renewed if need be.
 fn color_image(image: &Image) -> egui::ColorImage {
     let (width, height) = image.size();
-    egui::ColorImage::from_rgba_unmultiplied([width, height], image.pixels())
+    pixels::color_image_auto(width, height, image.pixels())
 }
 /// The size `image` has when all of it is as large as fits in `room`.
 fn fitted(image: &Image, room: Vec2) -> Vec2 {
@@ -1120,8 +1130,11 @@ fn texture_of(ctx: &egui::Context, image: &Image) -> egui::TextureHandle {
         Some((_, texture)) => texture,
         None => {
             let most = ctx.input(|i| i.max_texture_side);
-            let (size, pixels) = image.within(most);
-            let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
+            let ([width, height], pixels) = image.within(most);
+            let pixels = match pixels {
+                Cow::Owned(own) => pixels::color_image_from_opaque_rgba_vec(width, height, own),
+                Cow::Borrowed(app) => pixels::color_image_auto(width, height, app),
+            };
             let options = if image.is_crisp() {
                 egui::TextureOptions {
                     magnification: egui::TextureFilter::Nearest,
@@ -1587,6 +1600,23 @@ impl Parts for egui::Ui {
         let shape = egui::epaint::RectShape::filled(native(rect), radius, tint);
         self.painter()
             .add(shape.with_texture(texture.id(), native(part)));
+    }
+    fn image_laid_at(&mut self, rect: Rect, image: &Image, laid: Laid) {
+        let texture = texture_of(self.ctx(), image);
+        // On whole pixels, as the toolkit puts a rectangle.
+        let place = native(rect).round_to_pixels(self.pixels_per_point());
+        let mut mesh = egui::Mesh::with_texture(texture.id());
+        let opacity = laid.opacity;
+        for corner in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: place.lerp_inside(egui::Vec2::from(corner)),
+                uv: laid.shows(corner).into(),
+                color: egui::Color32::from_white_alpha(opacity),
+            });
+        }
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        self.painter().add(mesh);
     }
     fn reveal(&mut self, rect: Rect) {
         self.scroll_to_rect(native(rect), Some(egui::Align::Center));

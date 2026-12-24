@@ -5,9 +5,9 @@ use super::cards;
 use super::colors;
 use super::facets::{Corner, Facets};
 use super::pane::Pane;
-use super::raster::{around, Picture};
+use super::raster::{around, Picture, View};
 use crate::app::hosted::backend::{Said, Spot};
-use crate::app::hosted::{Image, Mesh};
+use crate::app::hosted::{Image, Laid, Mesh};
 use crate::components::no_thumbnails;
 use crate::design::geometry::Radius;
 use crate::design::{palette, typography::Token};
@@ -29,7 +29,7 @@ fn picture_of(image: &Image) -> Arc<Picture> {
     });
     known.unwrap_or_else(|| {
         let (width, height) = image.size();
-        let mut picture = Picture::new(width, height, image.pixels().to_vec());
+        let mut picture = Picture::new(width, height, image.hand_over().into_owned());
         picture.crisp = image.is_crisp();
         picture.reduced = image.is_reduced();
         let picture = Arc::new(picture);
@@ -40,6 +40,17 @@ fn picture_of(image: &Image) -> Arc<Picture> {
 
 pub fn image(pane: &Pane<'_>, rect: Rect, image: &Image, part: Rect, radius: f32) {
     pane.brush().picture(rect, picture_of(image), part, radius);
+}
+pub fn laid(pane: &Pane<'_>, rect: Rect, image: &Image, laid: Laid) {
+    let mut brush = pane.brush();
+    brush.strength *= f32::from(laid.opacity) / 255.0;
+    let [from, right, below] = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)].map(|at| laid.shows(at));
+    let view = View {
+        from,
+        across: (right.0 - from.0, right.1 - from.1),
+        down: (below.0 - from.0, below.1 - from.1),
+    };
+    brush.viewed(rect, picture_of(image), view, 0.0);
 }
 
 /// The size of all of `image` when it is as large as fits in `room`.

@@ -212,6 +212,19 @@ impl Canvas for Painting {
     ) {
         token(style).paint_scaled(&self.0, at(point), anchor(sides), text, color(ink), scale);
     }
+    fn write_cut(
+        &mut self,
+        point: Point,
+        sides: (Side, Side),
+        style: Style,
+        width: f32,
+        text: &str,
+        ink: Ink,
+    ) {
+        let line = token(style).layout_wrapped(&self.0, text, color(ink), width, 1);
+        let place = anchor(sides).anchor_size(at(point), line.size());
+        self.0.galley(place.min, line, color(ink));
+    }
     fn measure_scaled(&mut self, style: Style, scale: f32, text: &str) -> (f32, f32) {
         let ink = egui::Color32::PLACEHOLDER;
         let line = token(style).scaled_galley(&self.0, text, ink, scale);

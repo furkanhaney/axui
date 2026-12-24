@@ -53,6 +53,29 @@ impl Rect {
             height,
         }
     }
+    /// The rectangle with these for opposite corners, whichever two they are,
+    /// such as where a drag began and where it is now.
+    pub fn between(one: Point, other: Point) -> Rect {
+        let (x, y) = (one.x.min(other.x), one.y.min(other.y));
+        Rect {
+            x,
+            y,
+            width: one.x.max(other.x) - x,
+            height: one.y.max(other.y) - y,
+        }
+    }
+    /// What both cover, if that is any more than an edge.
+    pub fn overlap(&self, other: Rect) -> Option<Rect> {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let width = self.right().min(other.right()) - x;
+        let height = self.bottom().min(other.bottom()) - y;
+        (width > 0.0 && height > 0.0).then_some(Rect {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
     pub fn right(&self) -> f32 {
         self.x + self.width
     }
@@ -330,7 +353,8 @@ pub trait Canvas {
     fn line(&mut self, from: Point, to: Point, width: f32, ink: Ink);
     /// A filled shape with no dents: its corners in order, either way round.
     fn shape(&mut self, corners: &[Point], ink: Ink);
-    /// The edge of a [`Canvas::shape`], `width` thick, half of it outside.
+    /// The edge of a shape, `width` thick, half of it outside. The shape may
+    /// have dents, unlike a [`Canvas::shape`].
     fn shape_edge(&mut self, corners: &[Point], width: f32, ink: Ink);
     /// One line of plain text, `size` points tall, centred on a point.
     fn text(&mut self, center: Point, size: f32, text: &str, ink: Ink);
@@ -352,6 +376,36 @@ pub trait Canvas {
         text: &str,
         ink: Ink,
     );
+    /// [`Canvas::write`] at the usual size, cut with an ellipsis if it is wider
+    /// than `width`. A host that cannot do that cuts it off where `width` ends.
+    fn write_cut(
+        &mut self,
+        at: Point,
+        sides: (Side, Side),
+        style: Style,
+        width: f32,
+        text: &str,
+        ink: Ink,
+    ) {
+        let (wide, _) = self.measure(style, text);
+        if wide <= width {
+            return self.write(at, sides, style, 1.0, text, ink);
+        }
+        let left = match sides.0 {
+            Side::Start => at.x,
+            Side::Middle => at.x - width / 2.0,
+            Side::End => at.x - width,
+        };
+        let room = Rect {
+            x: left,
+            width,
+            ..self.bounds()
+        };
+        let start = Point::new(left, at.y);
+        self.within(room, &mut |canvas| {
+            canvas.write(start, (Side::Start, sides.1), style, 1.0, text, ink);
+        });
+    }
     /// The width and height one line takes in a style at its usual size.
     fn measure(&mut self, style: Style, text: &str) -> (f32, f32) {
         self.measure_scaled(style, 1.0, text)
