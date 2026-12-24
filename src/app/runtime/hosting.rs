@@ -4,7 +4,7 @@
 //! supplies real registrations, selects a page, and calls its normal KitApp API.
 
 use super::{AppSpec, Harness, KitApp, Renderer};
-use crate::app::hosted::{self, Maker, Registration};
+use crate::app::hosted::{self, Host, Maker, Registration, Shelf};
 use eframe::Storage as _;
 use std::ffi::OsString;
 
@@ -100,6 +100,7 @@ pub struct HostedApp {
     spec: AppSpec,
     inner: Box<dyn KitApp>,
     legacy_values: Vec<(String, String)>,
+    shelf: Shelf,
 }
 
 impl HostedApp {
@@ -135,13 +136,17 @@ impl HostedApp {
                     }],
                 ));
         }
-        Self::enter(registration, creation.storage, |storage| {
+        let waker = hosted::waker_of(&creation.egui_ctx);
+        let shelf = Shelf::of(&registration.spec, &harness, waker);
+        Self::enter(registration, shelf.clone(), creation.storage, |storage| {
             let host = HostContext { creation, storage };
             match registration.create {
                 Maker::Toolkit(create) => create(host, harness, args),
-                Maker::Neutral(create) => {
-                    Ok(hosted::listed(create(&(&host).into(), harness, args)?))
-                }
+                Maker::Neutral(create) => Ok(hosted::listed(create(
+                    &Host::with(&host, shelf),
+                    harness,
+                    args,
+                )?)),
             }
         })
     }
@@ -150,6 +155,7 @@ impl HostedApp {
     /// its own name, and its palettes installed (ids of its own).
     pub(in crate::app) fn enter(
         registration: Registration,
+        shelf: Shelf,
         storage: Option<&dyn eframe::Storage>,
         make: impl FnOnce(Option<&dyn eframe::Storage>) -> Result<Box<dyn KitApp>, String>,
     ) -> Result<Self, String> {
@@ -186,6 +192,7 @@ impl HostedApp {
             spec: registration.spec,
             inner,
             legacy_values,
+            shelf,
         })
     }
 
@@ -245,9 +252,11 @@ impl eframe::App for HostedApp {
         self.inner.save(&mut namespace);
         storage.set_string(&migration_key(self.spec.app_id), "v1".into());
         self.legacy_values.clear();
+        self.shelf.finish();
     }
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         self.inner.on_exit(gl);
+        self.shelf.finish();
     }
     fn auto_save_interval(&self) -> std::time::Duration {
         self.inner.auto_save_interval()
@@ -360,7 +369,7 @@ impl KitApp for HostedApp {
         self.inner.on_titlebar_search(value, submitted);
     }
     fn dirty(&self) -> bool {
-        self.inner.dirty()
+        self.inner.dirty() || self.shelf.unsaved()
     }
     fn mark(&self) -> crate::components::titlebar::Mark<'_> {
         self.inner.mark()

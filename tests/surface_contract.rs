@@ -3050,7 +3050,7 @@ mod desktop {
         let guest = Host::from(&context)
             .admit(registration, Harness::default(), Vec::new())
             .expect("a guest");
-        let mut outer = Hosted(Outer {
+        let mut outer = Hosted::new(Outer {
             guest,
             picked: None,
         });
@@ -3127,7 +3127,7 @@ mod desktop {
                 Vec::new(),
             )
             .expect("a guest");
-        let mut outer = Hosted(Outer {
+        let mut outer = Hosted::new(Outer {
             guest,
             asked: 0,
             stays: false,

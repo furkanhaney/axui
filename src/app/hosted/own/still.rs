@@ -5,7 +5,7 @@ use super::guests::{self, Here, Lodger, Starting, Stored, Values};
 use super::shell::{self, Shell};
 use super::text::Text;
 use crate::app::hosted::backend::Resident;
-use crate::app::hosted::{App, Context, Host, Registration, Saved, Waker};
+use crate::app::hosted::{App, Context, Host, Registration, Saved, Shelf, Waker};
 use crate::app::prefs::Store;
 use crate::app::runtime::{AppSpec, Harness};
 use crate::components::menu::Menu;
@@ -45,6 +45,7 @@ pub trait Runs<A> {
 struct Alone<A> {
     app: A,
     shell: Option<Shell>,
+    shelf: Shelf,
 }
 impl<A: App> Runs<A> for Alone<A> {
     fn draw(&mut self, core: &Core) {
@@ -71,6 +72,7 @@ impl<A: App> Runs<A> for Alone<A> {
     }
     fn exit(&mut self) {
         self.app.on_exit();
+        self.shelf.finish();
     }
     fn app(&self) -> &A {
         &self.app
@@ -80,6 +82,7 @@ impl<A: App> Runs<A> for Alone<A> {
     }
     fn save(&mut self, values: &mut Kept) {
         guests::save(&mut self.app, values);
+        self.shelf.finish();
     }
     fn menus(&self) -> Vec<Menu<'_>> {
         self.app.menus()
@@ -88,7 +91,7 @@ impl<A: App> Runs<A> for Alone<A> {
         self.app.on_menu(id);
     }
     fn dirty(&self) -> bool {
-        self.app.dirty()
+        self.app.dirty() || self.shelf.unsaved()
     }
     fn mark(&self) -> Option<Icon> {
         match self.app.draw_mark() {
@@ -172,15 +175,22 @@ impl<A> Still<A> {
         for face in window.map_or(&[][..], |spec| spec.fonts) {
             core.with(|s| s.text.add_face(face.family, face.bytes.to_vec()));
         }
-        let app = make(&Host(&Starting {
+        let spec = window.unwrap_or_default();
+        let shelf = Shelf::of(&spec, &Harness::default(), core.waker.clone());
+        let start = Starting {
             core: &core,
             values: &Stored(&saved),
-        }));
+        };
+        let app = make(&Host(&start, shelf.clone()));
         // The bar follows none of the person's settings.
-        let shell = window.map(|spec| Shell::new(spec, Store::ephemeral(fleet_schema()), true));
+        let shell = window.map(|spec| {
+            let mut shell = Shell::new(spec, Store::ephemeral(fleet_schema()), true);
+            shell.shelf = Some(shelf.clone());
+            shell
+        });
         Self {
             core,
-            inside: Box::new(Alone { app, shell }),
+            inside: Box::new(Alone { app, shell, shelf }),
             kept: saved,
         }
     }

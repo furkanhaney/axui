@@ -7,7 +7,7 @@
 use super::core::{Core, Remembered, State};
 use crate::app::hosted::backend::{Keep, Resident, Start, Window};
 use crate::app::hosted::desktop::Through;
-use crate::app::hosted::{listed, App, Context, Host, Maker, Registration, Saved};
+use crate::app::hosted::{listed, App, Context, Host, Maker, Registration, Saved, Shelf};
 use crate::app::runtime::hosting::{create_unseen, HostedApp};
 use crate::app::runtime::{Harness, KitApp, Renderer};
 use crate::components::menu::Menu;
@@ -59,12 +59,11 @@ impl Starting<'_> {
             let bytes = face.bytes.to_vec();
             self.core.with(|s| s.text.add_face(face.family, bytes));
         }
+        let shelf = Shelf::of(&spec, &harness, self.core.waker.clone());
         let mut memory = Remembered::default();
         let mut app = apart(self.core, &mut memory, || {
-            HostedApp::enter(
-                registration,
-                Some(self.values),
-                |stored| match registration.create {
+            HostedApp::enter(registration, shelf.clone(), Some(self.values), |stored| {
+                match registration.create {
                     Maker::Toolkit(create) => create_unseen(create, stored, harness, args),
                     Maker::Neutral(create) => {
                         let nothing = Stored(&BTreeMap::new());
@@ -72,10 +71,10 @@ impl Starting<'_> {
                             core: self.core,
                             values: stored.unwrap_or(&nothing),
                         };
-                        Ok(listed(create(&Host(&start), harness, args)?))
+                        Ok(listed(create(&Host(&start, shelf), harness, args)?))
                     }
-                },
-            )
+                }
+            })
         })?;
         if app.neutral().is_none() {
             return Err(format!(

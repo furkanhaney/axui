@@ -1,5 +1,6 @@
 //! What a window has around its page: other apps, its tabs, the mark and what
 //! it opens, and being asked to close. And what the page may do to the window.
+use super::super::Shelf;
 use super::core::Kind;
 use super::guests::{Starting, Stored, Values};
 use super::input::{Event, Mods, Press};
@@ -133,7 +134,7 @@ fn housed(values: &BTreeMap<String, String>) -> Played<Outer> {
                 Ok(Box::new(Inner { words }))
             })
         };
-        Host(&start).admit(app, Harness::default(), Vec::new())
+        Host(&start, Shelf::in_memory()).admit(app, Harness::default(), Vec::new())
     };
     let guests = [("One", "test.one"), ("Two", "test.two")];
     let guests = guests.map(|guest| admit(guest).unwrap()).into();
@@ -207,7 +208,7 @@ fn an_app_that_draws_with_egui_is_refused_by_name() {
         create: |_, _, _| Ok(Box::new(Old)),
         ..registered("Old", "test.old")
     };
-    let refused = Host(&start).admit(old, Harness::default(), Vec::new());
+    let refused = Host(&start, Shelf::in_memory()).admit(old, Harness::default(), Vec::new());
     assert!(refused.err().unwrap().starts_with("Old draws with egui"));
 }
 

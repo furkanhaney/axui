@@ -8,7 +8,7 @@ use super::{
     App, Button, By, Captured, Caret, Charted, Choice, Colours, Context, Cursor, Divider, Document,
     Edge, Embedded, Entry, FieldResponse, Given, Ground, Handled, Held, Host, Image, Input, Key,
     KeyMove, Laid, Landing, Load, Mesh, Notice, OpenTab, Opened, Passage, Piece, Place, Row, Saved,
-    Shortcut, Span, Strip, Sweep, Taken, Thing, Touched, Trace, Typed, Ui, Waker, Work,
+    Shelf, Shortcut, Span, Strip, Sweep, Taken, Thing, Touched, Trace, Typed, Ui, Waker, Work,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::hosting::{is_guest, HostContext, HostedApp};
@@ -111,7 +111,7 @@ impl Start for HostContext<'_, '_> {
 }
 impl<'a> From<&'a HostContext<'_, '_>> for Host<'a> {
     fn from(host: &'a HostContext<'_, '_>) -> Self {
-        Self(host)
+        Self(host, Shelf::in_memory())
     }
 }
 /// A page Start can be asked of without a window, for tests.
@@ -125,7 +125,7 @@ impl Start for egui::Context {
 }
 impl<'a> From<&'a egui::Context> for Host<'a> {
     fn from(ctx: &'a egui::Context) -> Self {
-        Self(ctx)
+        Self(ctx, Shelf::in_memory())
     }
 }
 /// Runs `f` with what the toolkit remembers between frames swapped for `data`.
@@ -206,7 +206,24 @@ impl Window for Framed<'_> {
 }
 
 /// The app as eframe runs it. A test harness for eframe apps takes one too.
-pub struct Hosted<A>(pub A);
+pub struct Hosted<A>(pub A, Shelf);
+impl<A: App> Hosted<A> {
+    pub fn new(app: A) -> Self {
+        Self(app, Shelf::in_memory())
+    }
+    /// Makes the app, with the store that is its own.
+    pub(crate) fn start(
+        context: &HostContext<'_, '_>,
+        spec: &runtime::AppSpec,
+        harness: Harness,
+        args: Vec<OsString>,
+        build: impl FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A,
+    ) -> Self {
+        let shelf = Shelf::of(spec, &harness, waker_of(&context.creation.egui_ctx));
+        let app = build(&Host(context, shelf.clone()), harness, args);
+        Self(app, shelf)
+    }
+}
 /// What [`Hosted`] runs: an app, or one whose kind only its registration knows.
 pub trait Holds {
     fn app(&self) -> &dyn App;
@@ -271,12 +288,14 @@ impl<A: Holds> eframe::App for Hosted<A> {
         for guest in self.0.app_mut().guests() {
             guest.save(&mut saved);
         }
+        self.1.finish();
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         for guest in self.0.app_mut().guests() {
             guest.on_exit();
         }
         self.0.app_mut().on_exit();
+        self.1.finish();
     }
 }
 impl<A: Holds> Hosted<A> {
@@ -377,16 +396,20 @@ impl<A: Holds + 'static> KitApp for Hosted<A> {
         self.0.app().language()
     }
     fn dirty(&self) -> bool {
-        self.0.app().dirty()
+        self.0.app().dirty() || self.1.unsaved()
     }
+}
+pub(in crate::app) fn waker_of(ctx: &egui::Context) -> Waker {
+    let ctx = ctx.clone();
+    Waker(Arc::new(move || ctx.request_repaint()))
 }
 /// The app as a host's catalogue wants it.
 pub fn host(app: impl App + 'static) -> Box<dyn KitApp> {
-    Box::new(Hosted(app))
+    Box::new(Hosted::new(app))
 }
 /// [`host`] for the app a [`super::Registration`] made.
 pub(in crate::app) fn listed(app: Box<dyn App>) -> Box<dyn KitApp> {
-    Box::new(Hosted(Listed(app)))
+    Box::new(Hosted(Listed(app), Shelf::in_memory()))
 }
 /// Opens the app in a window of its own.
 pub fn run<A: App + 'static>(
@@ -419,7 +442,7 @@ pub fn run_with_args<A: App + 'static>(
             creation,
             storage: creation.storage,
         };
-        host(build(&Host(&context), harness, args))
+        Box::new(Hosted::start(&context, &spec, harness, args, build))
     })
     .map_err(|e| e.to_string())
 }
@@ -437,7 +460,7 @@ pub fn run_android<A: App + 'static>(
             creation,
             storage: creation.storage,
         };
-        host(build(&Host(&context), harness, args))
+        Box::new(Hosted::start(&context, &spec, harness, args, build))
     };
     runtime::run_android(spec, start, phone);
 }

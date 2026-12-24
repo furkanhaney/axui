@@ -27,14 +27,18 @@ mod list_tests;
 mod own;
 mod part;
 #[cfg(test)]
+mod store_tests;
+#[cfg(test)]
 mod strip_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod work_tests;
 
+use crate::app::hosted::shelf::on_a_bench;
 use crate::app::hosted::{App, Context, Host, Image, Key, Registration, Shortcut};
 use crate::app::runtime::{AppSpec, Harness};
+use crate::app::store::Store;
 use crate::design::icons::Icon;
 use crate::design::theme::Theme;
 use crate::design::typography::Token;
@@ -193,6 +197,7 @@ pub struct Setup {
     size: Option<(f32, f32)>,
     saved: Values,
     window: Option<AppSpec>,
+    store: Option<Store>,
     /// Runs it on Axui's own backend, not on the desktop's.
     #[cfg(feature = "own-backend")]
     own: bool,
@@ -214,6 +219,12 @@ impl Setup {
     pub fn saved(self, saved: Values) -> Self {
         Self { saved, ..self }
     }
+    /// What the app finds in its store. Keep a copy to look at it, or to have
+    /// saves fail. Without this it is empty; it never reaches the person's.
+    pub fn store(self, store: Store) -> Self {
+        let store = Some(store);
+        Self { store, ..self }
+    }
     /// Puts Axui's title bar and menus around the app, as [`run`] does. Without
     /// it only the page is there. The bar follows no settings of the person's.
     ///
@@ -224,6 +235,7 @@ impl Setup {
     }
     /// Starts the app and draws it until it has settled.
     pub fn start<A: App + 'static>(self, make: impl FnOnce(&Host<'_>) -> A) -> Bench<A> {
+        on_a_bench(self.store);
         #[cfg(feature = "own-backend")]
         if self.own {
             return Bench::running(own::start(self.saved, self.window, make), self.size);
@@ -239,6 +251,7 @@ impl Setup {
         harness: Harness,
         args: Vec<OsString>,
     ) -> Result<Bench<Guest>, String> {
+        on_a_bench(self.store);
         #[cfg(feature = "own-backend")]
         if self.own {
             let driver = own::open(self.saved, registration.into(), harness, args)?;

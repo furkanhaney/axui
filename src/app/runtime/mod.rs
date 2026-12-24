@@ -36,6 +36,7 @@ pub use native_window::spawn_window;
 /// desktop it is the same type as std's, not a wrapper.
 pub use web_time::Instant;
 
+use crate::app::hosted::Folder;
 use crate::app::prefs::PrefSchema;
 use crate::design::palette::Palette;
 
@@ -184,6 +185,10 @@ pub struct AppSpec {
     /// Which backend eframe draws through; see [`Renderer`]. The default is
     /// `Glow` and every app but a 3-D one leaves it alone.
     pub renderer: Renderer,
+    /// Where [`Host::store`] is.
+    ///
+    /// [`Host::store`]: crate::app::hosted::Host::store
+    pub keeps: Folder,
 }
 
 impl Default for AppSpec {
@@ -204,6 +209,7 @@ impl Default for AppSpec {
             verbs: &[],
             positional: Positional::None,
             renderer: Renderer::Glow,
+            keeps: Folder::Own,
         }
     }
 }

@@ -3,6 +3,7 @@
 //! traits, and `desktop` is the one that implements them today.
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
+use crate::app::store::Store;
 use crate::components::menu::Menu;
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
@@ -33,14 +34,15 @@ mod mesh;
 pub(crate) mod own;
 mod parts;
 mod registration;
+pub(crate) mod shelf;
 mod tools;
 mod work;
 use backend::{Control, Field, Keep, Nest, Page, Panel, Parts, Start, Window, Words};
-pub(in crate::app) use desktop::listed;
 pub(crate) use desktop::paint_fitted;
 #[cfg(target_os = "android")]
 pub use desktop::run_android;
 pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
+pub(in crate::app) use desktop::{listed, waker_of};
 #[cfg(feature = "wgpu")]
 pub use gpu::{Gpu, GpuImage};
 pub use guests::{application_ink, Guest, Offered, WindowTabs};
@@ -54,6 +56,8 @@ pub use parts::{
 };
 pub(in crate::app) use registration::Maker;
 pub use registration::{Create, Registration};
+pub use shelf::Folder;
+pub(in crate::app) use shelf::Shelf;
 pub use tools::{Chip, Choice, SplitPressed, SplitTool};
 pub use work::{Opened, Pull, Work};
 
@@ -155,11 +159,20 @@ impl Saved<'_> {
 }
 
 /// What an app may ask of its host while it starts.
-pub struct Host<'a>(&'a dyn Start);
-impl Host<'_> {
+pub struct Host<'a>(&'a dyn Start, Shelf);
+impl<'a> Host<'a> {
+    pub(in crate::app) fn with(start: &'a dyn Start, shelf: Shelf) -> Self {
+        Self(start, shelf)
+    }
     /// The value this app last saved under `key`.
     pub fn saved(&self, key: &str) -> Option<String> {
         self.0.saved(key)
+    }
+    /// Where the app keeps its work: see [`crate::app::store`]. The host waits
+    /// for it when the page closes, and counts what is not saved yet in
+    /// [`Guest::dirty`], so the app need not.
+    pub fn store(&self) -> Store {
+        self.1.store()
     }
     /// The graphics device, if the window is drawn with one: for an app whose
     /// `AppSpec::renderer` asks for it.

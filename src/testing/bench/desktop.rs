@@ -94,11 +94,16 @@ pub(super) fn start<A: App + 'static>(
 ) -> Desktop {
     let (ctx, kept) = (context(), Kept(saved));
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-    let app = make(&Host::from(&HostContext {
+    let context = HostContext {
         creation: &creation,
         storage: Some(&kept),
-    }));
-    let page: Box<dyn KitApp> = Box::new(Hosted(app));
+    };
+    let spec = window.unwrap_or_default();
+    let nothing = (Harness::default(), Vec::new());
+    let app = Hosted::start(&context, &spec, nothing.0, nothing.1, |host, _, _| {
+        make(host)
+    });
+    let page: Box<dyn KitApp> = Box::new(app);
     let window = match window {
         Some(spec) => Window::Barred(Box::new(Shelled::on_a_bench(&spec, page))),
         None => Window::Page(page),

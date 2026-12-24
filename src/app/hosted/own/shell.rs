@@ -12,8 +12,8 @@ use super::pane::Pane;
 use super::surface::ring;
 use super::{guests, tabs};
 use crate::app::hosted::backend::Page as _;
-use crate::app::hosted::Wall;
 use crate::app::hosted::{App, Context, Key, Shortcut, Ui, WindowTabs};
+use crate::app::hosted::{Shelf, Wall};
 use crate::app::prefs::{Store, POLL_INTERVAL};
 use crate::app::runtime::{kit_menus, merge_menus, AppSpec};
 use crate::components::menu::{Item, Menu};
@@ -46,6 +46,8 @@ pub struct Shell {
     mark: Mark,
     /// When and where the title bar was last pressed.
     pressed: Option<(f64, Point)>,
+    /// What the app keeps, so the bar can say that it is not saved yet.
+    pub shelf: Option<Shelf>,
 }
 
 impl Shell {
@@ -59,6 +61,7 @@ impl Shell {
             about: false,
             mark: Mark::default(),
             pressed: None,
+            shelf: None,
         }
     }
 
@@ -118,7 +121,7 @@ impl Shell {
                 .text(at, START, Token::Control, self.spec.name, pal.fg)
                 .right();
         }
-        if app.dirty() {
+        if app.dirty() || self.shelf.as_ref().is_some_and(Shelf::unsaved) {
             brush.disc(Point::new(x + 10.0, middle), 4.1, pal.accent);
             x += 15.0;
         }

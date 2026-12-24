@@ -10,7 +10,7 @@ use super::shell::Shell;
 use super::text::Text;
 use super::tree::Known;
 use super::view::View;
-use crate::app::hosted::{App, By, Context, Host, Waker};
+use crate::app::hosted::{App, By, Context, Host, Shelf, Waker};
 use crate::app::runtime::{AppSpec, Harness};
 use crate::design::{palette, theme::Theme};
 use crate::surface::Point;
@@ -207,6 +207,9 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
 
     fn save(&mut self) {
         self.saved = Instant::now();
+        if let Some(shelf) = &self.shell.shelf {
+            shelf.finish();
+        }
         let Some(app) = &mut self.app else { return };
         // Over what there is: a guest that is not open now keeps its own.
         let mut values = self.kept.values.clone();
@@ -520,8 +523,13 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
                 core: &self.core,
                 values: &Stored(&self.kept.values),
             };
+            let waker = self.core.waker.clone();
+            let shelf = self
+                .shell
+                .shelf
+                .insert(Shelf::of(&self.spec, &self.harness, waker));
             let app = build(
-                &Host(&start),
+                &Host(&start, shelf.clone()),
                 self.harness.clone(),
                 std::mem::take(&mut self.args),
             );
