@@ -1937,7 +1937,13 @@ impl Parts for egui::Ui {
         let options = options.collect();
         let missing = Placeholder(choice.missing);
         let names = (Id(choice.label), A11y(choice.label), missing);
-        components::inputs::choice_of(self, names, &mut now, options, choice.why);
+        let widest = if choice.wide {
+            f32::INFINITY
+        } else {
+            components::inputs::CHOICE_W
+        };
+        let limits = (widest, choice.why);
+        components::inputs::choice_of(self, names, &mut now, options, limits);
         now.filter(|_| now != choice.chosen)
     }
     fn choice_line(

@@ -60,6 +60,7 @@ pub struct Choice<'a> {
     pub(super) missing: &'a str,
     pub(super) about: &'a [&'a str],
     pub(super) why: Option<&'a str>,
+    pub(super) wide: bool,
 }
 
 impl<'a> Choice<'a> {
@@ -74,7 +75,15 @@ impl<'a> Choice<'a> {
             missing: "",
             about: &[],
             why: None,
+            wide: false,
         }
+    }
+    /// It fills the width there is, as in a narrow panel. Otherwise it stops at
+    /// 240 points.
+    #[must_use]
+    pub const fn wide(mut self) -> Self {
+        self.wide = true;
+        self
     }
     /// What stands in while none is chosen.
     #[must_use]

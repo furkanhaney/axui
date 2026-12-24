@@ -502,7 +502,12 @@ impl Parts for Pane<'_> {
         controls::segments(self, options)
     }
     fn choice(&mut self, choice: &Choice<'_>) -> Option<usize> {
-        choices::choice(self, choice, choices::WIDEST)
+        let widest = if choice.wide {
+            f32::INFINITY
+        } else {
+            choices::WIDEST
+        };
+        choices::choice(self, choice, widest)
     }
     fn choice_line(
         &mut self,

@@ -224,7 +224,8 @@ pub fn choice_field<'a, T: Clone + PartialEq>(
         label,
         about: "",
     });
-    choice_of(ui, (id, name, missing), value, choices.collect(), None)
+    let offered = choices.collect();
+    choice_of(ui, (id, name, missing), value, offered, (CHOICE_W, None))
 }
 
 /// One of the values of a [`choice_of`].
@@ -235,14 +236,17 @@ pub(crate) struct Offered<'a, T> {
     pub about: &'a str,
 }
 
-/// [`choice_field`] whose options may say what they do. With a reason `why` it does
-/// not open, and says it.
+/// The most a closed choice takes across, unless it is told to fill its room.
+pub(crate) const CHOICE_W: f32 = 240.0;
+
+/// [`choice_field`] whose options may say what they do. It is at most `widest` across.
+/// With a reason `why` it does not open, and says it.
 pub(crate) fn choice_of<T: Clone + PartialEq>(
     ui: &mut egui::Ui,
     (id, name, missing): (Id<'_>, A11y<'_>, Placeholder<'_>),
     value: &mut T,
     choices: Vec<Offered<'_, T>>,
-    why: Option<&str>,
+    (widest, why): (f32, Option<&str>),
 ) -> egui::Response {
     let previous = value.clone();
     let selected_text = |value: &T| {
@@ -259,7 +263,7 @@ pub(crate) fn choice_of<T: Clone + PartialEq>(
     // focus ring — so a form that mixes typed and chosen values reads as one grammar. Only
     // the chevron says "this one opens a list".
     let height = crate::components::controls::BAND_CONTROL_H;
-    let width = ui.available_width().min(240.0);
+    let width = ui.available_width().min(widest);
     // A persistent id from the caller's `id`, as egui's ComboBox had: the open popup and
     // the filter are found by it, not by where the field happens to sit this frame.
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());

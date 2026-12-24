@@ -71,6 +71,9 @@ pub enum RowMark<'a> {
     Icon(Icon),
     /// A dot of a colour the person knows it by.
     Dot(Ink),
+    /// A box, ticked while it is on. The row is heard as a switch. For one that
+    /// needs no more than its label, use [`Item::toggle`].
+    Tick(bool),
     /// All of a picture made of pixels, fitted in a square.
     #[cfg(feature = "app")]
     Picture(&'a crate::app::hosted::Image),
@@ -123,6 +126,13 @@ impl<'a> MenuRow<'a> {
         let name = self.name.unwrap_or(self.label);
         crate::components::labels::assert_visible_label_in_name(self.label, name);
         name
+    }
+    /// Whether its box is ticked, if it has one.
+    pub(crate) const fn ticked(&self) -> Option<bool> {
+        match self.mark {
+            Some(RowMark::Tick(on)) => Some(on),
+            _ => None,
+        }
     }
     /// The keys that do the same.
     #[must_use]
@@ -632,6 +642,20 @@ fn keyboard_rows(
     stops
 }
 
+/// The box of a [`RowMark::Tick`], as an [`Item::toggle`] has it.
+fn tick(painter: &egui::Painter, middle: egui::Pos2, on: bool) {
+    const BOX: f32 = 14.0;
+    let pal = crate::design::palette::current();
+    let rect = egui::Rect::from_center_size(middle, egui::Vec2::splat(BOX));
+    let edge = egui::Stroke::new(1.0, pal.edge);
+    painter.rect(rect, 2.0, pal.panel, edge, egui::StrokeKind::Inside);
+    if on {
+        let path = [(-3.5, 0.0), (-0.5, 3.5), (3.5, -3.5)];
+        let path = path.map(|(x, y)| middle + egui::vec2(x, y)).to_vec();
+        painter.line(path, egui::Stroke::new(1.5, pal.fg));
+    }
+}
+
 /// Draws a [`MenuRow`] and answers whether it was chosen.
 fn detailed(ui: &mut Ui, row: &MenuRow<'_>) -> (egui::Response, bool) {
     const MARK: f32 = 18.0;
@@ -662,6 +686,7 @@ fn detailed(ui: &mut Ui, row: &MenuRow<'_>) -> (egui::Response, bool) {
             RowMark::Picture(image) => {
                 crate::app::hosted::paint_fitted(painter, rect, image, Radius::Inset.pt());
             }
+            RowMark::Tick(on) => tick(painter, rect.center(), on),
             RowMark::Drawn(paint) => {
                 let inside = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
                 let mut canvas = crate::components::painting::Painting(inside);
@@ -671,7 +696,12 @@ fn detailed(ui: &mut Ui, row: &MenuRow<'_>) -> (egui::Response, bool) {
     }
     let response = drawn.response;
     let on = ui.is_enabled();
+    let ticked = row.ticked();
     response.widget_info(|| match row.chosen {
+        _ if ticked.is_some() => {
+            let is = ticked == Some(true);
+            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, on, is, row.heard())
+        }
         Some(chosen) => {
             egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, on, chosen, row.heard())
         }
@@ -703,6 +733,7 @@ fn detailed(ui: &mut Ui, row: &MenuRow<'_>) -> (egui::Response, bool) {
     heard_as(
         &response,
         match row.chosen {
+            _ if ticked.is_some() => Heard::Switch,
             Some(_) => Heard::Choice,
             None => Heard::Action,
         },

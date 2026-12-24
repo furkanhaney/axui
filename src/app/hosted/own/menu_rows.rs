@@ -248,6 +248,7 @@ impl Open<'_> {
     fn say(&self, pane: &Pane<'_>, part: Id, item: &Item<'_>, open: bool) {
         let (role, on) = match item {
             Item::Toggle { on, .. } => (Role::MenuItemCheckBox, Some(*on)),
+            Item::Row(line) if line.ticked().is_some() => (Role::MenuItemCheckBox, line.ticked()),
             Item::Row(line) if line.chosen.is_some() => (Role::MenuItemRadio, line.chosen),
             _ => (Role::MenuItem, None),
         };
@@ -317,23 +318,23 @@ fn wide(brush: &Brush<'_>, item: &Item<'_>) -> f32 {
     (inner + keys + 4.0 * PAD).ceil()
 }
 
+/// The box of a switch.
+fn tick(brush: &Brush<'_>, middle: Point, on: bool) {
+    let pal = palette::current();
+    let rect = Rect::centered(middle, BOX, BOX);
+    brush.fill(rect, 2.0, pal.panel);
+    brush.outline(rect, 2.0, 1.0, pal.edge);
+    if on {
+        let path = [(-3.5, 0.0), (-0.5, 3.5), (3.5, -3.5)].map(|(x, y)| middle.offset(x, y));
+        brush.path(&path, false, 1.5, pal.fg);
+    }
+}
+
 /// Draws what stands before a row's label. Answers how much room it took.
 fn before(brush: &Brush<'_>, item: &Item<'_>, left: Point, ink: Color) -> f32 {
-    let pal = palette::current();
     match item {
         Item::Toggle { on, .. } => {
-            let tick = Rect::centered(left.offset(BOX / 2.0, 0.0), BOX, BOX);
-            brush.fill(tick, 2.0, pal.panel);
-            brush.outline(tick, 2.0, 1.0, pal.edge);
-            if *on {
-                let c = tick.center();
-                let path = [
-                    c.offset(-3.5, 0.0),
-                    c.offset(-0.5, 3.5),
-                    c.offset(3.5, -3.5),
-                ];
-                brush.path(&path, false, 1.5, pal.fg);
-            }
+            tick(brush, left.offset(BOX / 2.0, 0.0), *on);
             BOX + AFTER
         }
         Item::Row(MenuRow {
@@ -342,6 +343,7 @@ fn before(brush: &Brush<'_>, item: &Item<'_>, left: Point, ink: Color) -> f32 {
             let rect = Rect::centered(left.offset(MARK / 2.0, 0.0), MARK, MARK);
             match mark {
                 RowMark::Icon(icon) => icons::draw(brush, rect, *icon, ink),
+                RowMark::Tick(on) => tick(brush, rect.center(), *on),
                 RowMark::Dot(ink) => brush.disc(rect.center(), MARK * 0.25, colors::of(*ink)),
                 RowMark::Picture(image) => pictures::whole(brush, rect, image),
                 RowMark::Drawn(paint) => {

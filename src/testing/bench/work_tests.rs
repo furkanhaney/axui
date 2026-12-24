@@ -1,8 +1,8 @@
 //! A picture that is worked on, on both backends.
 use super::tests::on_each;
 use super::{Bench, Kind, Mouse, Page};
-use crate::app::hosted::{Button, Find, Key, Opened, Place, Pull, Shortcut, Wording, Work};
-use crate::components::menu::{Item, MenuRow};
+use crate::app::hosted::{Button, Choice, Find, Key, Opened, Place, Pull, Shortcut, Wording, Work};
+use crate::components::menu::{Item, MenuRow, RowMark};
 use crate::surface::{Point, Rect};
 
 const BOARD: Rect = Rect {
@@ -526,5 +526,46 @@ fn a_painted_button_that_refuses_stays_a_button_and_does_nothing() {
         assert_eq!(bench.part("Segment").kind, Kind::Button);
         bench.press("Segment");
         assert_eq!(bench.app().state.1, 1);
+    });
+}
+
+#[test]
+fn a_wide_choice_fills_its_room_and_a_plain_one_does_not() {
+    on_each(|setup| {
+        let bench = setup().page((), |(), ctx| {
+            ctx.body(false, |ui| {
+                ui.column(400.0, |ui| {
+                    ui.choose(Choice::new("Plain", &["A", "B"], Some(0)));
+                    ui.choose(Choice::new("Wide", &["A", "B"], Some(0)).wide());
+                });
+            });
+        });
+        let wide = |name: &str| bench.part(name).rect.width.round();
+        assert_eq!((wide("Plain"), wide("Wide")), (240.0, 400.0));
+    });
+}
+
+#[test]
+fn a_menu_row_with_a_box_is_heard_as_a_switch_and_says_what_it_does() {
+    on_each(|setup| {
+        let mut bench = setup().page(false, |on, ctx| {
+            ctx.body(false, |ui| {
+                let row = MenuRow::new("solo", "Solo")
+                    .mark(RowMark::Tick(*on))
+                    .about("Shows only this class");
+                let picked = ui.menu("More", &[Item::Row(row)], |ui| ui.button(80.0, "More"));
+                *on ^= picked.is_some();
+            });
+        });
+        for on in [false, true] {
+            bench.press("More");
+            bench.settle();
+            let row = bench.part("Solo");
+            assert_eq!((row.kind, row.on), (Kind::Check, Some(on)));
+            assert_eq!(row.about.as_deref(), Some("Shows only this class"));
+            bench.press("Solo");
+            bench.settle();
+            assert_eq!(bench.app().state, !on);
+        }
     });
 }
