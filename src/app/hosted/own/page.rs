@@ -131,6 +131,9 @@ impl Page for Core {
     fn now(&self) -> f64 {
         self.with(|s| s.now)
     }
+    fn key_held(&self, key: Key) -> bool {
+        key != Key::Other && self.with(|s| s.keys_held.contains(&key))
+    }
     fn held(&self) -> Held {
         let mods = self.with(|s| s.mods);
         Held {

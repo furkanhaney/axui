@@ -179,6 +179,7 @@ pub trait Page {
     fn set_window_size(&self, width: f32, height: f32);
     fn now(&self) -> f64;
     fn held(&self) -> Held;
+    fn key_held(&self, key: Key) -> bool;
     fn wheel(&self) -> f32;
     fn set_title(&self, title: &str);
     fn dropped_files(&self) -> Vec<PathBuf>;

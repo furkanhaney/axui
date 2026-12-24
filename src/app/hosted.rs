@@ -480,6 +480,12 @@ impl Context<'_> {
     pub fn held(&self) -> Held {
         self.0.held()
     }
+    /// Whether `key` is down now, for something that lasts while it is, such as
+    /// a pan. It also is while a text field has the keyboard. None is once the
+    /// window is no longer the one in front.
+    pub fn key_held(&self, key: Key) -> bool {
+        self.0.key_held(key)
+    }
     /// How far the wheel turned this frame, in points: down is negative. This
     /// is all of it, wherever the pointer is and whoever has it, such as a part
     /// that scrolls or a grab target. Over one board, use what its stroke says.

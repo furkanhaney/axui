@@ -302,6 +302,8 @@ pub struct State {
     /// All it did on the way.
     pub trail: Vec<Trace>,
     pub key_moves: Vec<KeyMove>,
+    /// The keys that are down.
+    pub keys_held: Vec<Key>,
     /// The text and the presses of this frame, in one order.
     pub written: Vec<Typed>,
     /// How far the wheel turned down with the command key held.
@@ -440,6 +442,7 @@ impl State {
             moved: (0.0, 0.0),
             trail: Vec::new(),
             key_moves: Vec::new(),
+            keys_held: Vec::new(),
             written: Vec::new(),
             turned: 0.0,
             taken: Vec::new(),
@@ -624,6 +627,7 @@ impl State {
                 self.returned |= front;
                 if !front {
                     self.held = None;
+                    self.keys_held.clear();
                     self.trail.push(Trace::Gone);
                 }
             }
@@ -689,6 +693,10 @@ impl State {
             }
             Event::Move(key) => {
                 self.key_moves.push(key);
+                self.keys_held.retain(|held| *held != key.key);
+                if key.down {
+                    self.keys_held.push(key.key);
+                }
                 // A paste is not typing.
                 let pastes = key.key == Key::V && key.command && !key.alt;
                 if key.down && !pastes {

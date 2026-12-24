@@ -589,3 +589,25 @@ fn a_title_is_typed_where_it_stands_and_larger_than_a_plain_name() {
         assert_eq!(bench.app().state.1, "Whale");
     });
 }
+
+#[test]
+fn a_key_is_held_until_it_comes_up_or_the_window_is_left() {
+    on_each(|setup| {
+        let mut bench = setup().page(false, |held, ctx| *held = ctx.key_held(Key::E));
+        assert!(!bench.app().state);
+        bench.key_down(Key::E);
+        bench.steps(3);
+        assert!(bench.app().state, "it is still down some frames later");
+        bench.key_down(Key::A);
+        assert!(bench.app().state, "another key does not let it go");
+        bench.key_up(Key::E);
+        assert!(!bench.app().state);
+        bench.key_down(Key::E);
+        bench.deactivate();
+        bench.step();
+        assert!(
+            !bench.app().state,
+            "the window that is left hears no key up"
+        );
+    });
+}

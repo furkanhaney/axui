@@ -834,6 +834,9 @@ impl Page for egui::Context {
             alt: keys.alt,
         }
     }
+    fn key_held(&self, key: Key) -> bool {
+        key != Key::Other && self.input(|i| i.keys_down.iter().any(|&k| Key::from(k) == key))
+    }
     fn wheel(&self) -> f32 {
         wheel::turned(self)
     }
