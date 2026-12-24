@@ -74,6 +74,8 @@ pub struct Entry<'a> {
     pub prompt: Option<f32>,
     /// Without a frame, to change words where they stand.
     pub bare: bool,
+    /// Written as a card's title is. Only without a frame.
+    pub title: bool,
 }
 impl<'a> Entry<'a> {
     pub fn new(label: &'a str, width: f32) -> Self {
@@ -89,6 +91,7 @@ impl<'a> Entry<'a> {
             focus: false,
             prompt: None,
             bare: false,
+            title: false,
         }
     }
     /// Shown while the field is empty.
@@ -137,6 +140,15 @@ impl<'a> Entry<'a> {
     /// name in a list.
     pub fn bare(self) -> Self {
         Self { bare: true, ..self }
+    }
+    /// [`Entry::bare`] for a card's title, written as [`Token::CardTitle`] is
+    /// and starting where the field does.
+    pub fn title(self) -> Self {
+        Self {
+            bare: true,
+            title: true,
+            ..self
+        }
     }
     pub fn focus(self, focus: bool) -> Self {
         Self { focus, ..self }

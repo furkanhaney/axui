@@ -1,7 +1,9 @@
 //! A picture that is worked on, on both backends.
 use super::tests::on_each;
 use super::{Bench, Kind, Mouse, Page};
-use crate::app::hosted::{Button, Choice, Find, Key, Opened, Place, Pull, Shortcut, Wording, Work};
+use crate::app::hosted::{
+    Button, Choice, Entry, Find, Key, Opened, Place, Pull, Shortcut, Wording, Work,
+};
 use crate::components::menu::{Item, MenuRow, RowMark};
 use crate::surface::{Point, Rect};
 
@@ -567,5 +569,23 @@ fn a_menu_row_with_a_box_is_heard_as_a_switch_and_says_what_it_does() {
             bench.settle();
             assert_eq!(bench.app().state, !on);
         }
+    });
+}
+
+#[test]
+fn a_title_is_typed_where_it_stands_and_larger_than_a_plain_name() {
+    on_each(|setup| {
+        let state = ("Fish".to_owned(), "Fish".to_owned());
+        let mut bench = setup().page(state, |(plain, title), ctx| {
+            ctx.body(false, |ui| {
+                ui.enter(Entry::new("Plain", 120.0).bare(), plain);
+                ui.enter(Entry::new("Title", 120.0).title(), title);
+            });
+        });
+        let (plain, title) = (bench.part("Plain").rect, bench.part("Title").rect);
+        assert!(title.height > plain.height, "{title:?} {plain:?}");
+        assert_eq!(title.x, plain.x);
+        bench.fill("Title", "Whale");
+        assert_eq!(bench.app().state.1, "Whale");
     });
 }

@@ -75,6 +75,7 @@ pub fn field(pane: &mut Pane<'_>, field: Field<'_>, words: &mut String) -> Field
                 let face = Face::scaled(Token::Mono, scale);
                 unframed(pane, &entry, face, words)
             }
+            (None, None) if entry.title => unframed(pane, &entry, Token::CardTitle.into(), words),
             (None, None) if entry.bare => unframed(pane, &entry, Token::Control.into(), words),
             (None, None) => capsule(pane, &entry, words),
         },
@@ -273,7 +274,8 @@ fn prose(pane: &mut Pane<'_>, entry: &Entry<'_>, lines: usize, words: &mut Strin
 /// A line without a frame: a place for commands, or words changed where they
 /// stand.
 fn unframed(pane: &mut Pane<'_>, entry: &Entry<'_>, face: Face, words: &mut String) -> Edited {
-    const PAD: (f32, f32) = (4.0, 2.0);
+    const PAD: f32 = 2.0;
+    let side = if entry.title { 0.0 } else { 4.0 };
     let style = Style {
         face,
         hint_stays: true,
@@ -287,10 +289,10 @@ fn unframed(pane: &mut Pane<'_>, entry: &Entry<'_>, face: Face, words: &mut Stri
     };
     let tall = style.face.line.unwrap_or(style.face.size);
     let width = entry.width.min(pane.flow.breadth());
-    let rect = pane.flow.place(width, tall + 2.0 * PAD.1);
+    let rect = pane.flow.place(width, tall + 2.0 * PAD);
     let (own, response) = pane.sense(rect, Kind::Field, entry.label, false);
     ask(pane, own, entry.focus, &response);
-    let lane = lane(rect, style.face, PAD.0, PAD.0);
+    let lane = lane(rect, style.face, side, side);
     edit(pane, own, &response, lane, &style, words).on(rect)
 }
 

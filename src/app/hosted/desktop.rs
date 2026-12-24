@@ -1190,6 +1190,7 @@ fn plain_field(ui: &mut egui::Ui, entry: Entry<'_>, text: &mut String) -> egui::
     } else if entry.bare || entry.prompt.is_some() {
         let mut font = match entry.prompt {
             Some(_) => Token::Mono.font_id(),
+            None if entry.title => Token::CardTitle.font_id(),
             None => Token::Control.font_id(),
         };
         font.size *= entry.prompt.unwrap_or(1.0);
@@ -1197,6 +1198,7 @@ fn plain_field(ui: &mut egui::Ui, entry: Entry<'_>, text: &mut String) -> egui::
             .font(font)
             .hint_text(entry.hint)
             .frame(false)
+            .margin(egui::Margin::symmetric(if entry.title { 0 } else { 4 }, 2))
             .desired_width(entry.width);
         let mut r = ui.add(edit);
         components::a11y_text_field(ui, &mut r, entry.label, text);
