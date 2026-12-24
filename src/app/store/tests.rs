@@ -96,7 +96,7 @@ fn a_failed_save_says_so_and_loses_nothing() {
     write(&mut note, "two");
     assert_eq!(note.state(), failed);
     store.refuse(None);
-    assert_eq!(store.finish(), Kept::Saved);
+    assert_eq!(note.save_now(), Kept::Saved);
     assert_eq!(store.bytes("note").as_deref(), Some(&b"v1:two"[..]));
 }
 

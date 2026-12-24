@@ -372,6 +372,12 @@ impl<T: Written> Document<T> {
     pub fn writable(&self) -> bool {
         self.barred.is_none()
     }
+    /// Saves it now and answers how that went, for an app that goes on only once
+    /// it is safe. It waits for the disk, so not while the person types.
+    pub fn save_now(&self) -> Kept {
+        self.store.finish();
+        self.state()
+    }
     pub fn state(&self) -> Kept {
         if let Some(why) = &self.barred {
             return Kept::ReadOnly(why.clone());
