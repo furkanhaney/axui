@@ -6,6 +6,12 @@
 //! opened the safe. When the safe locks, the app ends and a locked page is in
 //! its place, so an app has no code for it.
 //!
+//! An app that had its documents in the open, in the folder
+//! [`AppSpec::keeps`](super::runtime::AppSpec::keeps) names, is private from
+//! then on without code either. Each plain file is sealed as its document is
+//! first opened, read back, and only then moved to the Trash with its `.bak`.
+//! The page says so once. A file that is no document is left where it is.
+//!
 //! Axui does not know how anything is sealed. It asks a [`Safe`], which on the
 //! desktop is a small crate in front of Keep's `keepd`.
 use std::collections::BTreeMap;

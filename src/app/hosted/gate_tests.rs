@@ -3,6 +3,7 @@ use super::*;
 use crate::app::hosted::Host;
 use crate::app::store::Kept;
 use crate::testing::bench::{Bench, Setup};
+use std::sync::MutexGuard;
 use std::time::Instant;
 
 /// Keeps one line, and has a draft that is not saved.
@@ -71,6 +72,23 @@ fn spec() -> AppSpec {
     }
 }
 
+/// Scratch folders for one test at a time, as each looks at what is in them.
+struct Alone(
+    crate::testing::Folders,
+    #[allow(dead_code)] MutexGuard<'static, ()>,
+);
+impl std::ops::Deref for Alone {
+    type Target = crate::testing::Folders;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+fn alone() -> Alone {
+    static ONE: Mutex<()> = Mutex::new(());
+    let turn = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    Alone(crate::testing::Folders::new(), turn)
+}
+
 fn gate(safe: &Arc<InMemory>) -> Bench<Gate> {
     let safe: Arc<dyn Safe> = safe.clone();
     let args = vec!["today".into()];
@@ -97,7 +115,7 @@ fn unlock(bench: &mut Bench<Gate>, passphrase: &str) {
 
 #[test]
 fn nothing_starts_until_the_safe_is_open_and_nothing_stays_once_it_locks() {
-    let scratch = crate::testing::Folders::new();
+    let scratch = alone();
     let safe = Arc::new(InMemory::new(Seal::Locked, "sesame"));
     let mut bench = gate(&safe);
     until(&mut bench, "Unlock");
@@ -139,13 +157,15 @@ fn nothing_starts_until_the_safe_is_open_and_nothing_stays_once_it_locks() {
             }
         }
     }
-    names.retain(|name| name != "store.lock");
+    // The lock is empty, and the settings are the theme every app shares.
+    let shared = ["store.lock", "settings.toml", "settings.schema.toml"];
+    names.retain(|name| !shared.iter().any(|shared| name == shared));
     assert_eq!(names, Vec::<OsString>::new());
 }
 
 #[test]
 fn work_that_is_not_saved_waits_unseen_for_the_safe_to_open_again() {
-    let _scratch = crate::testing::Folders::new();
+    let _scratch = alone();
     let safe = Arc::new(InMemory::new(Seal::Open, "sesame"));
     let mut bench = gate(&safe);
     until(&mut bench, "Dear diary: ");
@@ -163,7 +183,7 @@ fn work_that_is_not_saved_waits_unseen_for_the_safe_to_open_again() {
 
 #[test]
 fn a_change_the_safe_no_longer_takes_is_kept_and_saved_later() {
-    let _scratch = crate::testing::Folders::new();
+    let _scratch = alone();
     let safe = Arc::new(InMemory::new(Seal::Open, "sesame"));
     let mut bench = gate(&safe);
     until(&mut bench, "Dear diary: ");
@@ -181,7 +201,7 @@ fn a_change_the_safe_no_longer_takes_is_kept_and_saved_later() {
 
 #[test]
 fn a_page_says_when_there_is_no_vault_or_no_answer() {
-    let _scratch = crate::testing::Folders::new();
+    let _scratch = alone();
     let safe = Arc::new(InMemory::new(Seal::Missing, "sesame"));
     let mut bench = gate(&safe);
     until(&mut bench, word(Word::NoVault));
@@ -211,4 +231,115 @@ fn a_registration_that_is_private_is_made_up_on_a_bench_and_refused_in_the_open(
     assert!(open(Some("locked")).shows("Unlock"));
     let refused = crate::app::hosted::run(private, |_| -> Gate { unreachable!() });
     assert!(refused.unwrap_err().contains("run_private"));
+}
+
+/// What the app had before it was private, in the open.
+fn plain(scratch: &Alone, name: &str, bytes: &[u8]) -> std::path::PathBuf {
+    let path = scratch.data().join("test.diary").join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+fn trashed(scratch: &Alone, name: &str) -> Option<Vec<u8>> {
+    let root = scratch.data().parent().unwrap().to_owned();
+    let trash = root.join("home/XDG_DATA_HOME/Trash/files");
+    std::fs::read(trash.join(name)).ok()
+}
+
+#[test]
+fn a_plain_file_is_sealed_and_only_then_put_in_the_trash() {
+    let scratch = alone();
+    let line = plain(&scratch, "line.txt", b"old");
+    let backup = plain(&scratch, "line.txt.bak", b"older");
+    let safe = Arc::new(InMemory::new(Seal::Locked, "sesame"));
+    let mut bench = gate(&safe);
+    until(&mut bench, "Unlock");
+    assert!(line.exists(), "nothing moves while the safe is locked");
+    unlock(&mut bench, "sesame");
+    until(&mut bench, "Dear diary: old");
+    assert_eq!(safe.read("line.txt").unwrap(), Some(b"old".to_vec()));
+    assert!(!line.exists() && !backup.exists());
+    assert_eq!(trashed(&scratch, "line.txt"), Some(b"old".to_vec()));
+    assert_eq!(trashed(&scratch, "line.txt.bak"), Some(b"older".to_vec()));
+    let told = format!("{} {}", word(Word::PlainInTrash), line.display());
+    until(&mut bench, &told);
+    drop(bench);
+
+    // It is said once.
+    let mut bench = gate(&safe);
+    until(&mut bench, "Dear diary: old");
+    bench.steps(3);
+    assert!(!bench.shows(&told));
+}
+
+#[test]
+fn a_plain_file_stays_when_the_safe_has_something_else_or_it_cannot_be_read() {
+    let scratch = alone();
+    let line = plain(&scratch, "line.txt", b"old");
+    let safe = Arc::new(InMemory::new(Seal::Open, "sesame"));
+    safe.write("line.txt", b"newer").unwrap();
+    let mut bench = gate(&safe);
+    until(&mut bench, "Dear diary: newer");
+    until(
+        &mut bench,
+        &format!("{} {}", word(Word::PlainLeft), line.display()),
+    );
+    assert_eq!(std::fs::read(&line).unwrap(), b"old");
+    assert_eq!(safe.read("line.txt").unwrap(), Some(b"newer".to_vec()));
+    drop(bench);
+
+    // The start before this one sealed it and then ended.
+    safe.write("line.txt", b"old").unwrap();
+    let mut bench = gate(&safe);
+    until(&mut bench, "Dear diary: old");
+    assert!(!line.exists());
+    assert_eq!(trashed(&scratch, "line.txt"), Some(b"old".to_vec()));
+    drop(bench);
+
+    let damaged = plain(&scratch, "line.txt", b"\xff");
+    let safe = Arc::new(InMemory::new(Seal::Open, "sesame"));
+    let mut bench = gate(&safe);
+    until(&mut bench, "Dear diary: ");
+    bench.press("Write");
+    let running = bench.app().running.as_ref().unwrap();
+    running.shelf.finish();
+    assert_eq!(std::fs::read(&damaged).unwrap(), b"\xff");
+    assert_eq!(safe.read("line.txt").unwrap(), None);
+}
+
+/// Takes nothing, or gives back something else.
+struct Broken(bool);
+impl Safe for Broken {
+    fn wait(&self, _: Option<&Seal>) -> Seal {
+        thread::sleep(Duration::from_millis(5));
+        Seal::Open
+    }
+    fn unlock(&self, _: &str) -> Result<(), Refusal> {
+        Ok(())
+    }
+    fn lock(&self) {}
+    fn read(&self, _: &str) -> std::io::Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    fn write(&self, _: &str, _: &[u8]) -> std::io::Result<()> {
+        match self.0 {
+            true => Ok(()),
+            false => Err(std::io::Error::other("full")),
+        }
+    }
+}
+
+#[test]
+fn a_plain_file_stays_when_the_safe_does_not_hold_it() {
+    use crate::app::store::Store;
+    let scratch = alone();
+    let line = plain(&scratch, "line.txt", b"old");
+    for takes in [false, true] {
+        let store = Store::in_safe(Arc::new(Broken(takes)), line.parent().map(Into::into));
+        let document = store.document::<Line>("line.txt");
+        assert!(!document.writable());
+        assert_eq!(std::fs::read(&line).unwrap(), b"old");
+        assert_eq!(store.plain(), []);
+    }
 }

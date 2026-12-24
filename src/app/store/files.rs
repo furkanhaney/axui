@@ -26,8 +26,14 @@ impl Folder {
         };
         (Self { dir, _lock: lock }, barred)
     }
-    fn path(&self, name: &str) -> PathBuf {
+    pub fn path(&self, name: &str) -> PathBuf {
         self.dir.join(name)
+    }
+    /// Where the bytes of `name` are, and those before them.
+    pub fn files(&self, name: &str) -> [PathBuf; 2] {
+        let path = self.path(name);
+        let backup = backup_path(&path);
+        [path, backup]
     }
 }
 
@@ -59,7 +65,7 @@ fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
 }
 
 impl Backing for Folder {
-    fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
+    fn read(&self, name: &str, _: Readable) -> io::Result<Option<Vec<u8>>> {
         read(&self.path(name))
     }
     fn backup(&self, name: &str) -> io::Result<Option<Vec<u8>>> {

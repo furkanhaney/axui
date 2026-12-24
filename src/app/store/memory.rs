@@ -30,7 +30,7 @@ impl Memory {
 }
 
 impl Backing for Memory {
-    fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
+    fn read(&self, name: &str, _: Readable) -> io::Result<Option<Vec<u8>>> {
         Ok(self.get(name))
     }
     fn backup(&self, name: &str) -> io::Result<Option<Vec<u8>>> {

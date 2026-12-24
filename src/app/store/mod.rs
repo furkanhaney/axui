@@ -97,10 +97,25 @@ pub enum Origin {
 
 /// Where the bytes go. Only one call to `write` is made at a time.
 trait Backing: Send + Sync {
-    fn read(&self, name: &str) -> io::Result<Option<Vec<u8>>>;
+    /// `readable` tells a document from any other bytes. Bytes that are none
+    /// are still given.
+    fn read(&self, name: &str, readable: Readable) -> io::Result<Option<Vec<u8>>>;
     fn backup(&self, name: &str) -> io::Result<Option<Vec<u8>>>;
     /// `readable` says whether what is there now is good enough for a backup.
     fn write(&self, name: &str, bytes: &[u8], readable: Readable) -> io::Result<()>;
+    /// What became of files that lay open, since it was last asked.
+    fn plain(&self) -> Vec<Plain> {
+        Vec::new()
+    }
+}
+
+/// What became of a file from before its app was private.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Plain {
+    /// It is sealed now, and the file that was here is in the Trash.
+    InTrash(PathBuf),
+    /// It is still here, for anyone to read.
+    Left(PathBuf),
 }
 
 /// What one app keeps. A copy is the same store.
@@ -214,6 +229,11 @@ impl Store {
         self.0.lock().wake = Some(wake);
     }
 
+    /// What became of the plain files a private app had, once each.
+    pub(crate) fn plain(&self) -> Vec<Plain> {
+        self.0.backing.plain()
+    }
+
     /// Lets go of what still waits, unsaved.
     pub(crate) fn abandon(&self) {
         let mut state = self.0.lock();
@@ -271,7 +291,7 @@ impl Shared {
     }
 
     fn open<T: Written + Default>(&self, name: &str) -> (T, Origin, Option<Barred>) {
-        let damage = match self.backing.read(name) {
+        let damage = match self.backing.read(name, readable::<T>) {
             Ok(None) => return (T::default(), Origin::Fresh, None),
             Ok(Some(bytes)) => match T::read(&bytes) {
                 Ok(value) => return (value, Origin::Kept, None),

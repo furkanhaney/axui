@@ -2,6 +2,7 @@
 //! to the Trash. Nothing here deletes for good: the Trash is the only way
 //! out, and a move across drives copies before it removes the original.
 
+use crate::app::folders::var;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -183,12 +184,10 @@ impl Ops {
         if let Some(dir) = &self.trash {
             return dir.clone();
         }
-        let data = std::env::var_os("XDG_DATA_HOME")
+        let data = var("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|dir| dir.is_absolute())
-            .or_else(|| {
-                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
-            })
+            .or_else(|| var("HOME").map(|home| PathBuf::from(home).join(".local/share")))
             .unwrap_or_else(|| PathBuf::from(".local/share"));
         data.join("Trash")
     }

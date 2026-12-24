@@ -2,14 +2,14 @@
 //! safe, and then the app itself, started only then.
 use super::backend::{Keep, Start};
 use super::{
-    App, Context, Create, Entry, Guest, Host, Locker, Offered, Registration, Saved, Shelf, Ui,
-    Waker, WindowTabs,
+    App, Context, Create, Entry, Guest, Host, Locker, Notice, Offered, Registration, Saved, Shelf,
+    Ui, Waker, WindowTabs,
 };
 use crate::app::preferences::fleet_for;
 use crate::app::prefs::{config_dir, PrefSchema, Store as Prefs};
 use crate::app::private::{InMemory, Refusal, Safe, Seal};
 use crate::app::runtime::{AppSpec, Harness};
-use crate::app::store::{Document, Unread, Written};
+use crate::app::store::{Document, Plain, Unread, Written};
 use crate::components::menu::Menu;
 use crate::components::tabs::TabRailResponse;
 use crate::design::icons::Icon;
@@ -108,11 +108,36 @@ struct Running {
     app: Box<dyn App>,
     shelf: Shelf,
     values: RefCell<Document<Values>>,
+    /// What the person is to know of the files it had, until they put it away.
+    told: Vec<String>,
 }
 impl Running {
     /// Whether ending it now would lose something.
     fn unsaved(&self) -> bool {
         self.app.dirty() || self.shelf.unsaved()
+    }
+    fn tell(&mut self, ctx: &Context<'_>) {
+        for plain in self.shelf.store().plain() {
+            let (what, path) = match plain {
+                Plain::InTrash(path) => (Word::PlainInTrash, path),
+                Plain::Left(path) => (Word::PlainLeft, path),
+            };
+            self.told.push(format!("{} {}", word(what), path.display()));
+        }
+        let notice = |message| Notice {
+            id: message,
+            message,
+            error: None,
+            dismiss: word(Word::Close),
+            remaining: None,
+        };
+        let told: Vec<_> = self.told.iter().map(|told| notice(told)).collect();
+        if told.is_empty() {
+            return;
+        }
+        if let Some(read) = ctx.notices(&told) {
+            self.told.remove(read);
+        }
     }
     fn keep_values(&self) {
         let mut now = Values::default();
@@ -287,7 +312,12 @@ impl Gate {
         match (self.create)(&Host(&late, shelf.clone()), self.harness.clone(), args) {
             Ok(app) => {
                 let values = RefCell::new(values);
-                self.running = Some(Running { app, shelf, values });
+                self.running = Some(Running {
+                    app,
+                    shelf,
+                    values,
+                    told: Vec::new(),
+                });
             }
             Err(why) => self.trouble = Some(why),
         }
@@ -416,6 +446,9 @@ impl App for Gate {
         if self.follow(ctx) {
             if let Some(app) = self.shown_mut() {
                 app.frame(ctx);
+            }
+            if let Some(running) = &mut self.running {
+                running.tell(ctx);
             }
         } else {
             self.page(ctx);

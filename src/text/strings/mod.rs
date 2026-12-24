@@ -219,10 +219,12 @@ pub enum Word {
     KeptUnsaved,
     NoVault,
     VaultUnreachable,
+    PlainInTrash,
+    PlainLeft,
 }
 
 impl Word {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 33] = [
         Self::File,
         Self::Quit,
         Self::View,
@@ -254,6 +256,8 @@ impl Word {
         Self::KeptUnsaved,
         Self::NoVault,
         Self::VaultUnreachable,
+        Self::PlainInTrash,
+        Self::PlainLeft,
     ];
 
     /// `[en, tr, es, fr, zh-Hans]`, in [`Lang::ALL`] order.
@@ -312,6 +316,8 @@ impl Word {
             Self::KeptUnsaved => ["Work that was not saved yet is still here. Unlock to go on.", "Henüz kaydedilmemiş çalışmanız burada. Devam etmek için kilidi açın.", "Aún hay trabajo sin guardar aquí. Desbloquea para continuar.", "Un travail non enregistré est encore ici. Déverrouillez pour continuer.", "尚未保存的内容仍在这里。解锁后可继续。"],
             Self::NoVault => ["This is private, and there is no vault to keep it in yet. Open Vault to make one, then come back.", "Bu özeldir ve onu saklayacak bir kasa henüz yok. Vault’u açıp bir kasa kurun, sonra geri gelin.", "Esto es privado y aún no hay una bóveda donde guardarlo. Abre Vault para crear una y vuelve.", "Ceci est privé et il n’y a pas encore de coffre pour le garder. Ouvrez Vault pour en créer un, puis revenez.", "此内容为私密，但还没有可存放的保险库。请打开 Vault 创建一个，然后回来。"],
             Self::VaultUnreachable => ["The vault does not answer. This page keeps trying.", "Kasa yanıt vermiyor. Bu sayfa denemeye devam ediyor.", "La bóveda no responde. Esta página sigue intentándolo.", "Le coffre ne répond pas. Cette page continue d’essayer.", "保险库没有响应。此页面会继续尝试。"],
+            Self::PlainInTrash => ["This is sealed in your vault now. Its old file, which anyone could read, is in the Trash:", "Bu artık kasanızda mühürlü. Herkesin okuyabildiği eski dosyası Çöp’te:", "Esto ya está sellado en tu bóveda. Su archivo anterior, que cualquiera podía leer, está en la papelera:", "Ceci est désormais scellé dans votre coffre. Son ancien fichier, lisible par tous, est dans la corbeille :", "此内容现已封存在你的保险库中。任何人都能读取的旧文件已移到回收站："],
+            Self::PlainLeft => ["A file of this from before it was private is still here, and anyone can read it:", "Bunun özel olmadan önceki bir dosyası hâlâ burada ve herkes okuyabilir:", "Aún queda aquí un archivo de antes de que esto fuera privado, y cualquiera puede leerlo:", "Un fichier d’avant que ceci soit privé est encore ici, et tout le monde peut le lire :", "此内容设为私密之前的一个文件仍在这里，任何人都能读取："],
         }
     }
 
