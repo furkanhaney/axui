@@ -49,6 +49,26 @@ pub fn save_with_backup(
     atomic::save_bytes_checked(path, bytes, readable).into_result()
 }
 
+/// Writes `bytes` as a file that is not there yet: an export, or an attachment saved
+/// from a letter. Whatever has that name already is left alone, a link too.
+///
+/// # Errors
+/// [`io::ErrorKind::AlreadyExists`] for a name that is taken, and what the disk said
+/// otherwise. A file it could not finish is not left behind.
+pub fn save_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    if written.is_err() {
+        let _ = fs::remove_file(path);
+        return written;
+    }
+    match path.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => atomic::sync_dir(folder),
+        _ => Ok(()),
+    }
+}
+
 /// The file a link leads to, or `path` itself.
 fn named(path: &Path) -> std::path::PathBuf {
     if path.is_symlink() {
@@ -105,6 +125,27 @@ mod tests {
         save_with_backup(&path, b"three", readable).unwrap();
         assert_eq!(backup(), b"one", "a damaged file is no backup");
         assert_eq!(fs::read_dir(dir.path().join(".trash")).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_new_file_never_replaces_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("export.csv");
+        save_new(&path, b"one").unwrap();
+        let taken = save_new(&path, b"two").unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&path).unwrap(), b"one");
+        assert!(save_new(&dir.path().join("gone/export.csv"), b"x").is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_new_file_never_goes_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("export.csv");
+        std::os::unix::fs::symlink("/dev/full", &link).unwrap();
+        assert!(save_new(&link, b"x").is_err());
+        assert!(link.is_symlink(), "a link is left alone");
     }
 
     #[cfg(unix)]
