@@ -1,11 +1,13 @@
 //! Where a host puts an app's store. The store is opened when the app first
 //! asks for it, so an app that keeps nothing leaves nothing.
-use super::Waker;
+use super::{Context, Waker};
 use crate::app::cache;
+use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::prefs;
 use crate::app::private::Safe;
 use crate::app::runtime::{AppSpec, Harness};
 use crate::app::store::{Cache, Kept, Store};
+use crate::text::strings::{word, Word};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -99,6 +101,16 @@ struct Inside {
     store: OnceCell<Store>,
     cache: Cache,
     waker: Option<Waker>,
+    leaving: Cell<Leaving>,
+}
+/// How far closing the window is, when the store cannot save.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Leaving {
+    #[default]
+    Not,
+    Asked,
+    /// The person gave up what is not saved.
+    Agreed,
 }
 enum Place {
     Folder(PathBuf),
@@ -155,6 +167,7 @@ impl Shelf {
             store,
             cache,
             waker,
+            leaving: Cell::default(),
         };
         Self(Rc::new(inside), None)
     }
@@ -180,6 +193,52 @@ impl Shelf {
     pub fn unsaved(&self) -> bool {
         let store = self.0.store.get();
         store.is_some_and(|store| store.state() != Kept::Saved)
+    }
+    /// Whether the window may close. It may once all is saved; if that fails,
+    /// [`Shelf::ask`] asks the person first.
+    pub fn may_close(&self) -> bool {
+        if self.0.leaving.get() == Leaving::Agreed {
+            return true;
+        }
+        let kept = self.0.store.get().map(Store::finish);
+        let failed = matches!(kept, Some(Kept::Failed(_)));
+        self.0.leaving.set(match failed {
+            true => Leaving::Asked,
+            false => Leaving::Not,
+        });
+        !failed
+    }
+    /// Asks, over the page, about closing what cannot be saved. For each frame,
+    /// after the app's.
+    pub fn ask(&self, ctx: &Context<'_>) {
+        if self.0.leaving.get() != Leaving::Asked {
+            return;
+        }
+        let why = match self.store().state() {
+            Kept::Failed(why) => why,
+            Kept::Saving => String::new(),
+            // It went through after all.
+            Kept::Saved | Kept::ReadOnly(_) => return self.0.leaving.set(Leaving::Not),
+        };
+        let prompt = ClosePrompt::new(word(Word::WorkUnsaved))
+            .detail(&why)
+            .choice(CloseChoice::Save, word(Word::TryAgain))
+            .choice(CloseChoice::Discard, word(Word::CloseUnsaved))
+            .choice(CloseChoice::Cancel, word(Word::KeepOpen))
+            .primary(CloseChoice::Save);
+        match ctx.close_question(&prompt) {
+            Some(CloseChoice::Save) => {
+                if self.may_close() {
+                    ctx.close();
+                }
+            }
+            Some(CloseChoice::Discard) => {
+                self.0.leaving.set(Leaving::Agreed);
+                ctx.close();
+            }
+            Some(CloseChoice::Cancel) => self.0.leaving.set(Leaving::Not),
+            None => {}
+        }
     }
     /// Saves what still waits.
     pub fn finish(&self) {

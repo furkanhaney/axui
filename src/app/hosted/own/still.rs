@@ -53,6 +53,7 @@ impl<A: App> Runs<A> for Alone<A> {
             Some(shell) => shell.frame(core, &mut self.app),
             None => {
                 self.app.frame(&Context(core, Some(&Here)));
+                self.shelf.ask(&Context(core, None));
                 shell::zoom_keys(core);
                 shell::over_page(core);
             }
@@ -68,7 +69,7 @@ impl<A: App> Runs<A> for Alone<A> {
         self.activate(core);
     }
     fn may_close(&mut self) -> bool {
-        self.app.may_close()
+        self.app.may_close() && self.shelf.may_close()
     }
     fn exit(&mut self) {
         self.app.on_exit();

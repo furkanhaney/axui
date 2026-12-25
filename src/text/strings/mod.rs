@@ -225,10 +225,14 @@ pub enum Word {
     OnlyReadInUse,
     OnlyReadNewer,
     OnlyReadDamaged,
+    WorkUnsaved,
+    TryAgain,
+    CloseUnsaved,
+    KeepOpen,
 }
 
 impl Word {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 41] = [
         Self::File,
         Self::Quit,
         Self::View,
@@ -266,6 +270,10 @@ impl Word {
         Self::OnlyReadInUse,
         Self::OnlyReadNewer,
         Self::OnlyReadDamaged,
+        Self::WorkUnsaved,
+        Self::TryAgain,
+        Self::CloseUnsaved,
+        Self::KeepOpen,
     ];
 
     /// `[en, tr, es, fr, zh-Hans]`, in [`Lang::ALL`] order.
@@ -330,6 +338,10 @@ impl Word {
             Self::OnlyReadInUse => ["This is open in another window, so changes here are not saved.", "Bu başka bir pencerede açık, bu yüzden buradaki değişiklikler kaydedilmez.", "Esto está abierto en otra ventana, así que los cambios de aquí no se guardan.", "Ceci est ouvert dans une autre fenêtre : les changements faits ici ne sont pas enregistrés.", "此内容已在另一个窗口中打开，因此这里的更改不会保存。"],
             Self::OnlyReadNewer => ["A newer version wrote what is kept here. It was left as it is, and changes are not saved.", "Buradaki kaydı daha yeni bir sürüm yazdı. Olduğu gibi bırakıldı ve değişiklikler kaydedilmez.", "Una versión más nueva escribió lo guardado aquí. Se dejó como está y los cambios no se guardan.", "Une version plus récente a écrit ce qui est gardé ici. C’est resté tel quel et les changements ne sont pas enregistrés.", "此处保存的内容由较新的版本写入，已保持原样，更改不会保存。"],
             Self::OnlyReadDamaged => ["What is kept here cannot be read. It was left as it is, and changes are not saved:", "Buradaki kayıt okunamıyor. Olduğu gibi bırakıldı ve değişiklikler kaydedilmez:", "No se puede leer lo guardado aquí. Se dejó como está y los cambios no se guardan:", "Ce qui est gardé ici est illisible. C’est resté tel quel et les changements ne sont pas enregistrés :", "无法读取此处保存的内容。已保持原样，更改不会保存："],
+            Self::WorkUnsaved => ["Your last changes are not saved.", "Son değişiklikleriniz kaydedilmedi.", "Tus últimos cambios no se han guardado.", "Vos derniers changements ne sont pas enregistrés.", "你最近的更改尚未保存。"],
+            Self::TryAgain => ["Try again", "Yeniden dene", "Reintentar", "Réessayer", "重试"],
+            Self::CloseUnsaved => ["Close without saving", "Kaydetmeden kapat", "Cerrar sin guardar", "Fermer sans enregistrer", "不保存并关闭"],
+            Self::KeepOpen => ["Keep open", "Açık tut", "Mantener abierto", "Garder ouvert", "保持打开"],
         }
     }
 

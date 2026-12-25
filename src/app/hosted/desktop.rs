@@ -258,6 +258,7 @@ impl<A: Holds> eframe::App for Hosted<A> {
         let asked = self.hear_close(ctx);
         let window = Framed(frame.into());
         self.0.app_mut().frame(&Context(ctx, Some(&window)));
+        self.1.ask(&Context(ctx, None));
         if !asked {
             self.hear_close(ctx);
         }
@@ -307,7 +308,7 @@ impl<A: Holds> Hosted<A> {
         }
         let closing = ctx.input(|i| i.viewport().close_requested())
             || ctx.viewport(|v| v.commands.contains(&egui::ViewportCommand::Close));
-        if closing && !self.0.app_mut().may_close() {
+        if closing && !(self.0.app_mut().may_close() && self.1.may_close()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         closing

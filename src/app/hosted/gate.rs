@@ -449,6 +449,7 @@ impl App for Gate {
             }
             if let Some(running) = &mut self.running {
                 running.tell(ctx);
+                running.shelf.ask(ctx);
             }
         } else {
             self.page(ctx);
@@ -523,6 +524,7 @@ impl App for Gate {
     }
     fn may_close(&mut self) -> bool {
         self.shown_mut().is_none_or(App::may_close)
+            && self.running.as_ref().is_none_or(|r| r.shelf.may_close())
     }
     fn open_args(&mut self, args: Vec<OsString>) {
         match self.shown_mut() {

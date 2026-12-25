@@ -437,7 +437,9 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
 
     /// Whether the app lets its window go. One that does not shows why.
     fn may_close(&mut self) -> bool {
-        let may = self.app.as_mut().is_none_or(App::may_close);
+        let shelf = self.shell.shelf.as_ref();
+        let may =
+            self.app.as_mut().is_none_or(App::may_close) && shelf.is_none_or(Shelf::may_close);
         if !may {
             self.redraw();
         }

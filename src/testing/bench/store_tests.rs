@@ -1,6 +1,6 @@
 //! What a host does with an app's store, on either backend.
-use super::{Bench, Setup};
-use crate::app::hosted::{App, Context, Folder, Host, Registration};
+use super::{Bench, Did, Setup};
+use crate::app::hosted::{App, Context, Folder, Host, Key, Registration, Shortcut};
 use crate::app::runtime::{AppSpec, Harness};
 use crate::app::store::{Document, Kept, Store, Unread, Written};
 
@@ -117,4 +117,37 @@ fn a_page_says_when_work_is_not_kept_and_stops_once_it_is() {
     store.finish();
     bench.step();
     assert!(!bench.shows(&trouble));
+}
+
+#[test]
+fn a_window_whose_work_cannot_be_saved_asks_before_it_closes() {
+    let store = Store::in_memory();
+    let setup = Setup::new().window(AppSpec::default()).store(store.clone());
+    let mut bench = setup.start(Pad::new);
+    store.refuse(Some("disk full"));
+    bench.press("Write");
+    bench.ask_to_close();
+    assert_eq!(bench.did(), [Did::StayedOpen]);
+    bench.step();
+    assert!(bench.shows("disk full"));
+    bench.press("Try again");
+    assert!(!bench.did().contains(&Did::Closed));
+    bench.press("Keep open");
+    bench.step();
+    assert!(!bench.shows("Keep open"));
+    bench.key(Shortcut::Command, Key::Q);
+    bench.step();
+    bench.press("Close without saving");
+    assert!(bench.did().contains(&Did::Closed));
+}
+
+#[test]
+fn a_window_closes_at_once_when_what_waits_can_be_saved() {
+    let store = Store::in_memory();
+    let setup = Setup::new().window(AppSpec::default()).store(store.clone());
+    let mut bench = setup.start(Pad::new);
+    bench.press("Write");
+    bench.ask_to_close();
+    assert_eq!(bench.did(), [Did::Closed]);
+    assert_eq!(store.bytes("pad.txt").as_deref(), Some(&b"x"[..]));
 }

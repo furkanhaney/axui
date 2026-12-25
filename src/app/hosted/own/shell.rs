@@ -89,10 +89,14 @@ impl Shell {
         }
         // Asked before the page is drawn, so that its question is on it.
         if core.with(|s| s.out.close) {
-            let may = app.may_close();
+            let shelf = self.shelf.as_ref();
+            let may = app.may_close() && shelf.is_none_or(Shelf::may_close);
             core.with(|s| (s.out.close, s.out.agreed) = (may, Some(may)));
         }
         app.frame(&Context(core, Some(&guests::Here)));
+        if let Some(shelf) = &self.shelf {
+            shelf.ask(&Context(core, None));
+        }
         // An app that has a use for these keys gets them first.
         zoom_keys(core);
         self.about(core);
