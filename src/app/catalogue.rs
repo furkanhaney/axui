@@ -8,6 +8,9 @@ pub struct Application {
     pub name: String,
     pub settings_app: String,
     pub version: String,
+    /// What it keeps, for a page that shows a person their storage.
+    #[cfg(feature = "app")]
+    pub holdings: Option<super::store::Holdings>,
 }
 
 #[derive(Default)]
@@ -98,6 +101,8 @@ mod tests {
             name: "Edit".into(),
             settings_app: String::new(),
             version: "1".into(),
+            #[cfg(feature = "app")]
+            holdings: None,
         }]);
         assert!(can_open("edit"));
         assert!(!can_open("files"));

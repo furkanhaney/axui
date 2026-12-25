@@ -49,6 +49,7 @@ const SPEC: AppSpec = AppSpec {
     positional: crate::app::runtime::Positional::None,
     renderer: crate::app::runtime::Renderer::Glow,
     keeps: Folder::Own,
+    media: &[],
     private: None,
 };
 

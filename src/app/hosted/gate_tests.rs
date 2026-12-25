@@ -1,9 +1,9 @@
 //! A private app from outside: locked, opened, at work, and locked again.
 use super::*;
+use crate::app::folders::{alone, Alone};
 use crate::app::hosted::Host;
 use crate::app::store::Kept;
 use crate::testing::bench::{Bench, Setup};
-use std::sync::MutexGuard;
 use std::time::Instant;
 
 /// Keeps one line, and has a draft that is not saved.
@@ -70,23 +70,6 @@ fn spec() -> AppSpec {
         app_id: "test.diary",
         ..AppSpec::default()
     }
-}
-
-/// Scratch folders for one test at a time, as each looks at what is in them.
-struct Alone(
-    crate::testing::Folders,
-    #[allow(dead_code)] MutexGuard<'static, ()>,
-);
-impl std::ops::Deref for Alone {
-    type Target = crate::testing::Folders;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-fn alone() -> Alone {
-    static ONE: Mutex<()> = Mutex::new(());
-    let turn = ONE.lock().unwrap_or_else(PoisonError::into_inner);
-    Alone(crate::testing::Folders::new(), turn)
 }
 
 fn gate(safe: &Arc<InMemory>) -> Bench<Gate> {

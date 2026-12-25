@@ -27,7 +27,7 @@ fn within(root: &Path, key: &str) -> Option<PathBuf> {
         "RASAT_CONFIG_DIR" => Some(root.join("config")),
         "RASAT_DATA_DIR" => Some(root.join("data")),
         "RASAT_CACHE_DIR" => Some(root.join("cache")),
-        "XDG_CONFIG_HOME" | "XDG_DATA_HOME" | "XDG_CACHE_HOME" | "HOME" => {
+        "XDG_CONFIG_HOME" | "XDG_DATA_HOME" | "XDG_STATE_HOME" | "XDG_CACHE_HOME" | "HOME" => {
             Some(root.join("home").join(key))
         }
         _ => None,
@@ -95,6 +95,26 @@ impl Drop for Folders {
         drop(scratch);
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// Scratch folders for one test at a time, for one that looks at what is in them.
+#[cfg(test)]
+pub(crate) struct Alone(
+    Folders,
+    #[allow(dead_code)] std::sync::MutexGuard<'static, ()>,
+);
+#[cfg(test)]
+impl std::ops::Deref for Alone {
+    type Target = Folders;
+    fn deref(&self) -> &Folders {
+        &self.0
+    }
+}
+#[cfg(test)]
+pub(crate) fn alone() -> Alone {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let turn = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    Alone(Folders::new(), turn)
 }
 
 #[cfg(test)]

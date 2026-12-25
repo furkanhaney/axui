@@ -6,9 +6,10 @@ use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::prefs::{self, data_dir};
 use crate::app::private::Safe;
 use crate::app::runtime::{AppSpec, Harness};
-use crate::app::store::{Cache, Kept, Store};
+use crate::app::store::{Cache, Holdings, Kept, Media, MediaShelf, Store};
 use crate::text::strings::{word, Word};
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -25,6 +26,8 @@ pub enum Folder {
     /// The one its settings are in, by their name, for an app that keeps both
     /// together.
     Settings(&'static str),
+    /// This one in the system's place for state, for an app that had it before.
+    State(&'static str),
 }
 impl Folder {
     fn path(self, app_id: &str) -> PathBuf {
@@ -32,12 +35,13 @@ impl Folder {
             Self::Own => data_dir(app_id),
             Self::Data(name) => data_dir(name),
             Self::Settings(name) => prefs::config_dir(name),
+            Self::State(name) => prefs::state_dir(name),
         }
     }
-    fn cache(self, app_id: &str) -> PathBuf {
+    fn name(self, app_id: &str) -> &str {
         match self {
-            Self::Own => cache::root().join(app_id),
-            Self::Data(name) | Self::Settings(name) => cache::root().join(name),
+            Self::Own => app_id,
+            Self::Data(name) | Self::Settings(name) | Self::State(name) => name,
         }
     }
 }
@@ -48,7 +52,44 @@ impl Cache {
     ///
     /// [`Host::cache`]: super::Host::cache
     pub fn of(spec: &AppSpec) -> Self {
-        Self::in_folder(spec.keeps.cache(spec.app_id))
+        Self::in_folder(cache::root().join(spec.keeps.name(spec.app_id)))
+    }
+}
+
+impl Store {
+    /// The store [`Host::store`] gives the app, for a command of its that opens
+    /// no window. While the app is open it can only be read. A private app's
+    /// is not there.
+    ///
+    /// [`Host::store`]: super::Host::store
+    pub fn of(spec: &AppSpec) -> Self {
+        Self::in_folder(spec.keeps.path(spec.app_id))
+    }
+}
+
+impl Media {
+    /// The shelf [`Host::media`] gives the app, for a command of its that opens
+    /// no window.
+    ///
+    /// [`Host::media`]: super::Host::media
+    pub fn of(spec: &AppSpec, name: &str) -> Self {
+        let home = spec.keeps.path(spec.app_id).join(name);
+        Self::kept(home, spec.keeps.name(spec.app_id), name)
+    }
+}
+
+impl Holdings {
+    /// What the app with this spec has.
+    pub fn of(spec: &AppSpec) -> Self {
+        let folder = spec.keeps.path(spec.app_id);
+        let name = spec.keeps.name(spec.app_id);
+        let shelf = |shelf: &&str| MediaShelf::new(folder.join(shelf), name, shelf);
+        Self {
+            cache: cache::root().join(name),
+            shelves: spec.media.iter().map(shelf).collect(),
+            sealed: spec.private.is_some(),
+            folder,
+        }
     }
 }
 
@@ -87,6 +128,9 @@ struct Inside {
     place: Place,
     store: OnceCell<Store>,
     cache: Cache,
+    media: RefCell<BTreeMap<String, Media>>,
+    /// The name of the app's folder.
+    name: String,
     waker: Option<Waker>,
     leaving: Cell<Leaving>,
 }
@@ -120,13 +164,14 @@ impl Shelf {
             Place::Folder(_) => Cache::of(spec),
             _ => Cache::in_memory(),
         };
-        Self::with(place, cache, Some(waker))
+        Self::with(place, cache, Some(waker), spec.keeps.name(spec.app_id))
     }
     /// For a private app whose safe is open. What it can make again would tell
     /// as much, so that stays in memory.
     pub fn sealed(spec: &AppSpec, safe: Arc<dyn Safe>, waker: Waker) -> Self {
         let place = Place::Safe(safe, spec.keeps.path(spec.app_id));
-        Self::with(place, Cache::in_memory(), Some(waker))
+        let name = spec.keeps.name(spec.app_id);
+        Self::with(place, Cache::in_memory(), Some(waker), name)
     }
     pub fn with_locker(self, locker: Locker) -> Self {
         Self(self.0, Some(locker))
@@ -145,14 +190,16 @@ impl Shelf {
     }
     /// For a page that no host of ours starts.
     pub fn in_memory() -> Self {
-        Self::with(Place::Memory, Cache::in_memory(), None)
+        Self::with(Place::Memory, Cache::in_memory(), None, "")
     }
-    fn with(place: Place, cache: Cache, waker: Option<Waker>) -> Self {
+    fn with(place: Place, cache: Cache, waker: Option<Waker>, name: &str) -> Self {
         let store = OnceCell::new();
         let inside = Inside {
             place,
             store,
             cache,
+            media: RefCell::default(),
+            name: name.to_owned(),
             waker,
             leaving: Cell::default(),
         };
@@ -175,6 +222,16 @@ impl Shelf {
     }
     pub fn cache(&self) -> Cache {
         self.0.cache.clone()
+    }
+    pub fn media(&self, name: &str) -> Media {
+        let open = || match &self.0.place {
+            Place::Folder(path) => Media::kept(path.join(name), &self.0.name, name),
+            Place::Memory | Place::Given(_) => Media::in_memory(),
+            Place::Safe(..) => Media::nowhere(),
+        };
+        let mut shelves = self.0.media.borrow_mut();
+        let shelf = shelves.entry(name.to_owned()).or_insert_with(open);
+        shelf.clone()
     }
     /// Whether closing now would lose something.
     pub fn unsaved(&self) -> bool {

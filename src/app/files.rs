@@ -34,13 +34,19 @@ pub fn save(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
 }
 
-/// [`save`], after setting what was there aside as a `.bak` beside it.
+/// [`save`], after setting what was there aside as a `.bak` beside it. What
+/// `readable` does not accept is a damaged file: it goes to the `.trash` beside it
+/// instead, and leaves a good backup alone.
 ///
 /// # Errors
 /// As [`save`]. A backup that cannot be written stops the save.
-pub fn save_with_backup(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn save_with_backup(
+    path: &Path,
+    bytes: &[u8],
+    readable: impl Fn(&[u8]) -> bool,
+) -> io::Result<()> {
     let path = &named(path);
-    atomic::save_bytes_checked(path, bytes, |_| true).into_result()
+    atomic::save_bytes_checked(path, bytes, readable).into_result()
 }
 
 /// The file a link leads to, or `path` itself.
@@ -89,10 +95,16 @@ mod tests {
     fn a_backup_holds_what_was_there() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("scene.json");
-        save_with_backup(&path, b"one").unwrap();
+        let backup = || fs::read(dir.path().join("scene.json.bak")).unwrap();
+        let readable = |bytes: &[u8]| bytes != b"torn";
+        save_with_backup(&path, b"one", readable).unwrap();
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-        save_with_backup(&path, b"two").unwrap();
-        assert_eq!(fs::read(dir.path().join("scene.json.bak")).unwrap(), b"one");
+        save_with_backup(&path, b"two", readable).unwrap();
+        assert_eq!(backup(), b"one");
+        fs::write(&path, "torn").unwrap();
+        save_with_backup(&path, b"three", readable).unwrap();
+        assert_eq!(backup(), b"one", "a damaged file is no backup");
+        assert_eq!(fs::read_dir(dir.path().join(".trash")).unwrap().count(), 1);
     }
 
     #[cfg(unix)]

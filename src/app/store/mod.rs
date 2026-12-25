@@ -18,7 +18,8 @@
 //! What grows by small entries, such as a history of answers, is kept as
 //! [`Records`]: each is added to the end, and the others are not written again.
 //!
-//! What can be made again goes in a [`Cache`] instead.
+//! What is large, such as a recording, goes on a shelf of [`Media`], which a person
+//! may put on another disk. What can be made again goes in a [`Cache`].
 //!
 //! What a person opens and saves by name, such as a text or a picture, does not
 //! belong here.
@@ -31,10 +32,14 @@ use std::time::Duration;
 use web_time::Instant;
 
 pub use super::cache::Cache;
+pub use holdings::{back_up, Holdings};
+pub use media::{Media, MediaShelf, Reading, Writing};
 pub use records::{Line, Records};
 
 mod files;
+mod holdings;
 pub mod json;
+mod media;
 mod memory;
 mod records;
 mod sealed;

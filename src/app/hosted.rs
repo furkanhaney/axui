@@ -3,7 +3,7 @@
 //! traits, and `desktop` is the one that implements them today.
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
-use crate::app::store::{Cache, Store};
+use crate::app::store::{Cache, Media, Store};
 use crate::components::menu::Menu;
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
@@ -181,6 +181,12 @@ impl<'a> Host<'a> {
     /// made-up things, it starts empty.
     pub fn cache(&self) -> Cache {
         self.1.cache()
+    }
+    /// The shelf of large files called `name`, one of the app's
+    /// [`AppSpec::media`](crate::app::runtime::AppSpec::media). In a test, and on a page of made-up things, it starts
+    /// empty.
+    pub fn media(&self, name: &str) -> Media {
+        self.1.media(name)
     }
     /// Locks the person's safe, for an app that offers it. Only an app that is
     /// private has one.

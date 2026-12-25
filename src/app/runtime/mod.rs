@@ -191,6 +191,11 @@ pub struct AppSpec {
     /// [`Host::store`]: crate::app::hosted::Host::store
     /// [`Host::cache`]: crate::app::hosted::Host::cache
     pub keeps: Folder,
+    /// The shelves of large files the app has, by name: folders beside its other
+    /// work, each of which a person may put on another disk. See [`Host::media`].
+    ///
+    /// [`Host::media`]: crate::app::hosted::Host::media
+    pub media: &'static [&'static str],
     /// Keeps everything the app has in the person's safe, and shows a locked
     /// page while that is locked: see [`private`](crate::app::private). Such
     /// an app is started by a host, or by
@@ -217,6 +222,7 @@ impl Default for AppSpec {
             positional: Positional::None,
             renderer: Renderer::Glow,
             keeps: Folder::Own,
+            media: &[],
             private: None,
         }
     }

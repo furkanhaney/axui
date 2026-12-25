@@ -237,6 +237,16 @@ pub fn data_dir(app: &str) -> PathBuf {
     home.join(".local/share/rasat").join(app)
 }
 
+/// `<name>` in the system's place for state: `$XDG_STATE_HOME`, or `.local/state` at
+/// home.
+pub(crate) fn state_dir(name: &str) -> PathBuf {
+    let set = |key| folders::var(key).filter(|dir| !dir.is_empty());
+    let home = || set("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from);
+    set("XDG_STATE_HOME")
+        .map_or_else(|| home().join(".local/state"), PathBuf::from)
+        .join(name)
+}
+
 /// The pure resolution logic behind [`config_dir`], with every environment input passed as a
 /// parameter instead of read from the process. `home` matters only when `xdg_config_home` is
 /// absent; a caller with neither falls back to a relative `.config/rasat/<app>` rather than
