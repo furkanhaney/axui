@@ -94,6 +94,12 @@ impl Backing for Sealed {
     fn write(&self, name: &str, bytes: &[u8], _: Readable) -> io::Result<()> {
         self.safe.write(name, bytes)
     }
+    /// A safe has no end to add to, so all of it is sealed again.
+    fn append(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        let mut all = self.safe.read(name)?.unwrap_or_default();
+        all.extend_from_slice(bytes);
+        self.safe.write(name, &all)
+    }
     fn plain(&self) -> Vec<Plain> {
         let mut all = self.plain.lock().unwrap_or_else(PoisonError::into_inner);
         std::mem::take(&mut *all)

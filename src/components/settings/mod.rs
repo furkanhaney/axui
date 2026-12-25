@@ -139,7 +139,11 @@ pub fn seg_pick(ui: &mut egui::Ui, options: &[(&str, bool)]) -> Option<usize> {
             // fills its whole segment (owner, 2026-12-24): inset, it stood in a gap where
             // the page showed through.
             let warm = if selected { 0.0 } else { t };
-            p.rect_filled(rect, corners, lerp_color(glass_btn(), glass_btn_hover(), warm));
+            p.rect_filled(
+                rect,
+                corners,
+                lerp_color(glass_btn(), glass_btn_hover(), warm),
+            );
             if selected {
                 p.rect_filled(
                     rect,

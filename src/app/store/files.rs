@@ -1,8 +1,8 @@
 //! A store in a folder of ordinary files, which a person can find and copy.
 use super::{Backing, Readable};
-use crate::app::atomic::{backup_path, save_bytes_checked};
+use crate::app::atomic::{backup_path, save_bytes_checked, sync_dir};
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -73,5 +73,19 @@ impl Backing for Folder {
     }
     fn write(&self, name: &str, bytes: &[u8], readable: Readable) -> io::Result<()> {
         save_bytes_checked(&self.path(name), bytes, readable).into_result()
+    }
+    fn append(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        let path = self.path(name);
+        let new = !path.exists();
+        let mut file = OpenOptions::new().append(true).create(true).open(&path)?;
+        let before = file.metadata()?.len();
+        let done = file.write_all(bytes).and_then(|()| file.sync_data());
+        if done.is_err() {
+            // The whole of it is tried again, so no part may stay.
+            file.set_len(before)?;
+        } else if new {
+            sync_dir(&self.dir)?;
+        }
+        done
     }
 }

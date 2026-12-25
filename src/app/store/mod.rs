@@ -15,6 +15,9 @@
 //! - of two pages or programs with the same store, the first writes and the
 //!   other only reads.
 //!
+//! What grows by small entries, such as a history of answers, is kept as
+//! [`Records`]: each is added to the end, and the others are not written again.
+//!
 //! What can be made again goes in a [`Cache`] instead.
 //!
 //! What a person opens and saves by name, such as a text or a picture, does not
@@ -27,9 +30,11 @@ use std::time::Duration;
 use web_time::Instant;
 
 pub use super::cache::Cache;
+pub use records::{Line, Records};
 
 mod files;
 mod memory;
+mod records;
 mod sealed;
 #[cfg(test)]
 mod tests;
@@ -103,6 +108,9 @@ trait Backing: Send + Sync {
     fn backup(&self, name: &str) -> io::Result<Option<Vec<u8>>>;
     /// `readable` says whether what is there now is good enough for a backup.
     fn write(&self, name: &str, bytes: &[u8], readable: Readable) -> io::Result<()>;
+    /// Adds `bytes` to the end of what is under `name`: all of them, or none
+    /// if it fails.
+    fn append(&self, name: &str, bytes: &[u8]) -> io::Result<()>;
     /// What became of files that lay open, since it was last asked.
     fn plain(&self) -> Vec<Plain> {
         Vec::new()
@@ -144,9 +152,17 @@ struct State {
 
 struct Waiting {
     bytes: Vec<u8>,
-    readable: Readable,
+    job: Job,
     since: Instant,
     due: Instant,
+}
+
+#[derive(Clone, Copy)]
+enum Job {
+    /// The bytes replace what is there, which may be good enough for a backup.
+    Whole(Readable),
+    /// They go after it.
+    Added,
 }
 
 impl Store {
@@ -192,6 +208,12 @@ impl Store {
             origin,
             barred: self.0.barred.clone().or(own),
         }
+    }
+
+    /// Opens records, with every entry so far, the oldest first. `name` is the
+    /// app's own, such as `picks.jsonl`. Open each once.
+    pub fn records<T: Line>(&self, name: &str) -> (Records<T>, Vec<T>) {
+        Records::open(self, name)
     }
 
     /// How all of it is kept: the worst that is true of any document. One that
@@ -261,6 +283,59 @@ impl Store {
     }
 }
 
+impl Store {
+    fn kept(&self, name: &str, barred: Option<&Barred>) -> Kept {
+        if let Some(why) = barred {
+            return Kept::ReadOnly(why.clone());
+        }
+        let state = self.0.lock();
+        let waits = state.waiting.contains_key(name);
+        match state.failed.get(name) {
+            Some(why) => Kept::Failed(why.clone()),
+            None if waits || state.writing.as_deref() == Some(name) => Kept::Saving,
+            None => Kept::Saved,
+        }
+    }
+
+    /// Has `bytes` written: a document after a pause, an entry at once.
+    fn put(&self, name: &str, mut bytes: Vec<u8>, job: Job) {
+        let shared = &self.0;
+        let mut state = shared.lock();
+        let now = Instant::now();
+        let before = state.waiting.remove(name);
+        let since = before.as_ref().map_or(now, |job| job.since);
+        let due = match (job, before) {
+            (Job::Whole(_), _) => (now + PAUSE).min(since + LONGEST).max(now),
+            (Job::Added, None) => now,
+            // It goes with those that wait, also when they are to try again.
+            (Job::Added, Some(before)) => {
+                bytes = [before.bytes, bytes].concat();
+                before.due
+            }
+        };
+        let job = Waiting {
+            bytes,
+            job,
+            since,
+            due,
+        };
+        state.waiting.insert(name.to_owned(), job);
+        if state.running {
+            shared.changed.notify_all();
+            return;
+        }
+        let worker = self.clone();
+        let started = std::thread::Builder::new()
+            .name("store".to_owned())
+            .spawn(move || worker.0.work());
+        state.running = started.is_ok();
+        // A platform without threads saves at once.
+        if started.is_err() && state.writing.is_none() {
+            drop(shared.save(state, name));
+        }
+    }
+}
+
 impl State {
     fn idle(&self) -> bool {
         self.waiting.is_empty() && self.writing.is_none()
@@ -317,7 +392,10 @@ impl Shared {
         };
         state.writing = Some(name.to_owned());
         drop(state);
-        let result = self.backing.write(name, &job.bytes, job.readable);
+        let result = match job.job {
+            Job::Whole(readable) => self.backing.write(name, &job.bytes, readable),
+            Job::Added => self.backing.append(name, &job.bytes),
+        };
         let mut state = self.lock();
         state.writing = None;
         match result {
@@ -327,11 +405,23 @@ impl Shared {
             Err(why) => {
                 state.failed.insert(name.to_owned(), why.to_string());
                 let due = Instant::now() + AGAIN;
-                // A change that came meanwhile is newer.
-                state
-                    .waiting
-                    .entry(name.to_owned())
-                    .or_insert(Waiting { due, ..job });
+                match (job.job, state.waiting.remove(name)) {
+                    // A change that came meanwhile is newer.
+                    (Job::Whole(_), Some(newer)) => state.waiting.insert(name.to_owned(), newer),
+                    // An entry that did comes after.
+                    (Job::Added, Some(after)) => {
+                        let bytes = [job.bytes, after.bytes].concat();
+                        let job = Waiting {
+                            bytes,
+                            due,
+                            ..after
+                        };
+                        state.waiting.insert(name.to_owned(), job)
+                    }
+                    (_, None) => state
+                        .waiting
+                        .insert(name.to_owned(), Waiting { due, ..job }),
+                };
             }
         }
         self.changed.notify_all();
@@ -415,42 +505,11 @@ impl<T: Written> Document<T> {
         self.state()
     }
     pub fn state(&self) -> Kept {
-        if let Some(why) = &self.barred {
-            return Kept::ReadOnly(why.clone());
-        }
-        let state = self.store.0.lock();
-        let waits = state.waiting.contains_key(&self.name);
-        match state.failed.get(&self.name) {
-            Some(why) => Kept::Failed(why.clone()),
-            None if waits || state.writing.as_ref() == Some(&self.name) => Kept::Saving,
-            None => Kept::Saved,
-        }
+        self.store.kept(&self.name, self.barred.as_ref())
     }
 
     fn put(&self) {
-        let shared = &self.store.0;
-        let mut state = shared.lock();
-        let now = Instant::now();
-        let since = state.waiting.get(&self.name).map_or(now, |job| job.since);
-        let job = Waiting {
-            bytes: self.bytes.clone(),
-            readable: readable::<T>,
-            since,
-            due: (now + PAUSE).min(since + LONGEST).max(now),
-        };
-        state.waiting.insert(self.name.clone(), job);
-        if state.running {
-            shared.changed.notify_all();
-            return;
-        }
-        let worker = self.store.clone();
-        let started = std::thread::Builder::new()
-            .name("store".to_owned())
-            .spawn(move || worker.0.work());
-        state.running = started.is_ok();
-        // A platform without threads saves at once.
-        if started.is_err() && state.writing.is_none() {
-            drop(shared.save(state, &self.name));
-        }
+        let job = Job::Whole(readable::<T>);
+        self.store.put(&self.name, self.bytes.clone(), job);
     }
 }
