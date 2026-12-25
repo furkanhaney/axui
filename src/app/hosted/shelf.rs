@@ -3,7 +3,7 @@
 use super::{Context, Waker};
 use crate::app::cache;
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
-use crate::app::prefs;
+use crate::app::prefs::{self, data_dir};
 use crate::app::private::Safe;
 use crate::app::runtime::{AppSpec, Harness};
 use crate::app::store::{Cache, Kept, Store};
@@ -50,19 +50,6 @@ impl Cache {
     pub fn of(spec: &AppSpec) -> Self {
         Self::in_folder(spec.keeps.cache(spec.app_id))
     }
-}
-
-/// `$RASAT_DATA_DIR/<name>`, or `rasat/<name>` in the system's place for data.
-fn data_dir(name: &str) -> PathBuf {
-    let set = |key| crate::app::folders::var(key).filter(|dir| !dir.is_empty());
-    if let Some(dir) = set("RASAT_DATA_DIR") {
-        return PathBuf::from(dir).join(name);
-    }
-    if let Some(dir) = set("XDG_DATA_HOME") {
-        return PathBuf::from(dir).join("rasat").join(name);
-    }
-    let home = set("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from);
-    home.join(".local/share/rasat").join(name)
 }
 
 thread_local! {

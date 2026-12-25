@@ -220,6 +220,23 @@ pub fn config_dir(app: &str) -> PathBuf {
     )
 }
 
+/// The folder of an app's data: `$RASAT_DATA_DIR/<app>`, or `rasat/<app>` in the
+/// system's place for data. What an app keeps goes through its
+/// [`Store`](crate::app::store::Store), which finds this by itself; this is for
+/// what else is there, such as something a script fetched.
+#[must_use]
+pub fn data_dir(app: &str) -> PathBuf {
+    let set = |key| folders::var(key).filter(|dir| !dir.is_empty());
+    if let Some(dir) = set("RASAT_DATA_DIR") {
+        return PathBuf::from(dir).join(app);
+    }
+    if let Some(dir) = set("XDG_DATA_HOME") {
+        return PathBuf::from(dir).join("rasat").join(app);
+    }
+    let home = set("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from);
+    home.join(".local/share/rasat").join(app)
+}
+
 /// The pure resolution logic behind [`config_dir`], with every environment input passed as a
 /// parameter instead of read from the process. `home` matters only when `xdg_config_home` is
 /// absent; a caller with neither falls back to a relative `.config/rasat/<app>` rather than

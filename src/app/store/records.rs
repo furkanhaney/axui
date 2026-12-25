@@ -82,7 +82,7 @@ impl<T: Line> Records<T> {
             byte => byte,
         }));
         bytes.push(b'\n');
-        self.store.put(&self.name, bytes, Job::Added);
+        self.store.put(&self.name, bytes, Job::Added, false);
     }
 
     /// How many lines there were that are no entry this app knows. They are

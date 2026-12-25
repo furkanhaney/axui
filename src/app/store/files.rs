@@ -74,9 +74,18 @@ impl Backing for Folder {
     fn write(&self, name: &str, bytes: &[u8], readable: Readable) -> io::Result<()> {
         save_bytes_checked(&self.path(name), bytes, readable).into_result()
     }
+    fn forget_backup(&self, name: &str) -> io::Result<()> {
+        match fs::remove_file(backup_path(&self.path(name))) {
+            Ok(()) => sync_dir(backup_path(&self.path(name)).parent().unwrap_or(&self.dir)),
+            Err(why) if why.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(why) => Err(why),
+        }
+    }
     fn append(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         let path = self.path(name);
         let new = !path.exists();
+        let place = path.parent().unwrap_or(&self.dir);
+        fs::create_dir_all(place)?;
         let mut file = OpenOptions::new().append(true).create(true).open(&path)?;
         let before = file.metadata()?.len();
         let done = file.write_all(bytes).and_then(|()| file.sync_data());
@@ -84,7 +93,7 @@ impl Backing for Folder {
             // The whole of it is tried again, so no part may stay.
             file.set_len(before)?;
         } else if new {
-            sync_dir(&self.dir)?;
+            sync_dir(place)?;
         }
         done
     }

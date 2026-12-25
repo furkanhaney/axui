@@ -18,7 +18,7 @@ shaped-text = ["dep:fontdue"]
 
 accesskit = ["egui/accesskit", "eframe?/accesskit"]
 
-app = ["dep:serde_json", "dep:eframe", "dep:image", "dep:web-time", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys", "dep:winit", "dep:android_logger"]
+app = ["dep:serde", "dep:serde_json", "dep:eframe", "dep:image", "dep:web-time", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys", "dep:winit", "dep:android_logger"]
 
 # Lets a standalone app keep values between runs (`hosted::Saved`).
 storage = ["app", "eframe?/persistence"]
@@ -48,6 +48,7 @@ smol_str = "0.2.2"
 swash = { version = "0.2", default-features = false, features = ["render", "scale", "std"] }
 sys-locale = "0.3.1"
 ttf-parser = { version = "0.21", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 # Share the shaping engine version with cosmic-text.
 rustybuzz = { version = "0.14", default-features = false, features = ["std", "libm"] }

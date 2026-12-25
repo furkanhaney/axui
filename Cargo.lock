@@ -445,6 +445,7 @@ dependencies = [
  "rustc-hash 1.1.0",
  "rustybuzz",
  "self_cell",
+ "serde",
  "serde_json",
  "smol_str",
  "softbuffer",

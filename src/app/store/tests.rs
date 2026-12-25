@@ -259,3 +259,39 @@ fn a_full_disk_keeps_the_last_save_and_takes_the_next() {
     drop(note);
     assert_eq!(reopened(&dir).get().0, long);
 }
+
+#[test]
+fn what_is_erased_is_not_left_in_the_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let backup = dir.path().join("note.txt.bak");
+    let store = Store::in_folder(dir.path());
+    let mut note = store.document::<Note>("note.txt");
+    for text in ["secret", "secret and more"] {
+        write(&mut note, text);
+        note.save_now();
+    }
+    assert_eq!(fs::read(&backup).unwrap(), b"v1:secret");
+    note.erase(|n| n.0.clear());
+    // A change before it is saved does not bring the backup back.
+    write(&mut note, "new");
+    assert_eq!(note.save_now(), Kept::Saved);
+    assert!(!backup.exists());
+    assert_eq!(fs::read(dir.path().join("note.txt")).unwrap(), b"v1:new");
+}
+
+#[test]
+fn erasing_waits_out_a_save_that_failed() {
+    let store = Store::in_memory();
+    let mut note = store.document::<Note>("note");
+    for text in ["secret", "secret and more"] {
+        write(&mut note, text);
+        note.save_now();
+    }
+    store.refuse(Some("full"));
+    note.erase(|n| n.0.clear());
+    assert!(matches!(note.save_now(), Kept::Failed(_)));
+    write(&mut note, "new");
+    store.refuse(None);
+    assert_eq!(note.save_now(), Kept::Saved);
+    assert_eq!(store.0.backing.backup("note").unwrap(), None);
+}

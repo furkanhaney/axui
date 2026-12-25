@@ -173,3 +173,14 @@ fn a_full_disk_leaves_no_half_entry_and_takes_all_of_them_later() {
     drop(records);
     assert!(open(&dir).1 == picks(all));
 }
+
+#[test]
+fn a_name_may_have_a_folder_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::in_folder(dir.path());
+    let (mut records, _) = store.records::<String>("answers/30.jsonl");
+    records.add(&"one".to_owned());
+    assert_eq!(records.save_now(), Kept::Saved);
+    let file = dir.path().join("answers/30.jsonl");
+    assert_eq!(std::fs::read(file).unwrap(), b"one\n");
+}

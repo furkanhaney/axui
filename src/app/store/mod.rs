@@ -34,6 +34,7 @@ pub use super::cache::Cache;
 pub use records::{Line, Records};
 
 mod files;
+pub mod json;
 mod memory;
 mod records;
 mod sealed;
@@ -128,6 +129,10 @@ trait Backing: Send + Sync {
     /// Adds `bytes` to the end of what is under `name`: all of them, or none
     /// if it fails.
     fn append(&self, name: &str, bytes: &[u8]) -> io::Result<()>;
+    /// Leaves no backup of `name`.
+    fn forget_backup(&self, _name: &str) -> io::Result<()> {
+        Ok(())
+    }
     /// What became of files that lay open, since it was last asked.
     fn plain(&self) -> Vec<Plain> {
         Vec::new()
@@ -170,6 +175,8 @@ struct State {
 struct Waiting {
     bytes: Vec<u8>,
     job: Job,
+    /// What was there before is to be gone, also from the backup.
+    erases: bool,
     since: Instant,
     due: Instant,
 }
@@ -214,7 +221,8 @@ impl Store {
     }
 
     /// Opens a document, or a new one if there is none. `name` is the app's
-    /// own, such as `words.tsv`. Open each document once.
+    /// own, such as `words.tsv`, or `progress/30.json` where there are many.
+    /// Open each document once.
     pub fn document<T: Written + Default>(&self, name: &str) -> Document<T> {
         let (value, origin, own) = self.0.open::<T>(name);
         Document {
@@ -315,12 +323,13 @@ impl Store {
     }
 
     /// Has `bytes` written: a document after a pause, an entry at once.
-    fn put(&self, name: &str, mut bytes: Vec<u8>, job: Job) {
+    fn put(&self, name: &str, mut bytes: Vec<u8>, job: Job, erases: bool) {
         let shared = &self.0;
         let mut state = shared.lock();
         let now = Instant::now();
         let before = state.waiting.remove(name);
         let since = before.as_ref().map_or(now, |job| job.since);
+        let erases = erases || before.as_ref().is_some_and(|job| job.erases);
         let due = match (job, before) {
             (Job::Whole(_), _) => (now + PAUSE).min(since + LONGEST).max(now),
             (Job::Added, None) => now,
@@ -333,6 +342,7 @@ impl Store {
         let job = Waiting {
             bytes,
             job,
+            erases,
             since,
             due,
         };
@@ -409,9 +419,13 @@ impl Shared {
         };
         state.writing = Some(name.to_owned());
         drop(state);
-        let result = match job.job {
+        let written = match job.job {
             Job::Whole(readable) => self.backing.write(name, &job.bytes, readable),
             Job::Added => self.backing.append(name, &job.bytes),
+        };
+        let result = match job.erases {
+            true => written.and_then(|()| self.backing.forget_backup(name)),
+            false => written,
         };
         let mut state = self.lock();
         state.writing = None;
@@ -424,7 +438,10 @@ impl Shared {
                 let due = Instant::now() + AGAIN;
                 match (job.job, state.waiting.remove(name)) {
                     // A change that came meanwhile is newer.
-                    (Job::Whole(_), Some(newer)) => state.waiting.insert(name.to_owned(), newer),
+                    (Job::Whole(_), Some(mut newer)) => {
+                        newer.erases |= job.erases;
+                        state.waiting.insert(name.to_owned(), newer)
+                    }
                     // An entry that did comes after.
                     (Job::Added, Some(after)) => {
                         let bytes = [job.bytes, after.bytes].concat();
@@ -500,8 +517,18 @@ impl<T: Written> Document<T> {
         if bytes != self.bytes {
             self.bytes = bytes;
             if self.barred.is_none() {
-                self.put();
+                self.put(false);
             }
+        }
+        answer
+    }
+    /// Changes it so that nothing is left of what goes, not even in the backup:
+    /// for a person who clears their history.
+    pub fn erase<R>(&mut self, change: impl FnOnce(&mut T) -> R) -> R {
+        let answer = change(&mut self.value);
+        self.bytes = self.value.written();
+        if self.barred.is_none() {
+            self.put(true);
         }
         answer
     }
@@ -525,8 +552,8 @@ impl<T: Written> Document<T> {
         self.store.kept(&self.name, self.barred.as_ref())
     }
 
-    fn put(&self) {
+    fn put(&self, erases: bool) {
         let job = Job::Whole(readable::<T>);
-        self.store.put(&self.name, self.bytes.clone(), job);
+        self.store.put(&self.name, self.bytes.clone(), job, erases);
     }
 }

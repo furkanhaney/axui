@@ -36,6 +36,10 @@ impl Backing for Memory {
     fn backup(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
         Ok(self.held().before.get(name).cloned())
     }
+    fn forget_backup(&self, name: &str) -> io::Result<()> {
+        self.held().before.remove(name);
+        Ok(())
+    }
     fn append(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         let mut held = self.held();
         if let Some(why) = &held.refusal {
