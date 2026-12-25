@@ -3,6 +3,7 @@
 //! traits, and `desktop` is the one that implements them today.
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::runtime::Harness;
+use crate::app::sharing::{Shared, Wanted};
 use crate::app::store::{Cache, Media, Store};
 use crate::components::menu::Menu;
 use crate::components::search;
@@ -192,6 +193,15 @@ impl<'a> Host<'a> {
     /// empty.
     pub fn media(&self, name: &str) -> Media {
         self.1.media(name)
+    }
+    /// A set another app offers, as far as the person lets this one read it: see
+    /// [`crate::app::sharing`]. In a test, and on a page of made-up things, there is
+    /// nothing to read.
+    pub fn wants<T>(&self, wanted: Wanted) -> Shared<T>
+    where
+        T: serde::de::DeserializeOwned + Send + Sync + 'static,
+    {
+        self.1.wants(wanted)
     }
     /// Locks the person's safe, for an app that offers it. Only an app that is
     /// private has one.

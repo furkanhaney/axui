@@ -556,7 +556,7 @@ pub struct Handled {
 
 /// Wakes a sleeping page from another thread, when work it waits for is done.
 #[derive(Clone)]
-pub struct Waker(pub(super) Arc<dyn Fn() + Send + Sync>);
+pub struct Waker(pub(in crate::app) Arc<dyn Fn() + Send + Sync>);
 impl Waker {
     pub fn wake(&self) {
         (self.0)();

@@ -6,8 +6,10 @@ use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::prefs::{self, data_dir};
 use crate::app::private::Safe;
 use crate::app::runtime::{AppSpec, Harness};
+use crate::app::sharing::{Shared, Wanted};
 use crate::app::store::{Cache, Holdings, Kept, Media, MediaShelf, Store};
 use crate::text::strings::{word, Word};
+use serde::de::DeserializeOwned;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -30,7 +32,7 @@ pub enum Folder {
     State(&'static str),
 }
 impl Folder {
-    fn path(self, app_id: &str) -> PathBuf {
+    pub(in crate::app) fn path(self, app_id: &str) -> PathBuf {
         match self {
             Self::Own => data_dir(app_id),
             Self::Data(name) => data_dir(name),
@@ -131,6 +133,8 @@ struct Inside {
     media: RefCell<BTreeMap<String, Media>>,
     /// The name of the app's folder.
     name: String,
+    /// The app's id.
+    app: &'static str,
     waker: Option<Waker>,
     leaving: Cell<Leaving>,
 }
@@ -171,14 +175,15 @@ impl Shelf {
             Place::Folder(_) => Cache::of(spec),
             _ => Cache::in_memory(),
         };
-        Self::with(place, cache, Some(waker), spec.keeps.name(spec.app_id))
+        let name = spec.keeps.name(spec.app_id);
+        Self::with(place, cache, Some(waker), name, spec.app_id)
     }
     /// For a private app whose safe is open. What it can make again would tell
     /// as much, so that stays in memory.
     pub fn sealed(spec: &AppSpec, safe: Arc<dyn Safe>, waker: Waker) -> Self {
         let place = Place::Safe(safe, spec.keeps.path(spec.app_id));
         let name = spec.keeps.name(spec.app_id);
-        Self::with(place, Cache::in_memory(), Some(waker), name)
+        Self::with(place, Cache::in_memory(), Some(waker), name, spec.app_id)
     }
     pub fn with_locker(self, locker: Locker) -> Self {
         Self(self.0, Some(locker))
@@ -197,9 +202,15 @@ impl Shelf {
     }
     /// For a page that no host of ours starts.
     pub fn in_memory() -> Self {
-        Self::with(Place::Memory, Cache::in_memory(), None, "")
+        Self::with(Place::Memory, Cache::in_memory(), None, "", "")
     }
-    fn with(place: Place, cache: Cache, waker: Option<Waker>, name: &str) -> Self {
+    fn with(
+        place: Place,
+        cache: Cache,
+        waker: Option<Waker>,
+        name: &str,
+        app: &'static str,
+    ) -> Self {
         let store = OnceCell::new();
         let inside = Inside {
             place,
@@ -207,6 +218,7 @@ impl Shelf {
             cache,
             media: RefCell::default(),
             name: name.to_owned(),
+            app,
             waker,
             leaving: Cell::default(),
         };
@@ -243,6 +255,16 @@ impl Shelf {
         let mut shelves = self.0.media.borrow_mut();
         let shelf = shelves.entry(name.to_owned()).or_insert_with(open);
         shelf.clone()
+    }
+    /// The set of another app's that this one asks for.
+    pub fn wants<T>(&self, wanted: Wanted) -> Shared<T>
+    where
+        T: DeserializeOwned + Send + Sync + 'static,
+    {
+        match self.0.place {
+            Place::Folder(_) | Place::Safe(..) => Shared::of(self.0.app, wanted, self.waker()),
+            _ => Shared::none(),
+        }
     }
     /// Whether closing now would lose something.
     pub fn unsaved(&self) -> bool {

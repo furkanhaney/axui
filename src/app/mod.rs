@@ -26,6 +26,8 @@ pub mod private;
 #[cfg(feature = "app")]
 pub mod runtime;
 #[cfg(feature = "app")]
+pub mod sharing;
+#[cfg(feature = "app")]
 pub mod store;
 #[cfg(unix)]
 pub mod verbs;
