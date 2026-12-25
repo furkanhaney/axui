@@ -257,7 +257,26 @@ pub enum Command {
     Resize(Side),
 }
 
+/// Runs something of an app. If it panicked, answers what it said instead of ending.
+pub type Guard = fn(&mut dyn FnMut()) -> Option<String>;
+
+/// How far the page was drawn, to go on from there without what came after.
+#[derive(Clone, Copy)]
+struct Drawn {
+    port: Option<Point>,
+    free: Rect,
+    layer: u8,
+    sheets: u8,
+    sizing: bool,
+    ghost: bool,
+    items: usize,
+    regions: usize,
+    around: usize,
+}
+
 pub struct State {
+    /// What keeps an app that fails from ending the others, where the machine has it.
+    pub guard: Option<Guard>,
     pub text: Text,
     /// The screen's pixels in one point.
     pub scale: f32,
@@ -416,6 +435,7 @@ pub struct State {
 impl State {
     fn new(text: Text) -> Self {
         Self {
+            guard: None,
             text,
             scale: 1.0,
             times: 1.0,
@@ -1353,6 +1373,28 @@ impl State {
 
     /// Changes places with what another page of this window remembers. Two
     /// pages name their parts alike, and each has its own.
+    fn drawn(&self) -> Drawn {
+        Drawn {
+            port: self.port,
+            free: self.free,
+            layer: self.layer,
+            sheets: self.sheets,
+            sizing: self.sizing,
+            ghost: self.ghost,
+            items: self.items.len(),
+            regions: self.regions.len(),
+            around: self.around.len(),
+        }
+    }
+    fn back_to(&mut self, drawn: Drawn) {
+        (self.port, self.free) = (drawn.port, drawn.free);
+        (self.layer, self.sheets) = (drawn.layer, drawn.sheets);
+        (self.sizing, self.ghost) = (drawn.sizing, drawn.ghost);
+        self.items.truncate(drawn.items);
+        self.regions.truncate(drawn.regions);
+        self.around.truncate(drawn.around);
+        (self.tip, self.tip_shows, self.ring) = (None, None, None);
+    }
     pub fn swap(&mut self, other: &mut Remembered) {
         use std::mem::swap;
         swap(&mut self.scrolls, &mut other.scrolls);
@@ -1395,6 +1437,25 @@ impl Core {
             state: RefCell::new(State::new(text)),
             waker,
         }
+    }
+    /// Runs `act`, something of an app. If it fails and the machine can go on, this
+    /// takes back what it drew and answers what it said.
+    pub fn guarded(&self, act: impl FnOnce()) -> Option<String> {
+        let (guard, drawn) = self.with(|s| (s.guard, s.drawn()));
+        let Some(guard) = guard else {
+            act();
+            return None;
+        };
+        let mut act = Some(act);
+        let failed = guard(&mut || {
+            if let Some(act) = act.take() {
+                act();
+            }
+        });
+        if failed.is_some() {
+            self.with(|s| s.back_to(drawn));
+        }
+        failed
     }
     pub fn with<R>(&self, act: impl FnOnce(&mut State) -> R) -> R {
         act(&mut self.state.borrow_mut())

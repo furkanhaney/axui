@@ -15,9 +15,12 @@ use crate::components::menu::Menu;
 use crate::components::titlebar::Mark;
 #[cfg(feature = "accesskit")]
 use crate::design::icons::Icon;
+use crate::design::typography::Token;
 use crate::design::{palette, theme::Theme};
-use crate::text::strings::Lang;
+use crate::surface::Ink;
+use crate::text::strings::{Lang, Word};
 use std::any::Any;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::rc::Rc;
@@ -61,23 +64,30 @@ impl Starting<'_> {
         }
         let shelf = Shelf::of(&spec, &harness, self.core.waker.clone());
         let mut memory = Remembered::default();
-        let mut app = apart(self.core, &mut memory, || {
-            HostedApp::enter(registration, shelf.clone(), Some(self.values), |stored| {
-                match registration.create {
-                    Maker::Toolkit(create) => create_unseen(create, stored, harness, args),
-                    Maker::Neutral(create) => {
-                        let nothing = Stored(&BTreeMap::new());
-                        let start = Starting {
-                            core: self.core,
-                            values: stored.unwrap_or(&nothing),
-                        };
-                        let host = Host(&start, shelf);
-                        let app = started(&registration.spec, create, &host, harness, args);
-                        Ok(listed(app?))
-                    }
-                }
-            })
-        })?;
+        let mut made = Err(String::new());
+        let make = |stored: Option<&dyn eframe::Storage>| match registration.create {
+            Maker::Toolkit(create) => create_unseen(create, stored, harness, args),
+            Maker::Neutral(create) => {
+                let nothing = Stored(&BTreeMap::new());
+                let start = Starting {
+                    core: self.core,
+                    values: stored.unwrap_or(&nothing),
+                };
+                let host = Host(&start, shelf.clone());
+                let app = started(&registration.spec, create, &host, harness, args);
+                Ok(listed(app?))
+            }
+        };
+        let failed = apart(self.core, &mut memory, || {
+            let enter = || {
+                made = HostedApp::enter(registration, shelf.clone(), Some(self.values), make);
+            };
+            self.core.guarded(enter)
+        });
+        if let Some(why) = failed {
+            return Err(format!("{}: {}\n{why}", spec.name, Word::AppStopped.text()));
+        }
+        let mut app = made?;
         if app.neutral().is_none() {
             return Err(format!(
                 "{} draws with egui, which this window does not have",
@@ -86,6 +96,8 @@ impl Starting<'_> {
         }
         Ok(Lodger {
             app,
+            shelf,
+            failed: RefCell::new(None),
             memory,
             core: self.core.clone(),
         })
@@ -102,8 +114,12 @@ fn apart<R>(core: &Core, memory: &mut Remembered, act: impl FnOnce() -> R) -> R 
 
 pub struct Lodger {
     app: HostedApp,
+    shelf: Shelf,
     memory: Remembered,
     core: Rc<Core>,
+    /// What it said when it failed. It is left alone from then on, since nobody knows
+    /// what state it is in.
+    failed: RefCell<Option<String>>,
 }
 impl Lodger {
     /// The picture beside its menus, in a window of its own.
@@ -115,9 +131,36 @@ impl Lodger {
         }
     }
     fn visit(&mut self, act: impl FnOnce(&Core, &mut dyn App)) {
-        let Self { app, memory, core } = self;
+        if self.failed.borrow().is_some() {
+            return;
+        }
+        let Self {
+            app, memory, core, ..
+        } = self;
         let Some(app) = app.neutral() else { return };
-        apart(core, memory, || act(core, app));
+        let failed = apart(core, memory, || core.guarded(|| act(core, app)));
+        if failed.is_some() {
+            self.failed.replace(failed);
+        }
+    }
+    /// What the app answers, or nothing if it failed.
+    fn asked<'a, R: Default>(&'a self, ask: impl FnOnce(&'a HostedApp) -> R) -> R {
+        let mut answer = R::default();
+        if self.failed.borrow().is_none() {
+            let failed = self.core.guarded(|| answer = ask(&self.app));
+            if failed.is_some() {
+                self.failed.replace(failed);
+            }
+        }
+        answer
+    }
+    fn told(&mut self, tell: impl FnOnce(&mut HostedApp)) {
+        if self.failed.borrow().is_none() {
+            let failed = self.core.guarded(|| tell(&mut self.app));
+            if failed.is_some() {
+                self.failed.replace(failed);
+            }
+        }
     }
 }
 impl Resident for Lodger {
@@ -132,18 +175,27 @@ impl Resident for Lodger {
             app.frame(&Context(core, Some(&Here)));
             core.with(State::tidy);
         });
+        if let Some(why) = &*self.failed.borrow() {
+            Context(&*self.core, Some(&Here)).scroll("stopped", false, |ui| {
+                ui.text(Token::SectionTitle, self.app.spec().name);
+                ui.space(8.0);
+                ui.label(Word::AppStopped.text());
+                ui.space(8.0);
+                ui.text_in(Token::Caption, why.as_str(), Ink::DIM);
+            });
+        }
     }
     fn dirty(&self) -> bool {
-        self.app.dirty()
+        self.asked(KitApp::dirty)
     }
     fn language(&self) -> Option<Lang> {
-        self.app.language()
+        self.asked(KitApp::language)
     }
     fn menus(&self) -> Vec<Menu<'_>> {
-        self.app.menus()
+        self.asked(KitApp::menus)
     }
     fn on_menu(&mut self, id: &str) {
-        self.app.on_menu(id);
+        self.told(|app| app.on_menu(id));
     }
     fn on_activate(&mut self) {
         self.visit(|core, app| app.on_activate(&Context(core, None)));
@@ -157,10 +209,14 @@ impl Resident for Lodger {
         self.visit(|_, app| app.open_args(args));
     }
     fn save(&mut self, saved: &mut Saved<'_>) {
-        eframe::App::save(&mut self.app, &mut Through(saved));
+        self.told(|app| eframe::App::save(app, &mut Through(saved)));
     }
     fn on_exit(&mut self) {
-        eframe::App::on_exit(&mut self.app, None);
+        self.told(|app| eframe::App::on_exit(app, None));
+        if self.failed.borrow().is_some() {
+            // What it gave to be stored before it failed.
+            self.shelf.finish();
+        }
     }
 }
 

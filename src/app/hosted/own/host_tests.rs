@@ -36,6 +36,7 @@ impl App for Inner {
     fn frame(&mut self, ctx: &Context<'_>) {
         ctx.scroll("page", false, |ui| {
             ui.entry(100.0, &mut self.words, "Words", "");
+            ui.row(|_| assert!(self.words != "!", "it had to"));
             for row in 0..40 {
                 ui.label(&format!("row {row}"));
             }
@@ -108,6 +109,52 @@ fn registered(name: &'static str, app_id: &'static str) -> AppRegistration {
         create: inner,
         legacy_keys: &[],
     }
+}
+
+/// As a machine that can go on after a panic does it.
+fn guard(act: &mut dyn FnMut()) -> Option<String> {
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(act));
+    done.err().map(|said| match said.downcast_ref::<&str>() {
+        Some(words) => (*words).to_owned(),
+        None => String::new(),
+    })
+}
+
+#[test]
+fn a_guest_that_panics_ends_alone_and_says_so() {
+    let mut played = housed(&BTreeMap::new());
+    played.bench.core.with(|s| s.guard = Some(guard));
+    played.click("Words");
+    played.go(&[Event::Text('h'), Event::Text('i')]);
+    played.click("Two");
+    let whole = played.bench.regions().len();
+    played.click("Words");
+    // It fails in the middle of its page, in a part inside another.
+    played.go(&[Event::Text('!')]);
+    let shows = |played: &Played<Outer>, words: &str| {
+        let regions = played.bench.regions();
+        regions.iter().any(|region| region.name.contains(words))
+    };
+    assert!(shows(&played, "This app stopped") && shows(&played, "it had to"));
+    assert!(!shows(&played, "row 3") && played.bench.regions().len() < whole);
+    assert!(!played.game.guests[1].dirty());
+
+    played.click("One, modified");
+    assert!(played.game.guests[0].dirty() && shows(&played, "row 3"));
+    played.click("Words");
+    played.go(&[Event::Text('o')]);
+    let mut values = BTreeMap::from([("app/test.two/words".to_owned(), "old".to_owned())]);
+    let before = values.clone();
+    let mut store = Saved(Box::new(Values(&mut values)));
+    for guest in played.game.guests() {
+        guest.save(&mut store);
+        guest.on_exit();
+    }
+    drop(store);
+    assert!(values.values().any(|words| words == "hio"));
+    // What the failed one had from before is as it was, and it hears nothing more.
+    assert!(before.iter().all(|(key, words)| values[key] == *words));
+    assert_eq!(ENDED.get(), 1);
 }
 
 /// Two guests in a window that saved `values` the last time.

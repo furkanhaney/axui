@@ -4,6 +4,7 @@
 //!
 //! This is an experiment and may change.
 use super::core::Core;
+pub use super::core::Guard;
 use super::guests::{self, Starting, Stored};
 pub use super::input::{Event, Mods, Press};
 use super::list::{changed, draw, Item};
@@ -27,6 +28,17 @@ pub trait Machine {
     /// Shows `pixels`, a whole screen of `0x00RRGGBB`. Only the parts in
     /// `changed`, each by its left, top, right and bottom, are new.
     fn show(&mut self, pixels: &[u32], changed: &[[usize; 4]]);
+    /// What another thread calls when it has something to show: it ends a
+    /// [`Machine::wait`]. Without it that shows at the next event.
+    fn waker(&self) -> Arc<dyn Fn() + Send + Sync> {
+        Arc::new(|| {})
+    }
+    /// Runs something of an app, and answers what it said if it panicked. With it, a
+    /// [`Guest`](crate::app::hosted::Guest) that panics ends alone: its page says so,
+    /// and the others keep their work. Without it the program ends.
+    fn guard(&self) -> Option<Guard> {
+        None
+    }
 }
 
 /// The least time between two frames nothing but the page asked for.
@@ -42,9 +54,10 @@ pub fn run<A: App + 'static>(
         palette::install_host_palettes(palettes);
     }
     palette::set_current_theme(Theme::default().id());
-    let core = Rc::new(Core::new(Text::new(), Waker(Arc::new(|| {}))));
+    let core = Rc::new(Core::new(Text::new(), Waker(machine.waker())));
     core.with(|s| {
         (s.front, s.maximized) = (true, true);
+        s.guard = machine.guard();
         for face in spec.fonts {
             s.text.add_face(face.family, face.bytes.to_vec());
         }

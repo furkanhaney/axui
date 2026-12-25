@@ -244,10 +244,12 @@ pub enum Word {
     ChooseFirst,
     NameFirst,
     NameTaken,
+    /// Under the name of an app that failed.
+    AppStopped,
 }
 
 impl Word {
-    pub const ALL: [Self; 55] = [
+    pub const ALL: [Self; 56] = [
         Self::File,
         Self::Quit,
         Self::View,
@@ -303,6 +305,7 @@ impl Word {
         Self::ChooseFirst,
         Self::NameFirst,
         Self::NameTaken,
+        Self::AppStopped,
     ];
 
     /// `[en, tr, es, fr, zh-Hans]`, in [`Lang::ALL`] order.
@@ -385,6 +388,7 @@ impl Word {
             Self::ChooseFirst => ["Choose a file first", "Önce bir dosya seçin", "Elige primero un archivo", "Choisissez d’abord un fichier", "请先选择文件"],
             Self::NameFirst => ["Type a name for the file, without slashes", "Dosya için eğik çizgi içermeyen bir ad yazın", "Escribe un nombre para el archivo, sin barras", "Saisissez un nom de fichier, sans barre oblique", "请输入文件名，不含斜杠"],
             Self::NameTaken => ["A file has this name already. Replace it?", "Bu adda bir dosya zaten var. Değiştirilsin mi?", "Ya hay un archivo con este nombre. ¿Reemplazarlo?", "Un fichier porte déjà ce nom. Le remplacer ?", "已有同名文件。要替换吗？"],
+            Self::AppStopped => ["This app stopped because of an error. What it had not saved is lost.", "Bu uygulama bir hata yüzünden durdu. Kaydedilmemiş olanlar kayboldu.", "Esta aplicación se detuvo por un error. Lo que no se guardó se perdió.", "Cette application s’est arrêtée à cause d’une erreur. Ce qui n’était pas enregistré est perdu.", "此应用因错误而停止。未保存的内容已丢失。"],
         }
     }
 
