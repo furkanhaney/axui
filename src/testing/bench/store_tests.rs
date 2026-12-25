@@ -91,3 +91,30 @@ fn a_bench_without_a_store_has_an_empty_one_of_its_own() {
     let second = Setup::new().start(Pad::new);
     assert_eq!(second.app().0.get().0, "");
 }
+
+#[test]
+fn a_page_says_when_work_is_not_kept_and_stops_once_it_is() {
+    use crate::app::store::{Kept, Records, Store};
+    struct Log(Records<String>);
+    impl App for Log {
+        fn frame(&mut self, ctx: &Context<'_>) {
+            ctx.kept(&self.0.state());
+            ctx.body(false, |ui| ui.label("the log"));
+        }
+    }
+    let store = Store::in_memory();
+    let setup = Setup::new().store(store.clone());
+    let mut bench = setup.start(|host| Log(host.store().records("log").0));
+    bench.step();
+    assert!(!bench.shows("no space"));
+    store.refuse(Some("no space"));
+    bench.app_mut().0.add(&"one".to_owned());
+    assert!(matches!(store.finish(), Kept::Failed(_)));
+    bench.step();
+    let trouble = Kept::Failed("no space".to_owned()).trouble().unwrap();
+    assert!(bench.shows(&trouble) && bench.shows("the log"));
+    store.refuse(None);
+    store.finish();
+    bench.step();
+    assert!(!bench.shows(&trouble));
+}

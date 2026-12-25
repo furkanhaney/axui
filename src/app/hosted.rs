@@ -532,6 +532,16 @@ impl Context<'_> {
     pub fn files_over(&self) -> usize {
         self.0.files_over()
     }
+    /// Tells the person along the top when their work is not kept: see
+    /// [`Kept::trouble`](crate::app::store::Kept::trouble). Draw it before the
+    /// rest, each frame, with the state of the document or the records.
+    pub fn kept(&self, state: &crate::app::store::Kept) {
+        if let Some(trouble) = state.trouble() {
+            self.band("store-trouble", Edge::Top, |ui| {
+                ui.text_in(Token::Body, &trouble, Ink::DANGER);
+            });
+        }
+    }
     /// A message over the page's corner that does not stop the person. Draw it
     /// each frame while it lasts. Answers whether they sent it away.
     pub fn notice(&self, notice: &Notice<'_>) -> bool {

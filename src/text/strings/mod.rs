@@ -221,10 +221,14 @@ pub enum Word {
     VaultUnreachable,
     PlainInTrash,
     PlainLeft,
+    NotSaved,
+    OnlyReadInUse,
+    OnlyReadNewer,
+    OnlyReadDamaged,
 }
 
 impl Word {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 37] = [
         Self::File,
         Self::Quit,
         Self::View,
@@ -258,6 +262,10 @@ impl Word {
         Self::VaultUnreachable,
         Self::PlainInTrash,
         Self::PlainLeft,
+        Self::NotSaved,
+        Self::OnlyReadInUse,
+        Self::OnlyReadNewer,
+        Self::OnlyReadDamaged,
     ];
 
     /// `[en, tr, es, fr, zh-Hans]`, in [`Lang::ALL`] order.
@@ -318,6 +326,10 @@ impl Word {
             Self::VaultUnreachable => ["The vault does not answer. This page keeps trying.", "Kasa yanıt vermiyor. Bu sayfa denemeye devam ediyor.", "La bóveda no responde. Esta página sigue intentándolo.", "Le coffre ne répond pas. Cette page continue d’essayer.", "保险库没有响应。此页面会继续尝试。"],
             Self::PlainInTrash => ["This is sealed in your vault now. Its old file, which anyone could read, is in the Trash:", "Bu artık kasanızda mühürlü. Herkesin okuyabildiği eski dosyası Çöp’te:", "Esto ya está sellado en tu bóveda. Su archivo anterior, que cualquiera podía leer, está en la papelera:", "Ceci est désormais scellé dans votre coffre. Son ancien fichier, lisible par tous, est dans la corbeille :", "此内容现已封存在你的保险库中。任何人都能读取的旧文件已移到回收站："],
             Self::PlainLeft => ["A file of this from before it was private is still here, and anyone can read it:", "Bunun özel olmadan önceki bir dosyası hâlâ burada ve herkes okuyabilir:", "Aún queda aquí un archivo de antes de que esto fuera privado, y cualquiera puede leerlo:", "Un fichier d’avant que ceci soit privé est encore ici, et tout le monde peut le lire :", "此内容设为私密之前的一个文件仍在这里，任何人都能读取："],
+            Self::NotSaved => ["Not saved yet, and tried again by itself:", "Henüz kaydedilmedi, kendiliğinden yeniden deneniyor:", "Aún no se ha guardado; se vuelve a intentar solo:", "Pas encore enregistré, un nouvel essai se fait tout seul :", "尚未保存，正在自动重试："],
+            Self::OnlyReadInUse => ["This is open in another window, so changes here are not saved.", "Bu başka bir pencerede açık, bu yüzden buradaki değişiklikler kaydedilmez.", "Esto está abierto en otra ventana, así que los cambios de aquí no se guardan.", "Ceci est ouvert dans une autre fenêtre : les changements faits ici ne sont pas enregistrés.", "此内容已在另一个窗口中打开，因此这里的更改不会保存。"],
+            Self::OnlyReadNewer => ["A newer version wrote what is kept here. It was left as it is, and changes are not saved.", "Buradaki kaydı daha yeni bir sürüm yazdı. Olduğu gibi bırakıldı ve değişiklikler kaydedilmez.", "Una versión más nueva escribió lo guardado aquí. Se dejó como está y los cambios no se guardan.", "Une version plus récente a écrit ce qui est gardé ici. C’est resté tel quel et les changements ne sont pas enregistrés.", "此处保存的内容由较新的版本写入，已保持原样，更改不会保存。"],
+            Self::OnlyReadDamaged => ["What is kept here cannot be read. It was left as it is, and changes are not saved:", "Buradaki kayıt okunamıyor. Olduğu gibi bırakıldı ve değişiklikler kaydedilmez:", "No se puede leer lo guardado aquí. Se dejó como está y los cambios no se guardan:", "Ce qui est gardé ici est illisible. C’est resté tel quel et les changements ne sont pas enregistrés :", "无法读取此处保存的内容。已保持原样，更改不会保存："],
         }
     }
 

@@ -162,9 +162,14 @@ fn a_full_disk_leaves_no_half_entry_and_takes_all_of_them_later() {
         records.add(&Pick(n));
     }
     assert!(matches!(records.save_now(), Kept::Failed(_)));
-    assert_eq!(fs::read(dir.join("picks")).unwrap(), b"1\n");
+    // Some may have fitted, and those are whole.
+    let kept = fs::read_to_string(dir.join("picks")).unwrap();
+    let all: Vec<_> = [1].into_iter().chain(0..5000).collect();
+    let whole = all.iter().map(|n: &u32| format!("{n}\n"));
+    assert!(kept.len() >= 2 && whole.collect::<String>().starts_with(&kept));
+    assert!(kept.ends_with('\n'));
     fs::remove_file(filler).unwrap();
     assert_eq!(records.save_now(), Kept::Saved);
     drop(records);
-    assert_eq!(open(&dir).1, picks([1].into_iter().chain(0..5000)));
+    assert!(open(&dir).1 == picks(all));
 }

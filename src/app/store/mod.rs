@@ -22,6 +22,7 @@
 //!
 //! What a person opens and saves by name, such as a text or a picture, does not
 //! belong here.
+use crate::text::strings::{word, Word};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
@@ -73,6 +74,22 @@ pub enum Kept {
     Failed(String),
     /// Changes are not saved.
     ReadOnly(Barred),
+}
+
+impl Kept {
+    /// What to tell the person, in their language, if anything is wrong.
+    pub fn trouble(&self) -> Option<String> {
+        let because = |what, why: &str| format!("{} {why}", word(what));
+        match self {
+            Self::Saved | Self::Saving => None,
+            Self::Failed(why) => Some(because(Word::NotSaved, why)),
+            Self::ReadOnly(Barred::InUse) => Some(word(Word::OnlyReadInUse).to_owned()),
+            Self::ReadOnly(Barred::Newer) => Some(word(Word::OnlyReadNewer).to_owned()),
+            Self::ReadOnly(Barred::Damaged(why) | Barred::Trouble(why)) => {
+                Some(because(Word::OnlyReadDamaged, why))
+            }
+        }
+    }
 }
 
 /// Why nothing is written.
