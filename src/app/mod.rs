@@ -11,6 +11,7 @@ pub mod close_guard;
 pub mod dome;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod enabled;
+pub mod files;
 pub(crate) mod folders;
 pub mod host;
 pub mod identity;

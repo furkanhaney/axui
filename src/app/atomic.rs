@@ -124,7 +124,18 @@ fn parent(path: &Path) -> &Path {
 pub(crate) fn sync_dir(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
-        fs::File::open(path)?.sync_all()
+        match fs::File::open(path)?.sync_all() {
+            // Some network and phone disks cannot sync a folder at all.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported
+                ) =>
+            {
+                Ok(())
+            }
+            synced => synced,
+        }
     }
     // Unix directory fsync is the tested contract. std does not expose the required
     // directory-open flags on Windows; as with Studio, that platform is best effort.
@@ -208,6 +219,9 @@ fn write(
             gate(Stage::Write)?;
             file.write_all(bytes)?;
             gate(Stage::FileSync)?;
+            if let Ok(there) = fs::metadata(path) {
+                file.set_permissions(there.permissions())?;
+            }
             file.sync_all()?;
             gate(Stage::BeforeRename)?;
             before_rename()?;
