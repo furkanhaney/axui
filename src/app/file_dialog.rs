@@ -250,7 +250,9 @@ impl FileDialog {
             }
             ui.line(ui.width(), Height::Control.pt(), |ui| {
                 let shown = folder.display().to_string();
-                let room = ui.room();
+                let mut room = ui.room();
+                let tall = ui.text_height(Token::Body, "/", room.width);
+                room.y += (Height::Control.pt() - tall) / 2.0;
                 ui.text_at(room, Token::Body, &shown, Ink::DIM, 1, false);
             });
         });

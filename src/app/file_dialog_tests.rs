@@ -1,6 +1,6 @@
 //! The dialog Axui draws, used as a person uses it.
 use super::file_dialog::{Answer, FileDialog};
-use crate::app::hosted::{Context, Key, Shortcut};
+use crate::app::hosted::{Caret, Context, Document, Key, Shortcut};
 use crate::testing::bench::{Bench, Page, Setup};
 use std::path::Path;
 
@@ -173,4 +173,28 @@ fn a_long_folder_scrolls_inside_the_dialog() {
     assert!(!bench.has("199.txt"), "only what is in view is drawn");
     bench.press("Save");
     answered(&mut bench, &dir.path().join("new.txt"));
+}
+
+#[test]
+fn a_document_opened_by_the_answer_has_the_keyboard() {
+    #[derive(Default)]
+    struct Pad(Option<FileDialog>, String, Caret);
+    let dir = folder();
+    let dialog = FileDialog::open().starting_in(dir.path());
+    let pad = Pad(Some(dialog), String::new(), Caret::default());
+    let mut bench = Setup::new().size(900.0, 700.0).page(pad, |pad, ctx| {
+        ctx.body(false, |ui| {
+            ui.document(Document::new("pad", "Pad", 14.0), &mut pad.1, &mut pad.2);
+        });
+        if let Some(Answer::Chosen(path)) = FileDialog::answer(&mut pad.0, ctx) {
+            pad.1 = std::fs::read_to_string(path).unwrap();
+            pad.2.select(0, 0);
+        }
+    });
+    bench.settle();
+    bench.press("b.txt");
+    bench.press("Open");
+    bench.settle();
+    bench.type_text("new ");
+    assert_eq!(bench.app().state.1, "new b.txt");
 }

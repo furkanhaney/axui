@@ -876,6 +876,12 @@ impl State {
         if (layer::SHEET..layer::OVER).contains(&self.layer) && self.layer > kept {
             self.under.push((self.layer, self.focus));
         }
+        // Behind a sheet, perhaps one that closes just now, it is also what gets the
+        // focus back.
+        let own = self.layer;
+        if let Some(over) = self.under.iter_mut().find(|(layer, _)| *layer > own) {
+            over.1 = Some(id);
+        }
         self.focus = Some(id);
         self.again(Duration::ZERO);
     }
