@@ -107,6 +107,12 @@ pub(crate) fn on_a_bench(store: Option<Store>) {
     BENCH.with(|bench| *bench.borrow_mut() = Some(store));
 }
 
+/// Whether this thread runs an app for a test, where no system dialog may open.
+#[cfg(feature = "system-dialogs")]
+pub(in crate::app) fn benched() -> bool {
+    BENCH.with(|bench| bench.borrow().is_some())
+}
+
 /// Locks the person's safe: see [`Host::locker`](super::Host::locker).
 #[derive(Clone)]
 pub struct Locker(Rc<Cell<bool>>, Waker);

@@ -13,6 +13,10 @@ pub mod close_guard;
 pub mod dome;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod enabled;
+#[cfg(feature = "app")]
+pub mod file_dialog;
+#[cfg(all(test, feature = "accesskit"))]
+mod file_dialog_tests;
 pub mod files;
 pub(crate) mod folders;
 pub mod host;

@@ -229,10 +229,25 @@ pub enum Word {
     TryAgain,
     CloseUnsaved,
     KeepOpen,
+    // The file dialog, where the system has none.
+    OpenFile,
+    ChooseFolder,
+    SaveAs,
+    Open,
+    Save,
+    Replace,
+    Cancel,
+    UseFolder,
+    FileName,
+    ParentFolder,
+    NothingHere,
+    ChooseFirst,
+    NameFirst,
+    NameTaken,
 }
 
 impl Word {
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 55] = [
         Self::File,
         Self::Quit,
         Self::View,
@@ -274,6 +289,20 @@ impl Word {
         Self::TryAgain,
         Self::CloseUnsaved,
         Self::KeepOpen,
+        Self::OpenFile,
+        Self::ChooseFolder,
+        Self::SaveAs,
+        Self::Open,
+        Self::Save,
+        Self::Replace,
+        Self::Cancel,
+        Self::UseFolder,
+        Self::FileName,
+        Self::ParentFolder,
+        Self::NothingHere,
+        Self::ChooseFirst,
+        Self::NameFirst,
+        Self::NameTaken,
     ];
 
     /// `[en, tr, es, fr, zh-Hans]`, in [`Lang::ALL`] order.
@@ -342,6 +371,20 @@ impl Word {
             Self::TryAgain => ["Try again", "Yeniden dene", "Reintentar", "Réessayer", "重试"],
             Self::CloseUnsaved => ["Close without saving", "Kaydetmeden kapat", "Cerrar sin guardar", "Fermer sans enregistrer", "不保存并关闭"],
             Self::KeepOpen => ["Keep open", "Açık tut", "Mantener abierto", "Garder ouvert", "保持打开"],
+            Self::OpenFile => ["Open a file", "Dosya aç", "Abrir un archivo", "Ouvrir un fichier", "打开文件"],
+            Self::ChooseFolder => ["Choose a folder", "Klasör seç", "Elegir una carpeta", "Choisir un dossier", "选择文件夹"],
+            Self::SaveAs => ["Save as", "Farklı kaydet", "Guardar como", "Enregistrer sous", "另存为"],
+            Self::Open => ["Open", "Aç", "Abrir", "Ouvrir", "打开"],
+            Self::Save => ["Save", "Kaydet", "Guardar", "Enregistrer", "保存"],
+            Self::Replace => ["Replace", "Değiştir", "Reemplazar", "Remplacer", "替换"],
+            Self::Cancel => ["Cancel", "Vazgeç", "Cancelar", "Annuler", "取消"],
+            Self::UseFolder => ["Use this folder", "Bu klasörü kullan", "Usar esta carpeta", "Utiliser ce dossier", "使用此文件夹"],
+            Self::FileName => ["File name", "Dosya adı", "Nombre del archivo", "Nom du fichier", "文件名"],
+            Self::ParentFolder => ["Parent folder", "Üst klasör", "Carpeta superior", "Dossier parent", "上级文件夹"],
+            Self::NothingHere => ["Nothing to show here", "Burada gösterilecek bir şey yok", "No hay nada que mostrar aquí", "Rien à afficher ici", "此处没有可显示的内容"],
+            Self::ChooseFirst => ["Choose a file first", "Önce bir dosya seçin", "Elige primero un archivo", "Choisissez d’abord un fichier", "请先选择文件"],
+            Self::NameFirst => ["Type a name for the file, without slashes", "Dosya için eğik çizgi içermeyen bir ad yazın", "Escribe un nombre para el archivo, sin barras", "Saisissez un nom de fichier, sans barre oblique", "请输入文件名，不含斜杠"],
+            Self::NameTaken => ["A file has this name already. Replace it?", "Bu adda bir dosya zaten var. Değiştirilsin mi?", "Ya hay un archivo con este nombre. ¿Reemplazarlo?", "Un fichier porte déjà ce nom. Le remplacer ?", "已有同名文件。要替换吗？"],
         }
     }
 
