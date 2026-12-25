@@ -33,6 +33,11 @@ mod mesh;
     not(any(target_os = "android", target_arch = "wasm32"))
 ))]
 pub(crate) mod own;
+#[cfg(all(
+    feature = "own-backend",
+    not(any(target_os = "android", target_arch = "wasm32"))
+))]
+pub use own::bare;
 mod parts;
 mod registration;
 pub(crate) mod shelf;

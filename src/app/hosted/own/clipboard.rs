@@ -11,6 +11,34 @@ pub struct Clipboard {
     news: Option<Copied>,
 }
 
+#[cfg(target_os = "mosaicos")]
+mod arboard {
+    //! There is no other program here to copy from.
+    use std::borrow::Cow;
+    const NONE: &str = "this system has no clipboard";
+
+    pub struct Clipboard;
+    pub struct ImageData<'a> {
+        pub width: usize,
+        pub height: usize,
+        pub bytes: Cow<'a, [u8]>,
+    }
+    impl Clipboard {
+        pub fn new() -> Result<Self, &'static str> {
+            Err(NONE)
+        }
+        pub fn set_text(&mut self, _: &str) -> Result<(), &'static str> {
+            Err(NONE)
+        }
+        pub fn set_image(&mut self, _: ImageData<'_>) -> Result<(), &'static str> {
+            Err(NONE)
+        }
+        pub fn get_text(&mut self) -> Result<String, &'static str> {
+            Err(NONE)
+        }
+    }
+}
+
 /// What was copied: words, or a picture: its size and pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Copied {

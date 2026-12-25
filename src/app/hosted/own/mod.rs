@@ -28,7 +28,7 @@
 //!   page made of that, and `asks` what is asked back;
 //! - `window`, `view`, `keys` and `saved` are the desktop. Only these name a
 //!   windowing library, so the rest can move to a host without one. `still` runs a page
-//!   on that rest alone, for a test.
+//!   on that rest alone, for a test, and `bare` on a machine without windows.
 use super::{App, Host};
 use crate::app::runtime::{seam, AppSpec, Harness, Seam};
 use std::ffi::OsString;
@@ -36,6 +36,7 @@ use std::ffi::OsString;
 #[cfg(test)]
 mod ask_tests;
 mod asks;
+pub mod bare;
 mod brush;
 mod capture;
 mod cards;
@@ -63,6 +64,7 @@ mod guests;
 mod host_tests;
 mod icons;
 pub(crate) mod input;
+#[cfg(not(target_os = "mosaicos"))]
 mod keys;
 mod level;
 pub(crate) mod list;
@@ -121,7 +123,9 @@ pub(crate) mod tree;
 mod tree_pages;
 #[cfg(test)]
 mod tree_tests;
+#[cfg(not(target_os = "mosaicos"))]
 mod view;
+#[cfg(not(target_os = "mosaicos"))]
 mod window;
 mod work;
 
@@ -149,5 +153,11 @@ pub fn run<A: App + 'static>(
         Seam::Launch(args) => args,
         _ => Vec::new(),
     };
-    window::run(spec, args, build)
+    #[cfg(not(target_os = "mosaicos"))]
+    return window::run(spec, args, build);
+    #[cfg(target_os = "mosaicos")]
+    {
+        drop((args, build));
+        Err("MosaicOS has no windows: see `hosted::bare`".to_owned())
+    }
 }
