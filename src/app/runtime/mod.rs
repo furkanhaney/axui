@@ -2011,6 +2011,7 @@ pub fn run(
         // width at start is not the width after the browser settles its bars,
         // and a phone turns. A query `RASAT_ZOOM` pins the zoom instead, and a
         // canvas at least as wide as the minimum is left at 1.
+        crate::app::browser::take(spec.app_id).await;
         let min_width = spec.min_size[0].max(1.0);
         let measure = canvas.clone();
         let started = eframe::WebRunner::new()

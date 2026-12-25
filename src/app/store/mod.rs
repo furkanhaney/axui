@@ -15,6 +15,8 @@
 //! - of two pages or programs with the same store, the first writes and the
 //!   other only reads.
 //!
+//! In a browser's page the same holds, in the site's own storage.
+//!
 //! What grows by small entries, such as a history of answers, is kept as
 //! [`Records`]: each is added to the end, and the others are not written again.
 //!
@@ -34,6 +36,8 @@ use web_time::Instant;
 pub use super::cache::Cache;
 pub use holdings::{back_up, Holdings};
 pub use media::{Media, MediaShelf, Reading, Writing};
+#[cfg(target_arch = "wasm32")]
+pub(crate) use page::Keys;
 pub use records::{Line, Records};
 
 mod files;
@@ -41,6 +45,8 @@ mod holdings;
 pub mod json;
 mod media;
 mod memory;
+#[cfg(any(target_arch = "wasm32", test))]
+mod page;
 mod records;
 mod sealed;
 #[cfg(test)]
@@ -206,6 +212,12 @@ impl Store {
         let memory = memory::Memory::default();
         Self::with(Box::new(memory.clone()), Some(memory), None)
     }
+    /// The store of this name in the browser this page is in.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn in_page(name: &str) -> Self {
+        let paged = page::Paged::new(super::browser::Local, name);
+        Self::with(Box::new(paged), None, super::browser::barred())
+    }
     /// A store that `safe` seals, with a lock against other writers in `place`.
     pub(crate) fn in_safe(safe: Arc<dyn super::private::Safe>, place: Option<PathBuf>) -> Self {
         let (sealed, barred) = sealed::Sealed::open(safe, place);
@@ -274,6 +286,24 @@ impl Store {
         }
         drop(state);
         self.state()
+    }
+
+    /// On a platform without threads, tries again what could not be saved, once
+    /// that is due. Answers how long until the next is.
+    pub(crate) fn catch_up(&self) -> Option<Duration> {
+        let mut state = self.0.lock();
+        loop {
+            if state.running || state.writing.is_some() {
+                return None;
+            }
+            let next = state.waiting.iter().min_by_key(|(_, job)| job.due);
+            let (name, due) = next.map(|(name, job)| (name.clone(), job.due))?;
+            let left = due.saturating_duration_since(Instant::now());
+            if !left.is_zero() {
+                return Some(left);
+            }
+            state = self.0.save(state, &name);
+        }
     }
 
     /// Whom to wake when [`Store::state`] has changed.

@@ -3,6 +3,8 @@
 // Without the `app` feature only settings and thumbnails are written.
 #[cfg_attr(not(feature = "app"), allow(dead_code))]
 pub(crate) mod atomic;
+#[cfg(all(target_arch = "wasm32", feature = "app"))]
+mod browser;
 #[cfg_attr(not(feature = "app"), allow(dead_code))]
 pub(crate) mod cache;
 pub mod catalogue;

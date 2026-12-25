@@ -144,7 +144,11 @@ enum Leaving {
     Agreed,
 }
 enum Place {
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Folder(PathBuf),
+    /// The browser's, by the name of the app's folder.
+    #[cfg(target_arch = "wasm32")]
+    Page,
     Memory,
     Given(Store),
     Safe(Arc<dyn Safe>, PathBuf),
@@ -153,11 +157,14 @@ enum Place {
 impl Shelf {
     pub fn of(spec: &AppSpec, harness: &Harness, waker: Waker) -> Self {
         // A page of made-up things must not become the person's.
-        let made_up = harness.fixture.is_some() || cfg!(target_arch = "wasm32");
+        let made_up = harness.fixture.is_some();
         let place = match BENCH.with(|bench| bench.borrow_mut().as_mut().map(Option::take)) {
             Some(Some(store)) => Place::Given(store),
             Some(None) => Place::Memory,
             None if made_up => Place::Memory,
+            #[cfg(target_arch = "wasm32")]
+            None => Place::Page,
+            #[cfg(not(target_arch = "wasm32"))]
             None => Place::Folder(spec.keeps.path(spec.app_id)),
         };
         let cache = match place {
@@ -209,6 +216,8 @@ impl Shelf {
         let open = || {
             let store = match &self.0.place {
                 Place::Folder(path) => Store::in_folder(path),
+                #[cfg(target_arch = "wasm32")]
+                Place::Page => Store::in_page(&self.0.name),
                 Place::Memory => Store::in_memory(),
                 Place::Given(store) => store.clone(),
                 Place::Safe(safe, place) => Store::in_safe(safe.clone(), Some(place.clone())),
@@ -227,6 +236,8 @@ impl Shelf {
         let open = || match &self.0.place {
             Place::Folder(path) => Media::kept(path.join(name), &self.0.name, name),
             Place::Memory | Place::Given(_) => Media::in_memory(),
+            #[cfg(target_arch = "wasm32")]
+            Place::Page => Media::nowhere(),
             Place::Safe(..) => Media::nowhere(),
         };
         let mut shelves = self.0.media.borrow_mut();
@@ -255,6 +266,11 @@ impl Shelf {
     /// Asks, over the page, about closing what cannot be saved. For each frame,
     /// after the app's.
     pub fn ask(&self, ctx: &Context<'_>) {
+        if let Some(left) = self.0.store.get().and_then(Store::catch_up) {
+            ctx.repaint_after(left);
+        }
+        #[cfg(target_arch = "wasm32")]
+        crate::app::browser::ask_before_leaving(self.unsaved());
         if self.0.leaving.get() != Leaving::Asked {
             return;
         }

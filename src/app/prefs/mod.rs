@@ -158,8 +158,10 @@
 //!   original, system-monitor's current); not yet worth a shared abstraction for one call site
 //!   per viewer's own read, but the second data point is now on record.**
 
-use super::atomic::replace;
+mod place;
+
 use super::folders;
+use place::replace;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -426,7 +428,7 @@ impl Store {
     /// values every subsequent launch would not be a one-time migration at all.
     #[must_use]
     pub fn open_with_seed(dir: &Path, schema: PrefSchema, seed: &[(&str, PrefValue)]) -> Self {
-        if let Err(err) = std::fs::create_dir_all(dir) {
+        if let Err(err) = place::folder(dir) {
             eprintln!(
                 "prefs({}): could not create {}: {err}",
                 schema.app,
@@ -445,9 +447,9 @@ impl Store {
         }
 
         let path = dir.join(VALUES_FILE);
-        let existed = path.exists();
+        let existed = place::there(&path);
         let mut kept = vec![None; schema.prefs.len()];
-        let values = match std::fs::read_to_string(&path)
+        let values = match place::read(&path)
             .ok()
             .and_then(|text| parse_flat_toml(&text))
         {
@@ -465,7 +467,7 @@ impl Store {
                 };
                 if !existed {
                     let text = render_values(&schema, &values, &kept);
-                    if let Err(err) = replace(&path, text.as_bytes()) {
+                    if let Err(err) = replace(&path, &text) {
                         eprintln!(
                             "prefs({}): could not write {}: {err}",
                             schema.app,
@@ -581,7 +583,7 @@ impl Store {
         let Some(path) = &self.values_path else {
             return Vec::new();
         };
-        let Some(parsed) = std::fs::read_to_string(path)
+        let Some(parsed) = place::read(path)
             .ok()
             .and_then(|text| parse_flat_toml(&text))
         else {
@@ -650,7 +652,7 @@ impl Store {
         self.kept[index] = None;
         if let Some(path) = &self.values_path {
             let text = render_values(&self.schema, &self.values, &self.kept);
-            if let Err(err) = replace(path, text.as_bytes()) {
+            if let Err(err) = replace(path, &text) {
                 eprintln!(
                     "prefs({}): could not write {}: {err}",
                     self.schema.app,
@@ -887,6 +889,10 @@ fn parse_flat_toml(text: &str) -> Option<Vec<(String, RawScalar)>> {
     reason = "the schema is derived and rewritten on every open; a torn copy costs nothing"
 )]
 pub fn write_schema(dir: &Path, schema: &PrefSchema) -> std::io::Result<()> {
+    // Other programs read it, and a page has none.
+    if cfg!(target_arch = "wasm32") {
+        return Ok(());
+    }
     std::fs::write(dir.join(SCHEMA_FILE), schema_toml(schema))
 }
 
