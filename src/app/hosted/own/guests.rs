@@ -6,6 +6,7 @@
 //! toolkit itself it cannot.
 use super::core::{Core, Remembered, State};
 use crate::app::hosted::backend::{Keep, Resident, Start, Window};
+use crate::app::hosted::caught::{never_started, stopped};
 use crate::app::hosted::desktop::Through;
 use crate::app::hosted::{listed, started, App, Context, Host, Maker, Registration, Saved, Shelf};
 use crate::app::runtime::hosting::{create_unseen, HostedApp};
@@ -15,10 +16,8 @@ use crate::components::menu::Menu;
 use crate::components::titlebar::Mark;
 #[cfg(feature = "accesskit")]
 use crate::design::icons::Icon;
-use crate::design::typography::Token;
 use crate::design::{palette, theme::Theme};
-use crate::surface::Ink;
-use crate::text::strings::{Lang, Word};
+use crate::text::strings::Lang;
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -85,7 +84,7 @@ impl Starting<'_> {
             self.core.guarded(enter)
         });
         if let Some(why) = failed {
-            return Err(format!("{}: {}\n{why}", spec.name, Word::AppStopped.text()));
+            return Err(never_started(spec.name, &why));
         }
         let mut app = made?;
         if app.neutral().is_none() {
@@ -96,7 +95,6 @@ impl Starting<'_> {
         }
         Ok(Lodger {
             app,
-            shelf,
             failed: RefCell::new(None),
             memory,
             core: self.core.clone(),
@@ -114,7 +112,6 @@ fn apart<R>(core: &Core, memory: &mut Remembered, act: impl FnOnce() -> R) -> R 
 
 pub struct Lodger {
     app: HostedApp,
-    shelf: Shelf,
     memory: Remembered,
     core: Rc<Core>,
     /// What it said when it failed. It is left alone from then on, since nobody knows
@@ -176,13 +173,8 @@ impl Resident for Lodger {
             core.with(State::tidy);
         });
         if let Some(why) = &*self.failed.borrow() {
-            Context(&*self.core, Some(&Here)).scroll("stopped", false, |ui| {
-                ui.text(Token::SectionTitle, self.app.spec().name);
-                ui.space(8.0);
-                ui.label(Word::AppStopped.text());
-                ui.space(8.0);
-                ui.text_in(Token::Caption, why.as_str(), Ink::DIM);
-            });
+            let ctx = Context(&*self.core, Some(&Here));
+            stopped(&ctx, self.app.spec().name, why);
         }
     }
     fn dirty(&self) -> bool {
@@ -215,7 +207,7 @@ impl Resident for Lodger {
         self.told(|app| eframe::App::on_exit(app, None));
         if self.failed.borrow().is_some() {
             // What it gave to be stored before it failed.
-            self.shelf.finish();
+            self.app.finish();
         }
     }
 }

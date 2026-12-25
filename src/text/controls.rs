@@ -9,7 +9,7 @@ use crate::{
 };
 use egui::emath::GuiRounding as _;
 use egui::{Color32, Event, Key, Pos2, Rect, Response, Sense, TextureHandle, Vec2};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 pub(crate) fn bundled_fonts() -> Vec<Vec<u8>> {
     let fonts: Vec<Vec<u8>> = [
@@ -157,13 +157,13 @@ pub fn label(ui: &mut egui::Ui, original: &str, token: Token) -> Response {
     let text = painted.as_str();
     let scale = ui.ctx().pixels_per_point();
     let system = system(ui.ctx());
-    let mut system = system.lock().unwrap();
+    let mut system = system.lock().unwrap_or_else(PoisonError::into_inner);
     let id = ui.next_auto_id().with("unicode-label");
     let surface = ui.ctx().data_mut(|d| {
         d.get_temp_mut_or_insert_with(id, || Arc::new(Mutex::new(Surface::default())))
             .clone()
     });
-    let mut surface = surface.lock().unwrap();
+    let mut surface = surface.lock().unwrap_or_else(PoisonError::into_inner);
     let bounds = Vec2::new(
         ui.available_width().clamp(1.0, 4096.0 / scale),
         2048.0 / scale,
@@ -217,7 +217,7 @@ pub fn label(ui: &mut egui::Ui, original: &str, token: Token) -> Response {
                     })
                     .clone()
                 });
-                paint(&mut extra.lock().unwrap());
+                paint(&mut extra.lock().unwrap_or_else(PoisonError::into_inner));
             }
             top += height / scale;
             tile += 1;
@@ -371,7 +371,7 @@ pub(crate) fn text_run(
     });
     let run = cached.unwrap_or_else(|| {
         let system = system(ctx);
-        let mut system = system.lock().unwrap();
+        let mut system = system.lock().unwrap_or_else(PoisonError::into_inner);
         let mut opts = options(
             Vec2::new(4096.0 / density, 2048.0 / density),
             token,
@@ -660,7 +660,7 @@ fn editor_with_style(
         })
         .clone()
     });
-    let mut state = state.lock().unwrap();
+    let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
     if private {
         state.document.remember(text);
     } else if state.document.text() != text {
@@ -679,7 +679,7 @@ fn editor_with_style(
         accessibility_input(ui, response.id, document, presentation);
     }
     let system = system(ui.ctx());
-    let mut system = system.lock().unwrap();
+    let mut system = system.lock().unwrap_or_else(PoisonError::into_inner);
     let mut opts = options(paint_rect.size(), token, scale, !single_line);
     if !single_line {
         let zoom = *font_size / token.spec().size;

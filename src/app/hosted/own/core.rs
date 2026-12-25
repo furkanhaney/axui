@@ -16,6 +16,7 @@ use super::said::{Role, Said};
 use super::scroll::Scrolled;
 use super::table::Memory;
 use super::text::Text;
+use crate::app::hosted::caught::caught;
 use crate::app::hosted::{
     Given, Input, Key, KeyMove, Load, Pull, Shortcut, Taken, Trace, Typed, Waker,
 };
@@ -435,7 +436,7 @@ pub struct State {
 impl State {
     fn new(text: Text) -> Self {
         Self {
-            guard: None,
+            guard: Some(caught),
             text,
             scale: 1.0,
             times: 1.0,

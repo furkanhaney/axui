@@ -111,19 +111,9 @@ fn registered(name: &'static str, app_id: &'static str) -> AppRegistration {
     }
 }
 
-/// As a machine that can go on after a panic does it.
-fn guard(act: &mut dyn FnMut()) -> Option<String> {
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(act));
-    done.err().map(|said| match said.downcast_ref::<&str>() {
-        Some(words) => (*words).to_owned(),
-        None => String::new(),
-    })
-}
-
 #[test]
 fn a_guest_that_panics_ends_alone_and_says_so() {
     let mut played = housed(&BTreeMap::new());
-    played.bench.core.with(|s| s.guard = Some(guard));
     played.click("Words");
     played.go(&[Event::Text('h'), Event::Text('i')]);
     played.click("Two");

@@ -199,6 +199,10 @@ impl HostedApp {
     pub fn spec(&self) -> &AppSpec {
         &self.spec
     }
+    /// Waits until what the app gave to be stored is.
+    pub(in crate::app) fn finish(&self) {
+        self.shelf.finish();
+    }
 }
 
 /// Runs an [`AppRegistration`]'s constructor in a window that is not the

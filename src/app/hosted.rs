@@ -21,6 +21,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 mod backend;
+mod caught;
 mod desktop;
 mod gate;
 #[cfg(feature = "wgpu")]

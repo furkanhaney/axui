@@ -54,6 +54,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod layout;
+mod lodger;
 mod nests;
 #[cfg(feature = "wgpu")]
 mod scene;
@@ -63,6 +64,7 @@ mod target;
 mod wheel;
 mod work;
 use layout::with_tabs;
+use lodger::Lodger;
 
 /// How far a drawing may reach past its room, for a border around it.
 const BLEED: f32 = 2.;
@@ -101,12 +103,7 @@ impl Start for HostContext<'_, '_> {
         harness: Harness,
         args: Vec<OsString>,
     ) -> Result<Box<dyn Resident>, String> {
-        let ctx = self.creation.egui_ctx.clone();
-        let mut data = egui::util::IdTypeMap::default();
-        let app = apart(&ctx, &mut data, || {
-            HostedApp::create(registration, self.creation, harness, args)
-        })?;
-        Ok(Box::new(Lodger { app, data, ctx }))
+        Ok(Box::new(Lodger::new(self, registration, harness, args)?))
     }
 }
 impl<'a> From<&'a HostContext<'_, '_>> for Host<'a> {
@@ -126,61 +123,6 @@ impl Start for egui::Context {
 impl<'a> From<&'a egui::Context> for Host<'a> {
     fn from(ctx: &'a egui::Context) -> Self {
         Self(ctx, Shelf::in_memory())
-    }
-}
-/// Runs `f` with what the toolkit remembers between frames swapped for `data`.
-fn apart<R>(ctx: &egui::Context, data: &mut egui::util::IdTypeMap, f: impl FnOnce() -> R) -> R {
-    ctx.memory_mut(|m| std::mem::swap(&mut m.data, data));
-    let result = f();
-    ctx.memory_mut(|m| std::mem::swap(&mut m.data, data));
-    result
-}
-
-struct Lodger {
-    app: HostedApp,
-    data: egui::util::IdTypeMap,
-    ctx: egui::Context,
-}
-impl Resident for Lodger {
-    fn show(&mut self, window: &mut dyn std::any::Any) {
-        if let Some(frame) = window.downcast_mut::<eframe::Frame>() {
-            let Self { app, data, ctx } = self;
-            apart(ctx, data, || eframe::App::update(app, ctx, frame));
-        }
-    }
-    fn dirty(&self) -> bool {
-        self.app.dirty()
-    }
-    fn language(&self) -> Option<Lang> {
-        self.app.language()
-    }
-    fn menus(&self) -> Vec<Menu<'_>> {
-        self.app.menus()
-    }
-    fn on_menu(&mut self, id: &str) {
-        self.app.on_menu(id);
-    }
-    fn on_activate(&mut self) {
-        let Self { app, data, ctx } = self;
-        apart(ctx, data, || app.on_activate(ctx));
-    }
-    fn on_close(&mut self) {
-        let Self { app, data, ctx } = self;
-        apart(ctx, data, || app.on_close(ctx));
-    }
-    fn background(&mut self) {
-        let Self { app, data, ctx } = self;
-        apart(ctx, data, || app.background_tick(ctx));
-    }
-    fn open_args(&mut self, args: Vec<OsString>) {
-        let Self { app, data, ctx } = self;
-        apart(ctx, data, || app.open_args(args));
-    }
-    fn save(&mut self, saved: &mut Saved<'_>) {
-        eframe::App::save(&mut self.app, &mut Through(saved));
-    }
-    fn on_exit(&mut self) {
-        eframe::App::on_exit(&mut self.app, None);
     }
 }
 /// A guest's storage inside its host's.
