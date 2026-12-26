@@ -25,7 +25,14 @@ impl Kept {
                     .or_else(|| older::beside(path))
             })
             .unwrap_or_default();
-        Self { path, values }
+        let mut kept = Self { path, values };
+        if !kept.values.contains_key(WINDOW) {
+            let older = kept.path.as_deref().and_then(older::window);
+            if let Some(placed) = older {
+                kept.values.insert(WINDOW.to_owned(), placed.written());
+            }
+        }
+        kept
     }
 
     /// Writes `values` if they are new, whole or not at all.
@@ -48,6 +55,39 @@ fn parsed(bytes: &[u8]) -> Option<BTreeMap<String, String>> {
 
 /// The name the window's own layout is kept under, among the app's values.
 pub const LAYOUT: &str = "axui.layout";
+
+/// The name the window's size and zoom are kept under, among the app's values.
+pub const WINDOW: &str = "axui.window";
+
+/// How the person left the window.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Placed {
+    /// Its size when it does not fill the screen, in the screen's own points,
+    /// which the zoom does not change. None until it has had one.
+    pub size: Option<[f32; 2]>,
+    pub maximized: bool,
+    pub zoom: f32,
+}
+impl Placed {
+    pub fn new(maximized: bool) -> Self {
+        Self {
+            size: None,
+            maximized,
+            zoom: 1.0,
+        }
+    }
+    /// What was kept, unless it would open a window nobody could use.
+    pub fn read(words: &str) -> Option<Self> {
+        let placed: Self = serde_json::from_str(words).ok()?;
+        let sized = |side: f32| side.is_finite() && side >= 1.0;
+        let usable = (0.2..=5.0).contains(&placed.zoom)
+            && placed.size.is_none_or(|size| size.into_iter().all(sized));
+        usable.then_some(placed)
+    }
+    pub fn written(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
 
 /// Where the page is scrolled and how wide its panels were left. The parts'
 /// names are numbers that a newer build may give otherwise; what it does not
@@ -85,6 +125,24 @@ pub fn path(app_id: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_is_kept_as_it_was_left_and_a_useless_one_is_not() {
+        let placed = Placed {
+            size: Some([900.0, 700.5]),
+            maximized: true,
+            zoom: 1.5,
+        };
+        assert_eq!(Placed::read(&placed.written()), Some(placed));
+        let new = Placed::new(false);
+        assert_eq!(Placed::read(&new.written()), Some(new));
+        for zoom in [0.0, -1.0, 90.0, f32::NAN] {
+            assert_eq!(Placed::read(&Placed { zoom, ..placed }.written()), None);
+        }
+        let size = Some([0.0, 700.0]);
+        assert_eq!(Placed::read(&Placed { size, ..placed }.written()), None);
+        assert_eq!(Placed::read(""), None);
+    }
 
     #[test]
     fn values_outlive_the_window_and_a_bad_file() {

@@ -5,7 +5,7 @@ use super::editor::Typing;
 use super::guests::{self, Starting};
 use super::input::{Button, Cursor, Event, Press};
 use super::keys;
-use super::saved::{self, Kept};
+use super::saved::{self, Kept, Placed};
 use super::shell::Shell;
 use super::text::Text;
 use super::tree::Known;
@@ -57,6 +57,8 @@ struct Running<A, B> {
     core: Rc<Core>,
     shell: Shell,
     kept: Kept,
+    /// How the window was left, and is now.
+    placed: Placed,
     saved: Instant,
     opened: Instant,
     view: Option<View>,
@@ -97,7 +99,6 @@ pub fn run<A: App + 'static>(
     palette::set_current_theme(Theme::default().id());
     let core = Rc::new(Core::new(Text::new(), waker));
     core.with(|s| {
-        s.times = harness.zoom.unwrap_or(1.0);
         for face in spec.fonts {
             s.text.add_face(face.family, face.bytes.to_vec());
         }
@@ -113,6 +114,11 @@ pub fn run<A: App + 'static>(
     let fleet = crate::design::theme::open_fleet_store();
     // A harness run leaves nothing behind and finds nothing.
     let path = saved::path(spec.app_id).filter(|_| !harness.is_harness);
+    let kept = Kept::open(path);
+    let placed = kept.values.get(saved::WINDOW);
+    let placed = placed.and_then(|words| Placed::read(words));
+    let placed = placed.unwrap_or(Placed::new(spec.maximized));
+    core.with(|s| s.times = harness.zoom.unwrap_or(placed.zoom));
     let mut running = Running {
         spec,
         args,
@@ -121,7 +127,8 @@ pub fn run<A: App + 'static>(
         core,
         shell: Shell::new(spec, fleet, !harness.compact),
         harness,
-        kept: Kept::open(path),
+        kept,
+        placed,
         saved: Instant::now(),
         opened: Instant::now(),
         view: None,
@@ -168,7 +175,12 @@ fn fitting(events: &ActiveEventLoop, [width, height]: [f32; 2]) -> [f32; 2] {
     }
 }
 
-fn attributes(spec: &AppSpec, harness: &Harness, size: [f32; 2]) -> WindowAttributes {
+fn attributes(
+    spec: &AppSpec,
+    harness: &Harness,
+    size: [f32; 2],
+    maximized: bool,
+) -> WindowAttributes {
     let logical = |[width, height]: [f32; 2]| LogicalSize::new(width, height);
     let mut window = Window::default_attributes()
         .with_title(spec.name)
@@ -177,7 +189,7 @@ fn attributes(spec: &AppSpec, harness: &Harness, size: [f32; 2]) -> WindowAttrib
             // A harness counts pixels, so its picture has the size it asked for.
             |[width, height]| PhysicalSize::new(width as u32, height as u32).into(),
         ))
-        .with_maximized(spec.maximized && harness.size.is_none())
+        .with_maximized(maximized && harness.size.is_none())
         // The title bar is the shell's.
         .with_decorations(false);
     // A size a harness asks for may be under the least a person can choose.
@@ -227,6 +239,8 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         // Over what there is: a guest that is not open now keeps its own.
         let mut values = self.kept.values.clone();
         guests::save(app, &mut values);
+        self.placed.zoom = self.core.with(|s| s.times);
+        values.insert(saved::WINDOW.to_owned(), self.placed.written());
         if app.keeps_layout() {
             let layout = self.core.with(|s| saved::layout(s));
             values.insert(saved::LAYOUT.to_owned(), layout);
@@ -247,11 +261,21 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         let (Some(app), Some(view)) = (&mut self.app, &self.view) else {
             return Output::default();
         };
-        self.core.with(|s| {
-            s.maximized = view.window.is_maximized();
-            s.fullscreen = view.window.fullscreen().is_some();
-        });
         let size = view.window.inner_size();
+        let maximized = view.window.is_maximized();
+        let fullscreen = view.window.fullscreen().is_some();
+        self.core.with(|s| {
+            s.maximized = maximized;
+            s.fullscreen = fullscreen;
+        });
+        // A page that fills the screen for a while leaves the window as it was.
+        if !fullscreen {
+            self.placed.maximized = maximized;
+            if !maximized {
+                let size = size.to_logical::<f32>(view.window.scale_factor());
+                self.placed.size = Some([size.width, size.height]);
+            }
+        }
         let pixels = (size.width as f32, size.height as f32);
         let screen = view.window.scale_factor() as f32;
         let now = self.opened.elapsed().as_secs_f64();
@@ -534,10 +558,10 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
         if self.view.is_some() {
             return;
         }
-        let size = fitting(events, self.spec.size);
+        let size = fitting(events, self.placed.size.unwrap_or(self.spec.size));
         match View::open(
             events,
-            attributes(&self.spec, &self.harness, size),
+            attributes(&self.spec, &self.harness, size, self.placed.maximized),
             self.proxy.clone(),
         ) {
             Ok(view) => self.view = Some(view),

@@ -1,11 +1,13 @@
 //! What an app kept while egui drew it, for the first time it runs without.
 //! That file is a map of strings as eframe writes it: `{ "name": "value", }`.
+use super::saved::Placed;
 use std::collections::BTreeMap;
 use std::iter::Peekable;
 use std::path::Path;
 use std::str::Chars;
 
-/// What egui keeps for itself there, which means nothing here.
+/// What egui keeps for itself there. Only the window's size and zoom mean
+/// anything here; see [`window`].
 const TOOLKIT: [&str; 2] = ["egui", "window"];
 
 /// The values in the file beside `path`. None when there is none, or when any
@@ -15,6 +17,37 @@ pub fn beside(path: &Path) -> Option<BTreeMap<String, String>> {
     let mut values = map(&text)?;
     values.retain(|name, _| !TOOLKIT.contains(&name.as_str()));
     Some(values)
+}
+
+/// How the window was left, from the same file.
+pub fn window(path: &Path) -> Option<Placed> {
+    let text = std::fs::read_to_string(path.with_file_name("app.ron")).ok()?;
+    placed(&map(&text)?)
+}
+fn placed(values: &BTreeMap<String, String>) -> Option<Placed> {
+    let toolkit = |name: &str| values.get(name).map_or("", String::as_str);
+    let (window, egui) = (toolkit("window"), toolkit("egui"));
+    // What follows a name, up to the end of its value.
+    let after = |text: &str, name: &str| {
+        let (_, rest) = text.split_once(name)?;
+        let end = rest.find([',', ')'])?;
+        Some(rest[..end].trim().to_owned())
+    };
+    let zoom = after(egui, "zoom_factor:").and_then(|zoom| zoom.parse().ok());
+    let maximized = after(window, "maximized:").and_then(|on| on.parse().ok());
+    if zoom.is_none() && maximized.is_none() {
+        return None;
+    }
+    let size = window.split_once("inner_size_points:").and_then(|(_, at)| {
+        let side = |name| after(at, name)?.parse().ok();
+        Some([side("x:")?, side("y:")?])
+    });
+    let placed = Placed {
+        size,
+        maximized: maximized.unwrap_or(false),
+        zoom: zoom.unwrap_or(1.0),
+    };
+    Placed::read(&placed.written())
 }
 
 fn map(text: &str) -> Option<BTreeMap<String, String>> {
@@ -110,6 +143,32 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn the_window_is_as_egui_left_it() {
+        let kept = |window: &str, egui: &str| {
+            let named = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+            placed(&BTreeMap::from([
+                named("window", window),
+                named("egui", egui),
+            ]))
+        };
+        let window = "(inner_position_pixels:None,fullscreen:false,maximized:true,\
+                      inner_size_points:Some((x:1280.0,y:772.6667)))";
+        let left = Placed {
+            size: Some([1280.0, 772.6667]),
+            maximized: true,
+            zoom: 1.5,
+        };
+        assert_eq!(kept(window, "(options:(zoom_factor:1.5,a:1))"), Some(left));
+        let zoomed = Placed {
+            zoom: 1.2,
+            ..Placed::new(false)
+        };
+        assert_eq!(kept("", "(zoom_factor:1.2)"), Some(zoomed));
+        assert_eq!(kept("", "(zoom_factor:0.0)"), None);
+        assert_eq!(kept("", ""), None);
+    }
+
     /// Run by hand on a file somebody has: `AXUI_OLDER=<app.ron>`.
     #[test]
     #[ignore = "reads a file of the person's"]
@@ -117,5 +176,6 @@ mod tests {
         let path = std::env::var("AXUI_OLDER").unwrap();
         let values = beside(Path::new(&path)).unwrap();
         println!("{} values, {:?}", values.len(), values.get("mosaic.open"));
+        println!("{:?}", window(Path::new(&path)));
     }
 }
