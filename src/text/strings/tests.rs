@@ -248,3 +248,11 @@ fn a_picker_can_show_every_language_to_the_person_who_reads_it() {
         );
     }
 }
+
+#[test]
+fn each_language_picks_its_own_words() {
+    for l in Lang::ALL {
+        let picked = l.pick(Lang::En, Lang::Tr, Lang::Es, Lang::Fr, Lang::ZhHans);
+        assert_eq!(picked, l);
+    }
+}

@@ -41,6 +41,28 @@ pub enum Lang {
 }
 
 impl Lang {
+    /// The one of five things in this language: an app's table of words, its
+    /// lessons. A new language changes this signature, so every app that lacks
+    /// it stops compiling.
+    ///
+    /// ```
+    /// use axui::text::strings::{Lang, lang};
+    ///
+    /// assert_eq!(Lang::Tr.pick("Deal", "Dağıt", "Repartir", "Distribuer", "发牌"), "Dağıt");
+    /// // An app's `words()` is usually `lang().pick(&EN, &TR, &ES, &FR, &ZH)`.
+    /// # let _ = lang();
+    /// ```
+    #[must_use]
+    pub fn pick<T>(self, en: T, tr: T, es: T, fr: T, zh_hans: T) -> T {
+        match self {
+            Self::En => en,
+            Self::Tr => tr,
+            Self::Es => es,
+            Self::Fr => fr,
+            Self::ZhHans => zh_hans,
+        }
+    }
+
     pub const ALL: [Self; 5] = [Self::En, Self::Tr, Self::Es, Self::Fr, Self::ZhHans];
 
     /// The BCP-47 tag, as a settings file should persist it.

@@ -1,6 +1,7 @@
 //! Shared appearance and interface language. App values can override Mosaic's
 //! defaults; all stores use the same schema and settings root.
-use super::prefs::{self, ChoiceOption, PrefDef, PrefKind, PrefValue, Store};
+use super::prefs::{self, ChoiceOption, PrefDef, PrefKind, PrefSchema, PrefValue, Store};
+use crate::design::theme::{self, Theme};
 use crate::text::strings::Lang;
 use std::path::Path;
 
@@ -36,12 +37,68 @@ pub fn language(store: &Store) -> Option<Lang> {
 
 pub fn fleet_for(app_dir: &Path) -> Store {
     Store::open(
-        &app_dir
-            .parent()
-            .unwrap_or(app_dir)
-            .join(crate::design::theme::FLEET_APP),
-        crate::design::theme::fleet_schema(),
+        &app_dir.parent().unwrap_or(app_dir).join(theme::FLEET_APP),
+        theme::fleet_schema(),
     )
+}
+
+/// An app's own preferences beside the ones every app shares, for an app that
+/// follows the theme and the language chosen in Settings.
+pub struct Preferences {
+    /// What the app's schema declares.
+    pub own: Store,
+    /// Mosaic's, which the app only reads.
+    pub shared: Store,
+}
+
+impl Preferences {
+    /// The ones on this machine, in the folder named by `schema.app`.
+    #[must_use]
+    pub fn load(schema: PrefSchema) -> Self {
+        Self::open(&prefs::config_dir(schema.app), schema)
+    }
+
+    /// The ones in `dir`, with the shared ones beside it.
+    #[must_use]
+    pub fn open(dir: &Path, schema: PrefSchema) -> Self {
+        Self {
+            own: Store::open(dir, schema),
+            shared: fleet_for(dir),
+        }
+    }
+
+    /// Defaults kept only in memory, for tests and screenshots.
+    #[must_use]
+    pub fn ephemeral(schema: PrefSchema) -> Self {
+        Self {
+            own: Store::ephemeral(schema),
+            shared: Store::ephemeral(theme::fleet_schema()),
+        }
+    }
+
+    #[must_use]
+    pub fn theme(&self) -> Theme {
+        Theme::resolve(&self.own, &self.shared)
+    }
+
+    /// The app's own language, or `None` when it follows Mosaic's.
+    #[must_use]
+    pub fn language(&self) -> Option<Lang> {
+        language(&self.own)
+    }
+
+    /// Read both again now: another app may have changed them.
+    pub fn refresh(&mut self) {
+        self.own.poll();
+        self.shared.poll();
+    }
+
+    /// [`Self::refresh`], for calling every frame: it looks at the files only
+    /// now and then.
+    pub fn poll(&mut self) {
+        self.own.poll_throttled(prefs::POLL_INTERVAL);
+        self.shared.poll_throttled(prefs::POLL_INTERVAL);
+    }
 }
 
 pub fn config_root() -> std::path::PathBuf {
