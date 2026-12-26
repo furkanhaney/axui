@@ -221,6 +221,8 @@ pub enum Icon {
     Diamond,
     /// Draughts: four squares of a board, two with pieces on them.
     Draughts,
+    /// Backgammon: two points of the board, and a man.
+    Backgammon,
     /// Okey: a numbered tile with another behind it.
     Tile,
     /// Tables: a sheet of cells under a filled row of headings.
@@ -247,7 +249,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 111] = [
+    pub const ALL: [Self; 112] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -350,6 +352,7 @@ impl Icon {
         Self::Club,
         Self::Diamond,
         Self::Draughts,
+        Self::Backgammon,
         Self::Tile,
         Self::Spreadsheet,
         Self::Sun,
@@ -467,6 +470,7 @@ impl Icon {
             Self::Club => "Club",
             Self::Diamond => "Diamond",
             Self::Draughts => "Draughts",
+            Self::Backgammon => "Backgammon",
             Self::Tile => "Tile",
             Self::Spreadsheet => "Spreadsheet",
             Self::Sun => "Sun",

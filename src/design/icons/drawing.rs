@@ -1067,6 +1067,11 @@ pub fn trace(pen: &dyn Pen, rect: Rect, icon: Icon) {
             pen.disc(pt(16.5, 7.5), 3.4 * scale, 1.0);
             pen.disc(pt(7.5, 16.5), 3.4 * scale, 1.0);
         }
+        Icon::Backgammon => {
+            pen.area(&[pt(2.5, 3.0), pt(10.5, 3.0), pt(6.5, 17.0)], 1.0);
+            pen.area(&[pt(13.5, 21.0), pt(21.5, 21.0), pt(17.5, 11.0)], 1.0);
+            pen.disc(pt(17.5, 5.6), 3.2 * scale, 1.0);
+        }
         Icon::Tile => {
             // A tile that shows a 1, and the edge of the one behind it.
             pen.frame(span(pt(3.0, 6.0), pt(14.0, 22.0)), 2.0 * scale, sw, 1.0);
