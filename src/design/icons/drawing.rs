@@ -1060,6 +1060,13 @@ pub fn trace(pen: &dyn Pen, rect: Rect, icon: Icon) {
             let sides = [pt(12.0, 2.0), pt(19.5, 12.0), pt(12.0, 22.0), pt(4.5, 12.0)];
             pen.area(&sides, 1.0);
         }
+        Icon::Draughts => {
+            // Four squares of a board, a piece on each light one.
+            pen.block(span(pt(3.0, 3.0), pt(12.0, 12.0)), 1.0);
+            pen.block(span(pt(12.0, 12.0), pt(21.0, 21.0)), 1.0);
+            pen.disc(pt(16.5, 7.5), 3.4 * scale, 1.0);
+            pen.disc(pt(7.5, 16.5), 3.4 * scale, 1.0);
+        }
         Icon::Undescribed => {
             // A question mark: the hook's arc from upper-left round to the right and down to
             // the stem, then a detached dot. Drawn rather than typed so it sits on the same
