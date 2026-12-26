@@ -217,6 +217,8 @@ pub enum Icon {
     Spade,
     /// FreeCell: a club, filled.
     Club,
+    /// 21: a diamond, filled, the suit rather than the gem.
+    Diamond,
     /// Brightness: a disc with eight short rays.
     Sun,
     /// Night light and suspend: a crescent.
@@ -239,7 +241,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 107] = [
+    pub const ALL: [Self; 108] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -340,6 +342,7 @@ impl Icon {
         Self::Cue,
         Self::Spade,
         Self::Club,
+        Self::Diamond,
         Self::Sun,
         Self::Moon,
         Self::Power,
@@ -453,6 +456,7 @@ impl Icon {
             Self::Cue => "Cue",
             Self::Spade => "Spade",
             Self::Club => "Club",
+            Self::Diamond => "Diamond",
             Self::Sun => "Sun",
             Self::Moon => "Moon",
             Self::Power => "Power",

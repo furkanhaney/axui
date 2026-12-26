@@ -1055,6 +1055,11 @@ pub fn trace(pen: &dyn Pen, rect: Rect, icon: Icon) {
             pen.disc(pt(12.0, 12.0), 2.6 * scale, 1.0);
             pen.area(&[pt(12.0, 12.0), pt(15.2, 21.5), pt(8.8, 21.5)], 1.0);
         }
+        Icon::Diamond => {
+            // Taller than wide, as on a card.
+            let sides = [pt(12.0, 2.0), pt(19.5, 12.0), pt(12.0, 22.0), pt(4.5, 12.0)];
+            pen.area(&sides, 1.0);
+        }
         Icon::Undescribed => {
             // A question mark: the hook's arc from upper-left round to the right and down to
             // the stem, then a detached dot. Drawn rather than typed so it sits on the same
