@@ -1039,6 +1039,19 @@ pub fn trace(pen: &dyn Pen, rect: Rect, icon: Icon) {
             pen.ring(pt(12.0, 12.0), 3.6 * scale, sw, 1.0);
             pen.disc(pt(18.0, 18.0), 3.6 * scale, 1.0);
         }
+        Icon::Spade => {
+            // Two lobes under a point, and a foot that widens to the ground.
+            pen.disc(pt(7.6, 13.2), 4.4 * scale, 1.0);
+            pen.disc(pt(16.4, 13.2), 4.4 * scale, 1.0);
+            let blade = [
+                pt(12.0, 2.5),
+                pt(19.8, 10.3),
+                pt(12.0, 16.0),
+                pt(4.2, 10.3),
+            ];
+            pen.area(&blade, 1.0);
+            pen.area(&[pt(12.0, 12.0), pt(15.2, 21.5), pt(8.8, 21.5)], 1.0);
+        }
         Icon::Undescribed => {
             // A question mark: the hook's arc from upper-left round to the right and down to
             // the stem, then a detached dot. Drawn rather than typed so it sits on the same
