@@ -21,6 +21,9 @@ const fn whole(value: f32) -> u8 {
 impl Color32 {
     pub const TRANSPARENT: Self = Self([0; 4]);
     pub const BLACK: Self = Self::from_gray(0);
+    pub const DARK_GRAY: Self = Self::from_gray(96);
+    pub const GRAY: Self = Self::from_gray(160);
+    pub const LIGHT_GRAY: Self = Self::from_gray(220);
     pub const WHITE: Self = Self::from_gray(255);
     pub const RED: Self = Self::from_rgb(255, 0, 0);
     pub const GREEN: Self = Self::from_rgb(0, 255, 0);
@@ -115,6 +118,13 @@ impl Color32 {
 mod tests {
     use super::Color32 as Own;
     use egui::Color32 as Theirs;
+
+    #[test]
+    fn the_greys_are_eguis() {
+        let own = [Own::DARK_GRAY, Own::GRAY, Own::LIGHT_GRAY].map(|c| c.to_array());
+        let theirs = [Theirs::DARK_GRAY, Theirs::GRAY, Theirs::LIGHT_GRAY].map(|c| c.to_array());
+        assert_eq!(own, theirs);
+    }
 
     #[test]
     fn it_is_the_colour_egui_would_make() {

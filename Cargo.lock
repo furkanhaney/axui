@@ -4536,8 +4536,8 @@ dependencies = [
 ]
 
 [[patch.unused]]
-name = "axui"
-version = "0.8.1"
+name = "rasat-vitals"
+version = "0.1.0"
 
 [[patch.unused]]
 name = "rasat-kit"
@@ -4548,5 +4548,5 @@ name = "rasat-kit-build"
 version = "0.1.0"
 
 [[patch.unused]]
-name = "rasat-vitals"
-version = "0.1.0"
+name = "axui"
+version = "0.8.1"
