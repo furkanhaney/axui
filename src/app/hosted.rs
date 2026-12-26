@@ -44,6 +44,8 @@ pub(crate) mod own;
 ))]
 pub use own::bare;
 mod parts;
+mod unseen;
+pub use unseen::Unseen;
 mod registration;
 pub(crate) mod shelf;
 mod start;
@@ -55,7 +57,7 @@ pub(crate) use desktop::paint_fitted;
 #[cfg(all(target_os = "android", feature = "egui"))]
 pub use desktop::run_android;
 #[cfg(feature = "egui")]
-pub use desktop::{host, Hosted, Unseen};
+pub use desktop::{host, Hosted};
 #[cfg(feature = "egui")]
 pub(in crate::app) use desktop::{listed, waker_of};
 pub use gate::run_private;

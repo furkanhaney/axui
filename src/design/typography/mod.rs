@@ -709,5 +709,5 @@ include!("token_tests.rs");
 mod render_tests;
 
 /// Opt-in complex-script layout and painting with preserved UTF-8 clusters.
-#[cfg(feature = "shaped-text")]
+#[cfg(all(feature = "shaped-text", feature = "egui"))]
 pub mod shaped;

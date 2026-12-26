@@ -29,7 +29,7 @@
 //!   page made of that, and `asks` what is asked back;
 //! - `window`, `view`, `keys` and `saved` are the desktop. Only these name a
 //!   windowing library, so the rest can move to a host without one. `still` runs a page
-//!   on that rest alone, for a test, and `bare` on a machine without windows.
+//!   on that rest alone, for a test, `unseen` for a stopwatch, and `bare` on a machine without windows.
 use super::{App, Host};
 use crate::app::runtime::{answered, AppSpec, Harness};
 use std::ffi::OsString;
@@ -126,6 +126,7 @@ pub(crate) mod tree;
 mod tree_pages;
 #[cfg(all(test, feature = "egui"))]
 mod tree_tests;
+pub(super) mod unseen;
 #[cfg(not(target_os = "mosaicos"))]
 mod view;
 #[cfg(not(target_os = "mosaicos"))]

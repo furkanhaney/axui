@@ -67,7 +67,7 @@ mod wheel;
 mod work;
 use layout::with_tabs;
 use lodger::Lodger;
-pub use unseen::Unseen;
+pub(super) use unseen::frames as unseen;
 
 /// How far a drawing may reach past its room, for a border around it.
 const BLEED: f32 = 2.;

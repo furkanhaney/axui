@@ -18,6 +18,7 @@ egui = ["dep:egui", "dep:eframe"]
 # Optional CJK fallback, loaded from the system fonts, for apps offering Chinese.
 cjk = []
 
+# Indic text shaped for egui, which cannot. The own backend shapes all text.
 shaped-text = ["dep:fontdue"]
 
 accesskit = ["dep:accesskit", "egui?/accesskit", "eframe?/accesskit"]
