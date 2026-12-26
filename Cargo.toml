@@ -31,7 +31,8 @@ storage = ["app", "eframe?/persistence"]
 wgpu = ["app", "eframe?/wgpu", "dep:wgpu"]
 
 # A second desktop backend for hosted apps, drawn by Axui itself with no egui
-# context. Unfinished; `AXUI_BACKEND=own` chooses it at run time.
+# context. An app that turns it on uses it; with egui built in as well,
+# `AXUI_BACKEND=egui` goes back to that at run time.
 own-backend = ["app", "dep:epaint_default_fonts", "dep:accesskit", "dep:accesskit_winit", "dep:softbuffer", "dep:arboard", "dep:webbrowser", "winit/x11", "winit/wayland", "winit/wayland-dlopen"]
 
 # The system's own dialogs for `app::file_dialog`. Without it, and on a system

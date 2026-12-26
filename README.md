@@ -24,7 +24,7 @@ axui = { version = "0.2", features = ["app"] }
   to egui itself.
 - `own-backend`: Axui's own window, text and drawing. An app written to `app::hosted` runs
   on either. With `default-features = false` and this, egui and eframe are not built at all.
-  With both, `AXUI_BACKEND=own` chooses this one when the app starts.
+  With both, this one is used, and `AXUI_BACKEND=egui` goes back to egui when the app starts.
 - `app`: application runner, window hosting, and screenshot harness.
 - `cjk`: Simplified Chinese fallback from the system fonts (Noto Sans CJK, Source Han
   Sans, PingFang or Microsoft YaHei) for interfaces offering that language.

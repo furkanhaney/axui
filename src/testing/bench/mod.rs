@@ -16,8 +16,8 @@
 //! assert!(bench.shows("Milk"));
 //! ```
 //!
-//! With the feature `own-backend`, `AXUI_BACKEND=own` runs it on Axui's own
-//! backend, as it does an app.
+//! With the feature `own-backend` it runs on Axui's own backend, as an app
+//! does, unless `AXUI_BACKEND=egui` says otherwise.
 #[cfg(test)]
 mod alike_tests;
 #[cfg(feature = "egui")]

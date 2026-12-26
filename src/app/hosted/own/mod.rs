@@ -1,6 +1,6 @@
 //! A second desktop backend for hosted apps: Axui's own drawing, with no egui
-//! context. Unfinished, behind the `own-backend` feature, and chosen at run
-//! time by `AXUI_BACKEND=own`.
+//! context. Behind the `own-backend` feature, and the one that is used where
+//! that is on; `AXUI_BACKEND=egui` goes back to egui where that is built in too.
 //!
 //! From the ground up:
 //!
@@ -133,11 +133,11 @@ mod view;
 mod window;
 mod work;
 
-/// Whether this backend is the one to use: the person asks for it, or there is
-/// no other.
+/// Whether this backend is the one to use: it is, unless there is egui to go
+/// back to and the person asks for that.
 pub fn wanted() -> bool {
     cfg!(not(feature = "egui"))
-        || std::env::var_os("AXUI_BACKEND").is_some_and(|name| name == "own")
+        || std::env::var_os("AXUI_BACKEND").is_none_or(|name| name != "egui")
 }
 
 pub fn run<A: App + 'static>(
