@@ -56,7 +56,7 @@ pub fn run<A: App + 'static>(
     palette::set_current_theme(Theme::default().id());
     let core = Rc::new(Core::new(Text::new(), Waker(machine.waker())));
     core.with(|s| {
-        (s.front, s.maximized) = (true, true);
+        (s.front, s.maximized, s.only_screen) = (true, true, true);
         s.guard = machine.guard();
         for face in spec.fonts {
             s.text.add_face(face.family, face.bytes.to_vec());
@@ -206,5 +206,33 @@ mod tests {
         assert_eq!(machine.shown[0], [0, 0, 640, 400]);
         let part = |[l, t, r, b]: [usize; 4]| (r - l) * (b - t) < 640 * 200;
         assert!(machine.shown[1..].iter().any(|&area| part(area)));
+    }
+
+    #[test]
+    fn the_bar_has_a_button_to_close_and_no_others() {
+        let _folders = crate::testing::Folders::new();
+        let click = |down| Event::Button(crate::app::hosted::Button::Primary, down);
+        let pressed = |back: f32| {
+            let mut machine = Fake {
+                script: vec![
+                    vec![Event::Text('!')],
+                    vec![click(false)],
+                    vec![click(true)],
+                    vec![Event::Moved(Point::new(640.0 - back, 20.0))],
+                ],
+                ..Fake::default()
+            };
+            let spec = AppSpec {
+                app_id: "test.bare.buttons",
+                ..AppSpec::default()
+            };
+            run(spec, &mut machine, |_, _| {
+                Notes(String::new(), Rc::default())
+            });
+            // What was still to happen when it ended.
+            machine.script.len()
+        };
+        assert_eq!(pressed(19.0), 1);
+        assert_eq!(pressed(19.0 + 36.0), 0);
     }
 }

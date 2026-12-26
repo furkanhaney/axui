@@ -129,7 +129,12 @@ impl Shell {
             brush.disc(Point::new(x + 10.0, middle), 4.1, pal.accent);
             x += 15.0;
         }
-        let controls = bar.right() - 3.0 * WINDOW_CONTROL_W - 1.0;
+        let buttons = if core.with(|s| s.only_screen) {
+            1.0
+        } else {
+            3.0
+        };
+        let controls = bar.right() - buttons * WINDOW_CONTROL_W - 1.0;
         if tabbed {
             self.menu = None;
             let done = app
@@ -416,7 +421,8 @@ fn rail(
     (done.action.is_some() || done.command.is_some()).then_some(done)
 }
 
-/// Minimize, maximize and close, from `x` to the bar's end.
+/// Minimize, maximize and close, from `x` to the bar's end. Where there is no window,
+/// only close.
 fn window_buttons(pane: &mut Pane<'_>, x: f32) {
     let bar = pane.flow.room;
     let pal = palette::current();
@@ -427,9 +433,14 @@ fn window_buttons(pane: &mut Pane<'_>, x: f32) {
         Word::Maximize
     });
     let names = [word(Word::Minimize), middle_name, word(Word::Close)];
-    for (i, name) in names.into_iter().enumerate() {
+    let without = if pane.core.with(|s| s.only_screen) {
+        2
+    } else {
+        0
+    };
+    for (i, name) in names.into_iter().enumerate().skip(without) {
         let rect = Rect {
-            x: x + i as f32 * WINDOW_CONTROL_W,
+            x: x + (i - without) as f32 * WINDOW_CONTROL_W,
             y: bar.y + 1.0,
             width: WINDOW_CONTROL_W,
             height: bar.height - 2.0,

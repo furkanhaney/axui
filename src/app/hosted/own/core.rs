@@ -292,6 +292,8 @@ pub struct State {
     /// The modifiers held now.
     pub mods: Mods,
     pub maximized: bool,
+    /// There is a screen and no window on it, so nothing to minimize or restore.
+    pub only_screen: bool,
     pub fullscreen: bool,
     /// The far corner of what can be seen of the scrolled part being drawn,
     /// before it is scrolled.
@@ -446,6 +448,7 @@ impl State {
             returned: false,
             mods: Mods::default(),
             maximized: false,
+            only_screen: false,
             fullscreen: false,
             free: Rect {
                 x: 0.0,
