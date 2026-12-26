@@ -1080,6 +1080,19 @@ pub fn trace(pen: &dyn Pen, rect: Rect, icon: Icon) {
             line((7.0, 11.5), (9.0, 10.0));
             line((9.0, 10.0), (9.0, 17.5));
         }
+        Icon::HeartCard => {
+            pen.frame(span(pt(4.0, 2.0), pt(20.0, 22.0)), 2.0 * scale, sw, 1.0);
+            pen.disc(pt(10.0, 10.4), 2.3 * scale, 1.0);
+            pen.disc(pt(14.0, 10.4), 2.3 * scale, 1.0);
+            pen.area(&[pt(7.9, 11.4), pt(16.1, 11.4), pt(12.0, 16.4)], 1.0);
+        }
+        Icon::Trick => {
+            // The cards of two players filled, of the other two in outline.
+            pen.block(span(pt(9.0, 2.0), pt(15.0, 10.5)), 1.0);
+            pen.block(span(pt(9.0, 13.5), pt(15.0, 22.0)), 1.0);
+            pen.frame(span(pt(2.0, 7.5), pt(7.0, 16.5)), 0.5 * scale, sw, 1.0);
+            pen.frame(span(pt(17.0, 7.5), pt(22.0, 16.5)), 0.5 * scale, sw, 1.0);
+        }
         Icon::Spreadsheet => {
             pen.frame(span(pt(3.0, 4.0), pt(21.0, 20.0)), 1.0 * scale, sw, 1.0);
             pen.block(span(pt(3.0, 4.0), pt(21.0, 9.0)), 1.0);

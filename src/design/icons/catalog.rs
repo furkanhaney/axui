@@ -225,6 +225,10 @@ pub enum Icon {
     Backgammon,
     /// Okey: a numbered tile with another behind it.
     Tile,
+    /// Hearts: a card with a heart on it.
+    HeartCard,
+    /// Batak: a trick, the four cards that four people have played.
+    Trick,
     /// Tables: a sheet of cells under a filled row of headings.
     Spreadsheet,
     /// Brightness: a disc with eight short rays.
@@ -249,7 +253,7 @@ pub enum Icon {
 impl Icon {
     /// Every icon, in declaration order: for galleries and pickers. A test reads the
     /// enum's source and fails when a variant is missing here.
-    pub const ALL: [Self; 112] = [
+    pub const ALL: [Self; 114] = [
         Self::Box,
         Self::Point,
         Self::Hand,
@@ -354,6 +358,8 @@ impl Icon {
         Self::Draughts,
         Self::Backgammon,
         Self::Tile,
+        Self::HeartCard,
+        Self::Trick,
         Self::Spreadsheet,
         Self::Sun,
         Self::Moon,
@@ -472,6 +478,8 @@ impl Icon {
             Self::Draughts => "Draughts",
             Self::Backgammon => "Backgammon",
             Self::Tile => "Tile",
+            Self::HeartCard => "HeartCard",
+            Self::Trick => "Trick",
             Self::Spreadsheet => "Spreadsheet",
             Self::Sun => "Sun",
             Self::Moon => "Moon",
