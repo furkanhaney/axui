@@ -22,6 +22,7 @@ fn tricolour(w: usize, h: usize) -> Vec<u8> {
 }
 
 /// A picture with edges everywhere, so every rung fills its site budget.
+#[cfg(feature = "egui")]
 fn textured(w: usize, h: usize) -> Vec<u8> {
     let mut rgb = Vec::with_capacity(3 * w * h);
     for y in 0..h {
@@ -79,6 +80,7 @@ fn blur_is_an_average_that_preserves_flat_regions() {
     assert_eq!(gaussian_blur(&flat, 32, 32, 1.5), flat);
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn standard_bake_yields_the_standard_chain_and_fits_any_edge() {
     let (w, h) = (640usize, 480usize);
@@ -135,6 +137,7 @@ fn sites_for_edge_is_monotone_and_bounded() {
     assert_eq!(STANDARD.rung_for(9000), (512, 8192));
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn get_or_bake_climbs_rungs_and_keeps_the_prefix() {
     let root = temp_root("rungs");

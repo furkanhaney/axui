@@ -10,15 +10,19 @@ include = ["src/**", "build.rs", "README.md", "LICENSE", "NOTICE", "TRADEMARK.md
 description = "An egui design system with shared controls, typography, Unicode text, and application hosting"
 
 [features]
-default = []
+default = ["egui"]
+# The desktop drawn by egui, and the components for apps written to egui
+# itself. An app written to `app::hosted` needs neither: it turns the default
+# off and `own-backend` on, and has no egui in its build at all.
+egui = ["dep:egui", "dep:eframe"]
 # Optional CJK fallback, loaded from the system fonts, for apps offering Chinese.
 cjk = []
 
 shaped-text = ["dep:fontdue"]
 
-accesskit = ["egui/accesskit", "eframe?/accesskit"]
+accesskit = ["dep:accesskit", "egui?/accesskit", "eframe?/accesskit"]
 
-app = ["dep:serde", "dep:serde_json", "dep:eframe", "dep:image", "dep:web-time", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys", "dep:winit", "dep:android_logger"]
+app = ["dep:serde", "dep:serde_json", "dep:image", "dep:web-time", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys", "dep:winit", "dep:android_logger"]
 
 # Lets a standalone app keep values between runs (`hosted::Saved`).
 storage = ["app", "eframe?/persistence"]
@@ -27,7 +31,7 @@ wgpu = ["app", "eframe?/wgpu", "dep:wgpu"]
 
 # A second desktop backend for hosted apps, drawn by Axui itself with no egui
 # context. Unfinished; `AXUI_BACKEND=own` chooses it at run time.
-own-backend = ["app", "dep:accesskit", "dep:accesskit_winit", "dep:softbuffer", "dep:arboard", "dep:webbrowser", "winit/x11", "winit/wayland", "winit/wayland-dlopen"]
+own-backend = ["app", "dep:epaint_default_fonts", "dep:accesskit", "dep:accesskit_winit", "dep:softbuffer", "dep:arboard", "dep:webbrowser", "winit/x11", "winit/wayland", "winit/wayland-dlopen"]
 
 # The system's own dialogs for `app::file_dialog`. Without it, and on a system
 # that has none, Axui draws one.
@@ -36,7 +40,7 @@ system-dialogs = ["app", "dep:rfd"]
 # Documentation pages for every component, drawn by the Components app.
 gallery = ["app"]
 [dependencies]
-egui = "0.33.3"
+egui = { version = "0.33.3", optional = true }
 unicode-segmentation = "=1.13.3"
 unicode-normalization = "=0.1.24"
 unicode-script = "0.5.5"
@@ -64,6 +68,8 @@ wgpu = { version = "27", default-features = false, features = ["std", "wgsl", "m
 web-time = { version = "1", optional = true }
 # The version eframe already brings.
 accesskit = { version = "0.21.1", optional = true }
+# The fonts of symbols and emoji that egui comes with, without egui.
+epaint_default_fonts = { version = "0.33.3", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

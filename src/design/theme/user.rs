@@ -30,8 +30,8 @@
 //! palette read in every component, costs far more.
 
 use super::Mode;
+use crate::design::palette::Color32;
 use crate::design::palette::{self, Palette};
-use egui::Color32;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock};
 

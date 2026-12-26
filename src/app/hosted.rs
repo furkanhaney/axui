@@ -22,6 +22,7 @@ use std::time::Duration;
 
 mod backend;
 mod caught;
+#[cfg(feature = "egui")]
 mod desktop;
 mod gate;
 mod gauges;
@@ -31,6 +32,7 @@ mod guests;
 mod image;
 mod listing;
 mod mesh;
+pub(in crate::app) mod names;
 #[cfg(all(
     feature = "own-backend",
     not(any(target_os = "android", target_arch = "wasm32"))
@@ -44,13 +46,17 @@ pub use own::bare;
 mod parts;
 mod registration;
 pub(crate) mod shelf;
+mod start;
 mod tools;
 mod work;
 use backend::{Control, Field, Keep, Nest, Page, Panel, Parts, Start, Window, Words};
+#[cfg(feature = "egui")]
 pub(crate) use desktop::paint_fitted;
-#[cfg(target_os = "android")]
+#[cfg(all(target_os = "android", feature = "egui"))]
 pub use desktop::run_android;
-pub use desktop::{host, run, run_with_args, run_with_host, Hosted, Unseen};
+#[cfg(feature = "egui")]
+pub use desktop::{host, Hosted, Unseen};
+#[cfg(feature = "egui")]
 pub(in crate::app) use desktop::{listed, waker_of};
 pub use gate::run_private;
 pub(in crate::app) use gate::started;
@@ -69,6 +75,7 @@ pub(in crate::app) use registration::Maker;
 pub use registration::{Create, Registration};
 pub(in crate::app) use shelf::Shelf;
 pub use shelf::{Folder, Locker};
+pub use start::{run, run_with_args, run_with_host};
 pub use tools::{Chip, Choice, SplitPressed, SplitTool};
 pub use work::{Opened, Pull, Work};
 
@@ -181,6 +188,7 @@ impl Saved<'_> {
 /// What an app may ask of its host while it starts.
 pub struct Host<'a>(&'a dyn Start, Shelf);
 impl<'a> Host<'a> {
+    #[cfg(feature = "egui")]
     pub(in crate::app) fn with(start: &'a dyn Start, shelf: Shelf) -> Self {
         Self(start, shelf)
     }

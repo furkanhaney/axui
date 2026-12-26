@@ -1,3 +1,4 @@
+#![cfg(feature = "egui")]
 use axui::{
     components::labels::{A11y, Placeholder},
     design::typography::Token,

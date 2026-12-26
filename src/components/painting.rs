@@ -1,8 +1,9 @@
 //! [`Canvas`] over egui's painter: what pictures are painted on in a hosted
 //! page, and by the components that draw through the interface themselves.
 use crate::design::icons::logical;
-use crate::design::{palette, typography::Token};
-use crate::surface::{Canvas, Ink, Letters, Point, Rect, Role, Side, Style};
+pub(crate) use crate::design::palette::of as color;
+use crate::design::typography::Token;
+use crate::surface::{Canvas, Ink, Letters, Point, Rect, Side, Style};
 use egui::Vec2;
 use std::sync::Arc;
 
@@ -10,35 +11,6 @@ use std::sync::Arc;
 pub(crate) struct Painting(pub(crate) egui::Painter);
 pub(crate) fn native(r: Rect) -> egui::Rect {
     egui::Rect::from_min_size(egui::pos2(r.x, r.y), egui::vec2(r.width, r.height))
-}
-pub(crate) fn color(ink: Ink) -> egui::Color32 {
-    let pal = palette::current();
-    let full = match ink.role {
-        Role::Page => pal.bg,
-        Role::Well => pal.well,
-        Role::Panel => pal.panel,
-        Role::Edge => pal.edge,
-        Role::Strong => pal.fg,
-        Role::Dim => pal.fg_dim,
-        Role::Faint => pal.fg_faint,
-        Role::Accent => pal.accent,
-        Role::AccentSoft => pal.accent_soft,
-        Role::OnAccent => pal.on_accent,
-        Role::Warn => pal.warn,
-        Role::Good => pal.ok,
-        Role::Danger => pal.danger,
-        Role::DangerSoft => pal.danger_wash,
-        Role::Gold => pal.star,
-        Role::HoverGround => pal.hover_ground(),
-        Role::ChosenGround => pal.selected_ground(),
-        Role::Own(r, g, b) => egui::Color32::from_rgb(r, g, b),
-        Role::Series(place) => crate::components::chart::categorical(place.into()),
-    };
-    if ink.alpha == u8::MAX {
-        full
-    } else {
-        palette::at_alpha(full, ink.alpha)
-    }
 }
 pub(crate) fn token(style: Style) -> Token {
     match style {

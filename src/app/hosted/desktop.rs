@@ -363,44 +363,11 @@ pub fn host(app: impl App + 'static) -> Box<dyn KitApp> {
 pub(in crate::app) fn listed(app: Box<dyn App>) -> Box<dyn KitApp> {
     Box::new(Hosted(Listed(app), Shelf::in_memory()))
 }
-/// Opens the app in a window of its own.
-pub fn run<A: App + 'static>(
-    spec: runtime::AppSpec,
-    build: impl FnOnce(Harness) -> A + 'static,
-) -> Result<(), String> {
-    run_with_host(spec, move |_, harness| build(harness))
-}
-/// [`run`] for an app that reads what it saved or sets its theme on start.
-pub fn run_with_host<A: App + 'static>(
-    spec: runtime::AppSpec,
-    build: impl FnOnce(&Host<'_>, Harness) -> A + 'static,
-) -> Result<(), String> {
-    run_with_args(spec, move |host, harness, _| build(host, harness))
-}
-/// [`run_with_host`] for an app that opens what the command line names.
-pub fn run_with_args<A: App + 'static>(
+/// Opens the app in a window that egui draws.
+pub(super) fn open<A: App + 'static>(
     spec: runtime::AppSpec,
     build: impl FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A + 'static,
 ) -> Result<(), String> {
-    if spec.private.is_some() {
-        return Err(format!(
-            "{} is private: start it with run_private",
-            spec.name
-        ));
-    }
-    run_any(spec, build)
-}
-pub(super) fn run_any<A: App + 'static>(
-    spec: runtime::AppSpec,
-    build: impl FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A + 'static,
-) -> Result<(), String> {
-    #[cfg(all(
-        feature = "own-backend",
-        not(any(target_os = "android", target_arch = "wasm32"))
-    ))]
-    if super::own::chosen(&spec) {
-        return super::own::run(spec, build);
-    }
     runtime::run(spec, move |creation, harness, args| {
         let context = HostContext {
             creation,

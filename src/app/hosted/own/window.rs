@@ -2,7 +2,7 @@
 //! between.
 use super::core::{Command, Core, Output, Shot};
 use super::editor::Typing;
-use super::guests::{self, Starting, Stored};
+use super::guests::{self, Starting};
 use super::input::{Button, Cursor, Event, Press};
 use super::keys;
 use super::saved::{self, Kept};
@@ -541,7 +541,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
         if let Some(build) = self.build.take() {
             let start = Starting {
                 core: &self.core,
-                values: &Stored(&self.kept.values),
+                values: &self.kept.values,
             };
             let waker = self.core.waker.clone();
             let shelf = self

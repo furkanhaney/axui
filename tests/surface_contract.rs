@@ -1,5 +1,6 @@
 //! The rules in `surface`'s module docs, held against its source and against
 //! the desktop host.
+#![cfg(feature = "egui")]
 
 /// Words that tie the contract to a backend, to the standard library or to
 /// the rest of Axui. Any one of them stops the file compiling on its own.
@@ -41,7 +42,9 @@ fn the_hosted_interface_names_no_toolkit() {
         ("drawing.rs", include_str!("../src/design/icons/drawing.rs")),
     ] {
         // The name of a feature is no use of what it turns on.
-        let source = source.replace("#[cfg(feature = \"wgpu\")]", "");
+        let source = source
+            .replace("feature = \"wgpu\"", "")
+            .replace("feature = \"egui\"", "");
         let mut found = leaks(&source);
         found.retain(|(_, word)| !["std", "crate", "super"].contains(&word.as_str()));
         assert_eq!(found, [], "{file}");

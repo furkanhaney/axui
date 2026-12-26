@@ -50,13 +50,15 @@ pub(in crate::app) fn started(
 /// never written in the open.
 pub fn run_private(registration: Registration) -> Result<(), String> {
     let spec = registration.spec;
-    let super::Maker::Neutral(create) = registration.create else {
-        return Err(format!("{} cannot be private", spec.name));
+    let create = match registration.create {
+        super::Maker::Neutral(create) => create,
+        #[cfg(feature = "egui")]
+        super::Maker::Toolkit(..) => return Err(format!("{} cannot be private", spec.name)),
     };
     if spec.private.is_none() {
         return Err(format!("{} does not say how it is private", spec.name));
     }
-    super::desktop::run_any(spec, move |host, harness, args| {
+    super::start::run_any(spec, move |host, harness, args| {
         Gate::new(&spec, create, host, harness, args)
     })
 }

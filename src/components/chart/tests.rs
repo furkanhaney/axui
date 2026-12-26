@@ -312,21 +312,19 @@ fn muted_colours_for_different_ids_stay_distinct_from_each_other() {
     assert_ne!(a, c, "{a:?} vs {c:?}");
 }
 
-/// Hue is the identity signal muting must not erase. Assert the HSV calculation itself,
-/// before `Color32` packs it into eight-bit RGB (whose round trip can shift a recovered hue
-/// by a fraction of a degree even when the calculation never does).
+/// Hue is the identity signal muting must not erase: the muted colour is the one with the
+/// same hue in HSV, less saturated and nearer the ground's value.
 #[test]
 fn muting_preserves_hue() {
     let ground = palette::current().well;
     for slot in 0..3 {
-        let full = egui::ecolor::Hsva::from(categorical(slot));
-        let dim = muted_hsva(categorical(slot), ground);
-        assert!(
-            full.h == dim.h,
-            "slot {slot}: hue moved from {} to {}",
-            full.h,
-            dim.h
-        );
+        let mut wanted = egui::ecolor::Hsva::from(categorical(slot));
+        wanted.s *= MUTE_SATURATION;
+        let value = egui::ecolor::Hsva::from(ground).v;
+        wanted.v += (value - wanted.v) * MUTE_VALUE_TOWARD_GROUND;
+        let wanted = Color32::from(wanted).to_array();
+        let dim = muted(categorical(slot), ground).to_array();
+        assert_eq!(dim, wanted, "slot {slot}");
     }
 }
 
@@ -334,7 +332,7 @@ fn muting_preserves_hue() {
 fn chart_hover_screenshot_seam_accepts_only_a_pair_of_logical_points() {
     assert_eq!(
         forced_pointer_from(" 120.5, 42 "),
-        Some(egui::Pos2::new(120.5, 42.0))
+        Some(Point { x: 120.5, y: 42.0 })
     );
     for malformed in ["", "120", "120,", ",42", "x,42", "120,42,8"] {
         assert_eq!(forced_pointer_from(malformed), None, "{malformed:?}");

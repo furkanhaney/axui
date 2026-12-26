@@ -5,7 +5,7 @@
 //! This is an experiment and may change.
 use super::core::Core;
 pub use super::core::Guard;
-use super::guests::{self, Starting, Stored};
+use super::guests::{self, Starting};
 pub use super::input::{Event, Mods, Press};
 use super::list::{changed, draw, Item};
 use super::raster::{Area, Pixels};
@@ -67,7 +67,7 @@ pub fn run<A: App + 'static>(
     let shelf = Shelf::of(&spec, &harness, core.waker.clone());
     let start = Starting {
         core: &core,
-        values: &Stored(&kept.values),
+        values: &kept.values,
     };
     let mut app = build(&Host(&start, shelf.clone()), harness);
     let fleet = crate::design::theme::open_fleet_store();

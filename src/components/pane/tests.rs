@@ -1,5 +1,7 @@
 use super::*;
 use crate::components::sidebar::SIDEBAR;
+use egui::Pos2;
+use egui::Rect;
 
 /// A role with no icons step, like the explorer.
 const PLAIN: PaneSpec = PaneSpec {

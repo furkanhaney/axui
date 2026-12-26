@@ -4,6 +4,7 @@
 //! windows — [`crate::app::dome`]'s `list`/`show`, run on the same worker thread as the
 //! GNOME query, never on the UI thread. Outside a Dome nothing here changes.
 
+use crate::app::window_identity::{belongs_to_host, is_launcher};
 use crate::app::windows::{self, AppWindow};
 use std::sync::mpsc::{self, Receiver};
 
@@ -197,7 +198,8 @@ fn build_entries(
         .into_iter()
         .filter(|(window, _)| keep(window))
         .map(|(window, identity)| Entry {
-            texture: identity.icon.map(|image| {
+            texture: identity.icon.map(|art| {
+                let image = egui::ColorImage::from_rgba_unmultiplied(art.size, &art.rgba);
                 ctx.load_texture(
                     format!("window-icon:{}", window.class),
                     image,
@@ -211,45 +213,6 @@ fn build_entries(
             window,
         })
         .collect()
-}
-
-// Launcher is the summoned switching surface, never a destination in another
-// switcher. Match only its identities, not generic third-party "launcher" names.
-pub(in crate::app) fn is_launcher(class: &str) -> bool {
-    let class = class.trim().to_ascii_lowercase();
-    matches!(
-        class.strip_suffix(".desktop").unwrap_or(&class),
-        "rasat-launcher" | "rasatlauncher" | "io.gitlab.furkanhaney.rasatlauncher"
-    )
-}
-
-// Native hosts may report the full application ID or an unqualified WM_CLASS.
-// Never infer ownership from the focused bit or the window title: both can refer
-// to another window by the time an asynchronous snapshot reaches the popup.
-pub(in crate::app) fn belongs_to_host(class: &str, app_id: &str) -> bool {
-    let class = class.trim().to_ascii_lowercase();
-    let class = class.strip_suffix(".desktop").unwrap_or(&class);
-    let app_id = app_id.trim().to_ascii_lowercase();
-    let app_id = app_id.strip_suffix(".desktop").unwrap_or(&app_id);
-    if class.is_empty() || app_id.is_empty() {
-        return false;
-    }
-    if class == app_id {
-        return true;
-    }
-    // A different qualified ID is a different app, even with the same tail.
-    if class.contains('.') {
-        return false;
-    }
-    let tail = app_id.rsplit('.').next().unwrap_or(app_id);
-    let short = |value: &str| {
-        value
-            .strip_prefix("rasat-")
-            .or_else(|| value.strip_prefix("rasat"))
-            .unwrap_or(value)
-            .to_owned()
-    };
-    short(class) == short(tail)
 }
 
 #[cfg(test)]

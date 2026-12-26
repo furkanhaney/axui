@@ -111,7 +111,7 @@ fn tab_walks_focus_through_the_buttons_in_paint_order() {
     assert_eq!(session.focused(), None, "nothing has been tabbed to yet");
 
     for name in ["First", "Second", "Third"] {
-        session.key(drive::Key::Tab, drive::Modifiers::NONE, |ctx| {
+        session.key(egui::Key::Tab, egui::Modifiers::NONE, |ctx| {
             surface.paint(ctx);
         });
         assert_eq!(session.focused().as_deref(), Some(name));
@@ -136,7 +136,7 @@ fn text_types_into_the_text_edit() {
     let mut field = TextField::new();
     let mut session = drive::Session::new(Screen::DESK);
     session.settle(|ctx| field.paint(ctx));
-    session.key(drive::Key::Tab, drive::Modifiers::NONE, |ctx| {
+    session.key(egui::Key::Tab, egui::Modifiers::NONE, |ctx| {
         field.paint(ctx);
     });
     session.text("hi", |ctx| field.paint(ctx));
@@ -149,8 +149,8 @@ fn walk_over_three_buttons_reports_every_stop_and_halts_on_a_repeat() {
     let mut session = drive::Session::new(Screen::DESK);
     let triples = drive::walk(
         &mut session,
-        drive::Key::Tab,
-        drive::Modifiers::NONE,
+        egui::Key::Tab,
+        egui::Modifiers::NONE,
         80,
         |ctx| surface.paint(ctx),
     );
@@ -173,8 +173,8 @@ fn walk_over_three_buttons_reports_every_stop_and_halts_on_a_repeat() {
 /// this call, with no `egui::Context` or accesskit tree behind it — the shape a stuck-control
 /// witness needs, matched to Settings' own `synthetic_focused_node`.
 fn synthetic_focused_node(id: u64, name: &str) -> drive::Tree {
-    let node_id = egui::accesskit::NodeId(id);
-    let mut node = egui::accesskit::Node::new(egui::accesskit::Role::Button);
+    let node_id = accesskit::NodeId(id);
+    let mut node = accesskit::Node::new(accesskit::Role::Button);
     node.set_label(name);
     drive::Tree {
         nodes: vec![(node_id, node)],
@@ -200,8 +200,8 @@ fn walk_frames_over_a_synthetic_source_stops_on_a_stuck_control() {
                 _ => synthetic_focused_node(2, "Stuck"),
             }
         },
-        drive::Key::Tab,
-        drive::Modifiers::NONE,
+        egui::Key::Tab,
+        egui::Modifiers::NONE,
         10,
     );
     let to: Vec<&str> = triples.iter().map(|(_, to, _)| to.as_str()).collect();

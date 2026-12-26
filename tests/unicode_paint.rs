@@ -1,3 +1,4 @@
+#![cfg(feature = "egui")]
 use axui::design::typography::Token;
 use egui::{Align2, Color32, Context, LayerId, Pos2, Rect};
 

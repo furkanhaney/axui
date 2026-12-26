@@ -22,8 +22,10 @@
 //!   (egui's long touch), which then stays peeked until the next touch
 //!   lands elsewhere. What a hover would show, a hold shows; a tap still
 //!   does what a click does.
-
-use egui::{Id, Pos2, Response};
+#[cfg(feature = "egui")]
+mod drawn;
+#[cfg(feature = "egui")]
+pub use drawn::*;
 
 /// The content width, in points, under which a page is narrow.
 ///
@@ -33,23 +35,11 @@ use egui::{Id, Pos2, Response};
 /// well over; a half screen on a laptop under, which is meant.
 pub const NARROW: f32 = 1150.0;
 
-/// Whether the page is narrow: the content is under [`NARROW`] points wide.
-pub fn narrow(ctx: &egui::Context) -> bool {
-    ctx.content_rect().width() < NARROW
-}
-
 /// Whether the host draws chrome of its own around the page — a browser's
 /// bar and back, a phone's system bar — so the kit titlebar would be a
 /// second one.
 pub fn host_chrome() -> bool {
     cfg!(any(target_arch = "wasm32", target_os = "android"))
-}
-
-/// Whether the page should drop its titlebar: narrow, on a host that has
-/// chrome of its own — or asked for by the harness ([`set_compact`]). The
-/// band then carries the app's mark and name.
-pub fn compact(ctx: &egui::Context) -> bool {
-    forced_compact() || (narrow(ctx) && host_chrome())
 }
 
 thread_local! {
@@ -82,65 +72,6 @@ pub fn forced_compact() -> bool {
     FORCED.with(std::cell::Cell::get)
 }
 
-/// The one thing peeked at, across frames: which response, and where the
-/// finger was. Cleared by the next press that lands elsewhere.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Peeked {
-    id: Id,
-    at: Pos2,
-}
-
-fn key() -> Id {
-    Id::new("kit-host-peeked")
-}
-
-fn peeked(ctx: &egui::Context) -> Option<Peeked> {
-    ctx.data(|d| d.get_temp(key()))
-}
-
-/// Mark `id` as peeked at `at` (what a long touch does through [`peek`]).
-/// Public for a test, and for an app that has its own hold gesture.
-pub fn latch(ctx: &egui::Context, id: Id, at: Pos2) {
-    ctx.data_mut(|d| d.insert_temp(key(), Peeked { id, at }));
-}
-
-/// The hover a finger can make: true while the pointer rests on `resp`, and
-/// once a touch has been held on it, until the next press lands elsewhere.
-/// Call it where `hovered()` would be read for a layer of detail.
-pub fn peek(resp: &Response) -> bool {
-    peek_at(resp).is_some()
-}
-
-/// Where the peek is: the pointer's position while it hovers `resp`, or
-/// the point a held finger latched. None when nothing peeks.
-pub fn peek_at(resp: &Response) -> Option<Pos2> {
-    let ctx = &resp.ctx;
-    if resp.long_touched() {
-        let at = resp
-            .interact_pointer_pos()
-            .unwrap_or_else(|| resp.rect.center());
-        latch(ctx, resp.id, at);
-        return Some(at);
-    }
-    if let Some(at) = resp.hover_pos() {
-        return Some(at);
-    }
-    let held = peeked(ctx).filter(|p| p.id == resp.id)?;
-    // a press anywhere but on this thing ends its peek
-    let pressed_elsewhere = ctx.input(|i| {
-        i.pointer.any_pressed()
-            && !i
-                .pointer
-                .interact_pos()
-                .is_some_and(|p| resp.rect.contains(p))
-    });
-    if pressed_elsewhere {
-        ctx.data_mut(|d| d.remove::<Peeked>(key()));
-        return None;
-    }
-    Some(held.at)
-}
-
-#[cfg(test)]
+#[cfg(all(test, feature = "egui"))]
 #[path = "tests.rs"]
 mod tests;

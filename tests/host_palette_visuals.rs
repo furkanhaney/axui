@@ -1,4 +1,5 @@
 //! A separate binary keeps host registration independent of the kit unit fixture.
+#![cfg(feature = "egui")]
 use axui::design::palette;
 
 #[test]

@@ -2,8 +2,7 @@
 //! the desktop for them may take a while, so a thread of its own does.
 use super::raster::Picture;
 use crate::app::hosted::Waker;
-use crate::app::runtime::app_switcher::{belongs_to_host, is_launcher};
-use crate::app::window_identity::{Catalog, Identity};
+use crate::app::window_identity::{belongs_to_host, is_launcher, Catalog, Identity};
 use crate::app::windows::{self, AppWindow};
 use crate::design::icons::Icon;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
@@ -98,8 +97,7 @@ impl Switcher {
 fn offer((window, identity): (AppWindow, Identity)) -> Offer {
     let picture = identity.icon.map(|icon| {
         let [width, height] = icon.size;
-        let pixels = icon.pixels.iter().map(|c| c.to_srgba_unmultiplied());
-        let mut picture = Picture::new(width, height, super::colors::pixels(pixels));
+        let mut picture = Picture::new(width, height, icon.rgba);
         picture.reduced = true;
         Arc::new(picture)
     });
@@ -116,6 +114,7 @@ fn offer((window, identity): (AppWindow, Identity)) -> Offer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::window_identity::Artwork;
 
     #[test]
     fn the_windows_of_other_apps_are_offered_and_a_failure_is_said() {
@@ -128,7 +127,10 @@ mod tests {
             };
             let identity = Identity {
                 name: class.to_owned(),
-                icon: Some(egui::ColorImage::filled([2, 1], egui::Color32::RED)),
+                icon: Some(Artwork {
+                    size: [2, 1],
+                    rgba: [255, 0, 0, 255].repeat(2),
+                }),
                 fallback: None,
             };
             (window, identity)

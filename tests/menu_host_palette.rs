@@ -1,4 +1,5 @@
 //! Host registration lives in a separate binary from the built-in theme fixtures.
+#![cfg(feature = "egui")]
 use axui::{
     components::menu::{self, Item, Menu},
     design::palette::{self, Palette},

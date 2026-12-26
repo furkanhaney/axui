@@ -1,4 +1,9 @@
 use super::*;
+use egui::pos2;
+use egui::vec2;
+use egui::Id;
+use egui::Rect;
+use egui::Sense;
 
 fn assert_controls_follow_shrunken_content(horizontal: bool, auto_shrink: bool) {
     let ctx = egui::Context::default();

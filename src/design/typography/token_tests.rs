@@ -2,6 +2,8 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+    use egui::FontFamily;
+    use std::sync::Arc;
 
     #[test]
     fn complete_token_matrix_matches_gate() {
@@ -269,7 +271,6 @@ mod tests {
             assert!(!mapped.iter().any(|name| name == "Ubuntu-Light"));
         }
 
-
         assert_eq!(
             definitions
                 .families
@@ -424,7 +425,10 @@ mod tests {
     /// let layout-job text disagree with painter text about one of the required metrics.
     #[test]
     fn text_format_resolves_the_palette_default_color() {
-        for palette in [&crate::design::palette::DARK, &crate::design::palette::LIGHT] {
+        for palette in [
+            &crate::design::palette::DARK,
+            &crate::design::palette::LIGHT,
+        ] {
             for token in ALL_TOKENS {
                 let spec = token.spec();
                 let format = token.text_format(palette);
@@ -454,7 +458,9 @@ mod tests {
     /// every token layout in every other test — nothing had ever called them.
     #[test]
     fn set_no_text_and_set_no_numbers_report_the_last_value_stored() {
-        let _lock = VEIL_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _lock = VEIL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let initial_text = no_text();
         let initial_numbers = no_numbers();
 
@@ -466,7 +472,10 @@ mod tests {
         set_no_numbers(true);
         assert!(no_numbers(), "arming the numbers veil must be observable");
         set_no_numbers(false);
-        assert!(!no_numbers(), "disarming the numbers veil must be observable");
+        assert!(
+            !no_numbers(),
+            "disarming the numbers veil must be observable"
+        );
 
         set_no_text(initial_text);
         set_no_numbers(initial_numbers);
@@ -479,7 +488,9 @@ mod tests {
     /// process-global switches instead of always taking the pass-through branch.
     #[test]
     fn veil_consults_the_no_text_and_no_numbers_switches() {
-        let _lock = VEIL_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _lock = VEIL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let initial_text = no_text();
         let initial_numbers = no_numbers();
 
@@ -504,14 +515,19 @@ mod tests {
     /// copy of itself in a future test run.
     #[test]
     fn install_text_transform_wins_once_and_veil_runs_it_when_present() {
-        let _lock = VEIL_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _lock = VEIL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let already_installed = text_transform().is_some();
         let won = install_text_transform(identity_transform);
         assert!(
             won || already_installed,
             "if this call did not win, some earlier call in this process must have"
         );
-        assert!(!install_text_transform(identity_transform), "a later install must never win");
+        assert!(
+            !install_text_transform(identity_transform),
+            "a later install must never win"
+        );
         assert!(
             text_transform().is_some(),
             "a transform must be installed by now, whoever installed it"
@@ -554,7 +570,11 @@ mod tests {
             Color32::from_gray(0x99),
             Token::Control.spec().size,
         )]);
-        assert_eq!(faults.len(), 1, "the deliberate low-contrast witness must be red");
+        assert_eq!(
+            faults.len(),
+            1,
+            "the deliberate low-contrast witness must be red"
+        );
 
         let valid = TextContrastExpectation::new(
             "duplicate identity",

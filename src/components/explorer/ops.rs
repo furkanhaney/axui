@@ -287,7 +287,7 @@ fn deletion_date(time: SystemTime) -> String {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "egui"))]
 pub(crate) fn date_for_tests(seconds: u64) -> String {
     deletion_date(UNIX_EPOCH + std::time::Duration::from_secs(seconds))
 }

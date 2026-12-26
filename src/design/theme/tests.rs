@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::prefs::PrefSchema;
+use crate::design::palette;
 
 fn store_with_theme() -> Store {
     Store::ephemeral(PrefSchema {
@@ -231,6 +232,7 @@ fn open_fleet_store_opens_the_reserved_fleet_directory_with_the_fleet_schema() {
     let _ = std::fs::remove_dir_all(&config_root);
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn apply_moves_both_halves_of_the_contract() {
     // The palette global AND egui's visuals — desynchronizing them was the bug

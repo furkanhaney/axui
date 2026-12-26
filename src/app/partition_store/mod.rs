@@ -37,6 +37,10 @@ use std::{fmt, io};
 
 use crate::app::cache::{self, Cache};
 use crate::components::partition::Partition;
+#[cfg(feature = "egui")]
+mod drawn;
+#[cfg(feature = "egui")]
+pub use drawn::*;
 
 /// The one bake budget every Rasat surface shares. A picture baked at this standard serves a
 /// 104 px card and a 1536 px preview alike, by prefix — and it is baked in rungs.
@@ -263,14 +267,6 @@ pub fn fit_edge(part: &Partition, edge: usize) -> (usize, usize) {
             edge as usize,
         )
     }
-}
-
-/// The standard decode: the prefix [`sites_for_edge`] deserves, soft, long side at `edge`.
-#[must_use]
-pub fn standard_render(part: &Partition, edge: usize) -> egui::ColorImage {
-    let (w, h) = fit_edge(part, edge);
-    let k = sites_for_edge(edge).min(part.sites.len());
-    part.render_soft(k, w, h, STANDARD.softness)
 }
 
 /// One on-disk store of baked partitions, shared by every app on the machine.

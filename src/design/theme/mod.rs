@@ -34,7 +34,8 @@
 //! resolution policy, not a palette.
 
 use crate::app::prefs::{ChoiceOption, PrefDef, PrefKind, PrefValue, Store};
-use crate::design::palette;
+#[cfg(feature = "egui")]
+mod drawn;
 
 pub mod user;
 
@@ -334,15 +335,6 @@ impl Theme {
     /// does not declare the key.
     pub fn write(self, store: &mut Store) {
         store.set_choice(THEME_KEY, self.value());
-    }
-
-    /// `set_current_theme` + `set_visuals`, in one call — the pair every app kept
-    /// splitting across two lines (and could desynchronize: the kit's components
-    /// read the palette global, egui's own widgets paint from the context's
-    /// visuals; only together do they change theme).
-    pub fn apply(self, ctx: &egui::Context) {
-        palette::set_current_theme(self.id());
-        ctx.set_visuals(palette::visuals(self.id()));
     }
 }
 

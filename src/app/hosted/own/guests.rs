@@ -1,19 +1,15 @@
 //! What an app asks while it starts, and other apps inside its window.
 //!
 //! A `Registration` makes an app that can be drawn here. The older
-//! `AppRegistration` makes one for the desktop's toolkit: if it is written to
-//! `crate::app::hosted` it can be had back out of that, and if it draws with the
-//! toolkit itself it cannot.
+//! `AppRegistration` makes one for the desktop's toolkit, which this window does
+//! not have, so it is refused.
 use super::core::{Core, Remembered, State};
 use crate::app::hosted::backend::{Keep, Resident, Start, Window};
 use crate::app::hosted::caught::{never_started, stopped};
-use crate::app::hosted::desktop::Through;
-use crate::app::hosted::{listed, started, App, Context, Host, Maker, Registration, Saved, Shelf};
-use crate::app::runtime::hosting::{create_unseen, HostedApp};
-use crate::app::runtime::{Harness, KitApp, Renderer};
+use crate::app::hosted::names::{migration_key, storage_key};
+use crate::app::hosted::{started, App, Context, Host, Maker, Registration, Saved, Shelf};
+use crate::app::runtime::{AppSpec, Harness, Renderer};
 use crate::components::menu::Menu;
-#[cfg(feature = "accesskit")]
-use crate::components::titlebar::Mark;
 #[cfg(feature = "accesskit")]
 use crate::design::icons::Icon;
 use crate::design::{palette, theme::Theme};
@@ -28,11 +24,11 @@ use std::rc::Rc;
 pub struct Starting<'a> {
     pub core: &'a Rc<Core>,
     /// What was saved the last time.
-    pub values: &'a dyn eframe::Storage,
+    pub values: &'a dyn Kept,
 }
 impl Start for Starting<'_> {
     fn saved(&self, key: &str) -> Option<String> {
-        self.values.get_string(key)
+        self.values.kept(key)
     }
     #[cfg(feature = "wgpu")]
     fn gpu(&self) -> Option<crate::app::hosted::Gpu> {
@@ -70,40 +66,52 @@ impl Starting<'_> {
             let bytes = face.bytes.to_vec();
             self.core.with(|s| s.text.add_face(face.family, bytes));
         }
-        let shelf = Shelf::of(&spec, &harness, self.core.waker.clone());
-        let mut memory = Remembered::default();
-        let mut made = Err(String::new());
-        let make = |stored: Option<&dyn eframe::Storage>| match registration.create {
-            Maker::Toolkit(create) => create_unseen(create, stored, harness, args),
-            Maker::Neutral(create) => {
-                let nothing = Stored(&BTreeMap::new());
-                let start = Starting {
-                    core: self.core,
-                    values: stored.unwrap_or(&nothing),
-                };
-                let host = Host(&start, shelf.clone());
-                let app = started(&registration.spec, create, &host, harness, args);
-                Ok(listed(app?))
+        if spec.app_id.is_empty() {
+            return Err("hosted application requires a stable app_id".into());
+        }
+        let create = match registration.create {
+            Maker::Neutral(create) => create,
+            #[cfg(feature = "egui")]
+            Maker::Toolkit(_) => {
+                return Err(format!(
+                    "{} is made for egui, which this window does not have",
+                    spec.name
+                ))
             }
         };
+        if let Some(palettes) = spec.host_palettes {
+            palette::install_host_palettes(palettes);
+        }
+        let shelf = Shelf::of(&spec, &harness, self.core.waker.clone());
+        let values = Inherited {
+            app_id: spec.app_id,
+            values: self.values,
+            legacy: match self.values.kept(&migration_key(spec.app_id)) {
+                Some(_) => &[],
+                None => registration.legacy_keys,
+            },
+        };
+        let mut memory = Remembered::default();
+        let mut made = Err(String::new());
         let failed = apart(self.core, &mut memory, || {
-            let enter = || {
-                made = HostedApp::enter(registration, shelf.clone(), Some(self.values), make);
-            };
-            self.core.guarded(enter)
+            self.core.guarded(|| {
+                let start = Starting {
+                    core: self.core,
+                    values: &values,
+                };
+                let host = Host(&start, shelf.clone());
+                made = started(&spec, create, &host, harness, args);
+            })
         });
         if let Some(why) = failed {
             return Err(never_started(spec.name, &why));
         }
-        let mut app = made?;
-        if app.neutral().is_none() {
-            return Err(format!(
-                "{} draws with egui, which this window does not have",
-                spec.name
-            ));
-        }
+        let older = |key: &&str| Some(((*key).to_owned(), self.values.kept(key)?));
         Ok(Lodger {
-            app,
+            app: made?,
+            spec,
+            older: values.legacy.iter().filter_map(older).collect(),
+            shelf,
             failed: RefCell::new(None),
             memory,
             core: self.core.clone(),
@@ -120,7 +128,12 @@ fn apart<R>(core: &Core, memory: &mut Remembered, act: impl FnOnce() -> R) -> R 
 }
 
 pub struct Lodger {
-    app: HostedApp,
+    app: Box<dyn App>,
+    spec: AppSpec,
+    /// What the app kept under names of its own in a host before this one. It
+    /// is saved once under the ones it has here.
+    older: Vec<(String, String)>,
+    shelf: Shelf,
     memory: Remembered,
     core: Rc<Core>,
     /// What it said when it failed. It is left alone from then on, since nobody knows
@@ -131,9 +144,9 @@ impl Lodger {
     /// The picture beside its menus, in a window of its own.
     #[cfg(feature = "accesskit")]
     pub fn mark(&self) -> Option<Icon> {
-        match self.app.mark() {
-            Mark::Icon(icon) => Some(icon),
-            _ => None,
+        match self.app.draw_mark() {
+            Some(_) => None,
+            None => self.app.mark(),
         }
     }
     fn visit(&mut self, act: impl FnOnce(&Core, &mut dyn App)) {
@@ -143,30 +156,21 @@ impl Lodger {
         let Self {
             app, memory, core, ..
         } = self;
-        let Some(app) = app.neutral() else { return };
-        let failed = apart(core, memory, || core.guarded(|| act(core, app)));
+        let failed = apart(core, memory, || core.guarded(|| act(core, &mut **app)));
         if failed.is_some() {
             self.failed.replace(failed);
         }
     }
     /// What the app answers, or nothing if it failed.
-    fn asked<'a, R: Default>(&'a self, ask: impl FnOnce(&'a HostedApp) -> R) -> R {
+    fn asked<'a, R: Default>(&'a self, ask: impl FnOnce(&'a Self) -> R) -> R {
         let mut answer = R::default();
         if self.failed.borrow().is_none() {
-            let failed = self.core.guarded(|| answer = ask(&self.app));
+            let failed = self.core.guarded(|| answer = ask(self));
             if failed.is_some() {
                 self.failed.replace(failed);
             }
         }
         answer
-    }
-    fn told(&mut self, tell: impl FnOnce(&mut HostedApp)) {
-        if self.failed.borrow().is_none() {
-            let failed = self.core.guarded(|| tell(&mut self.app));
-            if failed.is_some() {
-                self.failed.replace(failed);
-            }
-        }
     }
 }
 impl Resident for Lodger {
@@ -183,23 +187,23 @@ impl Resident for Lodger {
         });
         if let Some(why) = &*self.failed.borrow() {
             let ctx = Context(&*self.core, Some(&Here));
-            stopped(&ctx, self.app.spec().name, why);
+            stopped(&ctx, self.spec.name, why);
         }
     }
     fn dirty(&self) -> bool {
-        self.asked(KitApp::dirty)
+        self.asked(|guest| guest.app.dirty() || guest.shelf.unsaved())
     }
     fn shows_dirty(&self) -> bool {
-        self.asked(KitApp::shows_dirty)
+        self.asked(|guest| guest.app.shows_dirty() || guest.shelf.failed())
     }
     fn language(&self) -> Option<Lang> {
-        self.asked(KitApp::language)
+        self.asked(|guest| guest.app.language())
     }
     fn menus(&self) -> Vec<Menu<'_>> {
-        self.asked(KitApp::menus)
+        self.asked(|guest| guest.app.menus())
     }
     fn on_menu(&mut self, id: &str) {
-        self.told(|app| app.on_menu(id));
+        self.visit(|_, app| app.on_menu(id));
     }
     fn on_activate(&mut self) {
         self.visit(|core, app| app.on_activate(&Context(core, None)));
@@ -214,14 +218,32 @@ impl Resident for Lodger {
         self.visit(|_, app| app.open_args(args));
     }
     fn save(&mut self, saved: &mut Saved<'_>) {
-        self.told(|app| eframe::App::save(app, &mut Through(saved)));
+        let app_id = self.spec.app_id;
+        for (key, value) in self.older.drain(..) {
+            let key = storage_key(app_id, &key);
+            if saved.0.get(&key).is_none() {
+                saved.set(&key, value);
+            }
+        }
+        self.visit(|_, app| {
+            let mut own = Saved(Box::new(Among { app_id, saved }));
+            app.save(&mut own);
+            for guest in app.guests() {
+                guest.save(&mut own);
+            }
+        });
+        saved.set(&migration_key(app_id), "v1".into());
+        self.shelf.finish();
     }
     fn on_exit(&mut self) {
-        self.told(|app| eframe::App::on_exit(app, None));
-        if self.failed.borrow().is_some() {
-            // What it gave to be stored before it failed.
-            self.app.finish();
-        }
+        self.visit(|_, app| {
+            for guest in app.guests() {
+                guest.on_exit();
+            }
+            app.on_exit();
+        });
+        // Also what it gave to be stored before it failed.
+        self.shelf.finish();
     }
 }
 
@@ -235,14 +257,42 @@ impl Window for Here {
 }
 
 /// Saved values, for an app that starts.
-pub struct Stored<'a>(pub &'a BTreeMap<String, String>);
-impl eframe::Storage for Stored<'_> {
-    fn get_string(&self, key: &str) -> Option<String> {
-        self.0.get(key).cloned()
+pub trait Kept {
+    fn kept(&self, key: &str) -> Option<String>;
+}
+impl Kept for BTreeMap<String, String> {
+    fn kept(&self, key: &str) -> Option<String> {
+        self.get(key).cloned()
     }
-    /// An app only reads while it starts.
-    fn set_string(&mut self, _: &str, _: String) {}
-    fn flush(&mut self) {}
+}
+/// A guest's among its host's.
+struct Inherited<'a> {
+    app_id: &'a str,
+    values: &'a dyn Kept,
+    /// What it may still read by names of its own.
+    legacy: &'static [&'static str],
+}
+impl Kept for Inherited<'_> {
+    fn kept(&self, key: &str) -> Option<String> {
+        let own = self.values.kept(&storage_key(self.app_id, key));
+        own.or_else(|| {
+            self.values
+                .kept(self.legacy.iter().find(|own| **own == key)?)
+        })
+    }
+}
+/// A guest's values being saved among its host's.
+struct Among<'a, 'b> {
+    app_id: &'a str,
+    saved: &'a mut Saved<'b>,
+}
+impl Keep for Among<'_, '_> {
+    fn get(&self, key: &str) -> Option<String> {
+        self.saved.0.get(&storage_key(self.app_id, key))
+    }
+    fn set(&mut self, key: &str, value: String) {
+        self.saved.set(&storage_key(self.app_id, key), value);
+    }
 }
 
 /// Has an app save over `values`, and the guests in it.

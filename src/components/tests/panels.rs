@@ -6,6 +6,9 @@
 #[allow(unused_imports)]
 use super::super::*;
 use super::*;
+use egui::Pos2;
+use egui::Rect;
+use egui::Vec2;
 
 /// `PanelBudget` is a compile-time capability, not a runtime check — the doc-tested
 /// `compile_fail` on [`one_level_panel`] proves nesting is rejected, but that leaves the

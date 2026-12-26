@@ -1,6 +1,10 @@
 // Behaviour tests for the pill/meter family split into `kit_pills.rs` (spliced back into
 // `crate::components` via `include!`, so this module sees exactly what `kit_tests.rs` sees).
 use super::*;
+use crate::design::typography::Token;
+use egui::Pos2;
+use egui::Rect;
+use egui::Vec2;
 
 fn raw_input(width: f32, height: f32) -> egui::RawInput {
     egui::RawInput {

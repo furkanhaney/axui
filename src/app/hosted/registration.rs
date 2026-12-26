@@ -3,6 +3,7 @@
 //! [`AppRegistration`] is the older way, whose apps are made for the desktop's
 //! toolkit. It turns into a [`Registration`], so a host takes both.
 use super::{App, Host};
+#[cfg(feature = "egui")]
 use crate::app::runtime::hosting::{AppFactory, AppRegistration};
 use crate::app::runtime::{AppSpec, Harness};
 use std::ffi::OsString;
@@ -24,6 +25,7 @@ pub struct Registration {
 pub(in crate::app) enum Maker {
     Neutral(Create),
     /// Needs a window of the toolkit's to start in.
+    #[cfg(feature = "egui")]
     Toolkit(AppFactory),
 }
 
@@ -48,6 +50,7 @@ impl Registration {
     }
 }
 
+#[cfg(feature = "egui")]
 impl From<AppRegistration> for Registration {
     fn from(old: AppRegistration) -> Self {
         Self {

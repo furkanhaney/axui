@@ -4,6 +4,7 @@
 //! supplies real registrations, selects a page, and calls its normal KitApp API.
 
 use super::{AppSpec, Harness, KitApp, Renderer};
+use crate::app::hosted::names::{migration_key, storage_key};
 use crate::app::hosted::{self, Host, Maker, Registration, Shelf};
 use eframe::Storage as _;
 use std::ffi::OsString;
@@ -31,15 +32,6 @@ pub struct AppRegistration {
     /// Exact unscoped keys owned by this app in a previous embedding host.
     /// Empty for apps without such history; never list another app's keys.
     pub legacy_keys: &'static [&'static str],
-}
-
-fn migration_key(app_id: &str) -> String {
-    format!("rasat.hosted.migrated:{}:{app_id}", app_id.len())
-}
-
-fn storage_key(app_id: &str, key: &str) -> String {
-    // Length-delimiting identity also isolates arbitrary keys containing colons.
-    format!("rasat.hosted:{}:{app_id}{key}", app_id.len())
 }
 
 /// Writable per-application view of the host's durable storage. Construction and
@@ -153,7 +145,7 @@ impl HostedApp {
 
     /// What every window does around making a guest: its values are read under
     /// its own name, and its palettes installed (ids of its own).
-    pub(in crate::app) fn enter(
+    fn enter(
         registration: Registration,
         shelf: Shelf,
         storage: Option<&dyn eframe::Storage>,
@@ -203,27 +195,6 @@ impl HostedApp {
     pub(in crate::app) fn finish(&self) {
         self.shelf.finish();
     }
-}
-
-/// Runs an [`AppRegistration`]'s constructor in a window that is not the
-/// toolkit's. It is handed an empty one that is never shown, because eframe makes
-/// its context no other way. A [`Registration::new`] needs none of this.
-#[cfg(all(
-    feature = "own-backend",
-    not(any(target_os = "android", target_arch = "wasm32"))
-))]
-pub(in crate::app) fn create_unseen(
-    create: AppFactory,
-    storage: Option<&dyn eframe::Storage>,
-    harness: Harness,
-    args: Vec<OsString>,
-) -> Result<Box<dyn KitApp>, String> {
-    let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
-    let host = HostContext {
-        creation: &creation,
-        storage,
-    };
-    create(host, harness, args)
 }
 
 /// Whether the page being drawn is a guest in another app's window.

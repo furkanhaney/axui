@@ -31,7 +31,7 @@
 //!   windowing library, so the rest can move to a host without one. `still` runs a page
 //!   on that rest alone, for a test, and `bare` on a machine without windows.
 use super::{App, Host};
-use crate::app::runtime::{seam, AppSpec, Harness, Seam};
+use crate::app::runtime::{answered, AppSpec, Harness};
 use std::ffi::OsString;
 
 #[cfg(test)]
@@ -97,10 +97,10 @@ mod prose;
 pub(crate) mod raster;
 mod said;
 mod saved;
-#[cfg(test)]
-mod script_tests;
 #[cfg(feature = "wgpu")]
 mod scenes;
+#[cfg(test)]
+mod script_tests;
 mod scroll;
 mod settings;
 mod sheet;
@@ -124,7 +124,7 @@ mod text;
 pub(crate) mod tree;
 #[cfg(test)]
 mod tree_pages;
-#[cfg(test)]
+#[cfg(all(test, feature = "egui"))]
 mod tree_tests;
 #[cfg(not(target_os = "mosaicos"))]
 mod view;
@@ -132,29 +132,19 @@ mod view;
 mod window;
 mod work;
 
-fn asked(spec: &AppSpec) -> Seam {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    seam(spec, &args)
-}
-
-/// Whether the person asks for this backend.
+/// Whether this backend is the one to use: the person asks for it, or there is
+/// no other.
 pub fn wanted() -> bool {
-    std::env::var_os("AXUI_BACKEND").is_some_and(|name| name == "own")
-}
-
-/// Whether to open the window here. `--help` and the like open none, so they
-/// are left to the usual runner.
-pub fn chosen(spec: &AppSpec) -> bool {
-    wanted() && matches!(asked(spec), Seam::Launch(_))
+    cfg!(not(feature = "egui"))
+        || std::env::var_os("AXUI_BACKEND").is_some_and(|name| name == "own")
 }
 
 pub fn run<A: App + 'static>(
     spec: AppSpec,
     build: impl FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A + 'static,
 ) -> Result<(), String> {
-    let args = match asked(&spec) {
-        Seam::Launch(args) => args,
-        _ => Vec::new(),
+    let Some(args) = answered(&spec)? else {
+        return Ok(());
     };
     #[cfg(not(target_os = "mosaicos"))]
     return window::run(spec, args, build);

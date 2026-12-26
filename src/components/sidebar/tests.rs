@@ -1,6 +1,8 @@
 use super::*;
 use crate::components::pane::{change_mode, current, store, PaneLayout};
 use crate::design::icons::Icon;
+use egui::Key;
+use egui::Modifiers;
 use egui::{Pos2, Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

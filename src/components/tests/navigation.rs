@@ -7,6 +7,11 @@
 #[allow(unused_imports)]
 use super::super::*;
 use super::*;
+use crate::design::typography::Token;
+use egui::Pos2;
+use egui::Rect;
+use egui::Stroke;
+use egui::Vec2;
 
 #[test]
 fn compact_state_button_owns_both_semantic_state_families_and_exact_footprint() {

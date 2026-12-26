@@ -1,4 +1,8 @@
 use super::*;
+use egui::Color32;
+use egui::Pos2;
+use egui::Rect;
+use egui::Vec2;
 
 #[test]
 fn every_vector_icon_produces_paint_shapes() {

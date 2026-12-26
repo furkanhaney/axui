@@ -5,7 +5,7 @@ use super::*;
 use crate::app::hosted::{Caret, Corner, Document, Input, Mesh};
 use crate::design::palette;
 use crate::surface::{Ink, Pictures as _, Readout, Surface as _, Tile, Tone};
-use egui::accesskit::Role;
+use accesskit::Role;
 
 /// Where the middle of a part is, from the top.
 fn middle<A: App + 'static>(bench: &Bench<A>, name: &str) -> f32 {
@@ -240,6 +240,7 @@ fn a_document_has_a_bar_only_when_there_is_more_of_it() {
     });
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn what_is_on_wears_the_themes_inks() {
     on_each(|setup| {

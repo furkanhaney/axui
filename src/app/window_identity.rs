@@ -8,8 +8,14 @@ use std::path::{Path, PathBuf};
 
 pub(super) struct Identity {
     pub name: String,
-    pub icon: Option<egui::ColorImage>,
+    pub icon: Option<Artwork>,
     pub fallback: Option<Icon>,
+}
+
+/// An app's own picture, its colours not multiplied by their opacity.
+pub(super) struct Artwork {
+    pub size: [usize; 2],
+    pub rgba: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -251,7 +257,7 @@ impl Entry {
     }
 }
 
-fn decode(path: &Path) -> Option<egui::ColorImage> {
+fn decode(path: &Path) -> Option<Artwork> {
     // Bound both compressed input and decoded allocation before reading pixels.
     if std::fs::metadata(path).ok()?.len() > 8 * 1024 * 1024 {
         return None;
@@ -266,10 +272,49 @@ fn decode(path: &Path) -> Option<egui::ColorImage> {
     limits.max_alloc = Some(32 * 1024 * 1024);
     reader.limits(limits);
     let image = reader.decode().ok()?.thumbnail(64, 64).to_rgba8();
-    Some(egui::ColorImage::from_rgba_unmultiplied(
-        [image.width() as usize, image.height() as usize],
-        image.as_raw(),
-    ))
+    Some(Artwork {
+        size: [image.width() as usize, image.height() as usize],
+        rgba: image.into_raw(),
+    })
+}
+
+// Launcher is the summoned switching surface, never a destination in another
+// switcher. Match only its identities, not generic third-party "launcher" names.
+pub(in crate::app) fn is_launcher(class: &str) -> bool {
+    let class = class.trim().to_ascii_lowercase();
+    matches!(
+        class.strip_suffix(".desktop").unwrap_or(&class),
+        "rasat-launcher" | "rasatlauncher" | "io.gitlab.furkanhaney.rasatlauncher"
+    )
+}
+
+// Native hosts may report the full application ID or an unqualified WM_CLASS.
+// Never infer ownership from the focused bit or the window title: both can refer
+// to another window by the time an asynchronous snapshot reaches the popup.
+pub(in crate::app) fn belongs_to_host(class: &str, app_id: &str) -> bool {
+    let class = class.trim().to_ascii_lowercase();
+    let class = class.strip_suffix(".desktop").unwrap_or(&class);
+    let app_id = app_id.trim().to_ascii_lowercase();
+    let app_id = app_id.strip_suffix(".desktop").unwrap_or(&app_id);
+    if class.is_empty() || app_id.is_empty() {
+        return false;
+    }
+    if class == app_id {
+        return true;
+    }
+    // A different qualified ID is a different app, even with the same tail.
+    if class.contains('.') {
+        return false;
+    }
+    let tail = app_id.rsplit('.').next().unwrap_or(app_id);
+    let short = |value: &str| {
+        value
+            .strip_prefix("rasat-")
+            .or_else(|| value.strip_prefix("rasat"))
+            .unwrap_or(value)
+            .to_owned()
+    };
+    short(class) == short(tail)
 }
 
 #[cfg(test)]
@@ -355,8 +400,8 @@ mod tests {
         let identity = catalog.resolve("EditorClass");
         assert_eq!(identity.name, "My Editor");
         assert_eq!(
-            identity.icon.unwrap().pixels[0],
-            egui::Color32::from_rgb(7, 8, 9)
+            identity.icon.unwrap().rgba[..4],
+            [7, 8, 9, 255]
         );
         std::fs::remove_file(root.join("icons/hicolor/48x48/apps/editor.png")).unwrap();
         assert_eq!(catalog.resolve("editor.desktop").name, "My Editor");

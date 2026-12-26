@@ -1,4 +1,6 @@
 use super::*;
+use egui::Frame;
+use egui::Id;
 
 fn raw_input(width: f32, height: f32) -> egui::RawInput {
     egui::RawInput {
@@ -390,7 +392,7 @@ fn enter_pressed_and_key_pressed_read_their_own_key() {
     input.events = vec![key_event(egui::Key::Enter)];
     let _ = ctx.run(input, |ctx| {
         enter_seen = crate::components::inputs::enter_pressed(ctx);
-        tab_seen = crate::components::inputs::key_pressed(ctx, crate::components::inputs::Key::Tab);
+        tab_seen = crate::components::inputs::key_pressed(ctx, egui::Key::Tab);
     });
     assert!(enter_seen, "an Enter key event should read as pressed");
     assert!(!tab_seen, "Tab was never pressed this frame");

@@ -1,4 +1,5 @@
 use super::{gray_tier, DARK, LIGHT};
+#[cfg(feature = "egui")]
 use egui::Color32;
 
 fn contrast(a: Color32, b: Color32) -> f32 {

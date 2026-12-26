@@ -172,6 +172,7 @@ fn fixture_alone_does_not_make_a_harness_run() {
 /// It ends by parsing an environment WITHOUT the variable, which is what clears it — both
 /// because that is the contract and because `--test-threads=1` would otherwise leave this
 /// thread compact for every test after it.
+#[cfg(feature = "egui")]
 #[test]
 fn rasat_host_compact_reaches_the_phone_surface_on_a_desk_binary() {
     let wide = egui::Context::default();
@@ -642,6 +643,7 @@ fn positional_kinds_name_their_placeholder() {
 
 // --- The viewport, as the four mains built it ---
 
+#[cfg(feature = "egui")]
 #[test]
 fn viewport_carries_the_spec() {
     let spec = AppSpec {
@@ -669,6 +671,7 @@ fn viewport_carries_the_spec() {
     assert!(viewport.icon.is_none());
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn no_app_gets_the_window_managers_frame() {
     // It used to be `decor: Decor::System` by default, and half the roof never
@@ -681,6 +684,7 @@ fn no_app_gets_the_window_managers_frame() {
     );
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn harness_size_wins_over_the_spec_and_cancels_maximized() {
     let spec = AppSpec {
@@ -701,6 +705,7 @@ fn harness_size_wins_over_the_spec_and_cancels_maximized() {
     assert_eq!(sized.inner_size, Some(egui::vec2(1280.0, 720.0)));
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn harness_pos_reaches_the_viewport() {
     let spec = AppSpec::default();
@@ -708,6 +713,7 @@ fn harness_pos_reaches_the_viewport() {
     assert_eq!(viewport.position, Some(egui::pos2(1920.0, 40.0)));
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn an_icon_that_does_not_decode_is_ignored() {
     let spec = AppSpec {
@@ -721,6 +727,7 @@ fn an_icon_that_does_not_decode_is_ignored() {
 
 /// Run one egui frame with `events`, returning what `capture` said and the
 /// viewport commands the frame queued.
+#[cfg(feature = "egui")]
 fn frame(
     ctx: &egui::Context,
     harness: &mut Harness,
@@ -744,6 +751,7 @@ fn frame(
     )
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn capture_without_a_shot_is_inert() {
     let ctx = egui::Context::default();
@@ -758,6 +766,7 @@ fn capture_without_a_shot_is_inert() {
     );
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn capture_settles_twelve_frames_then_shoots_then_writes() {
     let dir = std::env::temp_dir().join(format!("rasat-app-capture-{}", std::process::id()));
@@ -842,6 +851,7 @@ fn an_app_that_never_settles_is_photographed_anyway_at_the_bound() {
 
 /// `capture` is `capture_when(.., true)`, and the existing callers must not be able to
 /// tell: the same twelve frames, the same request on the twelfth.
+#[cfg(feature = "egui")]
 #[test]
 fn capture_when_settled_holds_the_shutter_until_the_app_says_so() {
     let dir = std::env::temp_dir().join(format!("rasat-app-settled-{}", std::process::id()));
@@ -888,6 +898,7 @@ fn capture_when_settled_holds_the_shutter_until_the_app_says_so() {
 
 // --- install: the fixed scrollbar every scroll area gets for free ---
 
+#[cfg(feature = "egui")]
 #[test]
 fn install_sets_a_flush_non_floating_20_point_scrollbar() {
     let ctx = egui::Context::default();
@@ -910,6 +921,7 @@ fn install_sets_a_flush_non_floating_20_point_scrollbar() {
 }
 
 /// Theme changes replace visuals, not the geometry and interaction contract.
+#[cfg(feature = "egui")]
 #[test]
 fn a_theme_change_does_not_take_the_fixed_scrollbar_back() {
     let ctx = egui::Context::default();
@@ -924,6 +936,7 @@ fn a_theme_change_does_not_take_the_fixed_scrollbar_back() {
     }
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn record_waits_until_the_end_is_known() {
     let ctx = egui::Context::default();
@@ -940,6 +953,7 @@ fn record_waits_until_the_end_is_known() {
     assert_eq!(harness.frames(), 0, "and no frames counted");
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn record_issues_one_seek_per_frame_after_settling() {
     let dir = std::env::temp_dir().join(format!("rasat-app-record-{}", std::process::id()));
@@ -1083,6 +1097,7 @@ mod family_menus {
 }
 
 /// The one surface that is not a window keeps its own frame-less shape.
+#[cfg(feature = "egui")]
 #[test]
 fn a_surface_that_is_not_a_window_says_so_and_the_default_is_a_window() {
     struct Hud;
@@ -1111,6 +1126,7 @@ fn a_surface_that_is_not_a_window_says_so_and_the_default_is_a_window() {
 
 /// The bar is the runner's, but a page whose host already draws chrome would
 /// wear two. The rule is the same one `host::compact` states, applied once.
+#[cfg(feature = "egui")]
 #[test]
 fn a_narrow_page_on_a_host_with_chrome_wears_no_bar() {
     assert!(wears_the_bar(true, false), "a window on the desk wears it");
@@ -1131,6 +1147,7 @@ fn a_narrow_page_on_a_host_with_chrome_wears_no_bar() {
 /// `eframe::Frame::_new_kittest()`, exactly as `eframe::run_native` would each frame, and
 /// read the result back off what was actually painted, actually dispatched to the wrapped
 /// app, and actually sent as a viewport command.
+#[cfg(feature = "egui")]
 mod the_forced_chrome_is_really_produced {
     use super::*;
     use eframe::App as _;
@@ -1630,6 +1647,7 @@ mod the_forced_chrome_is_really_produced {
 
 /// A watch armed the way `run` arms it, with its clock already past the bound so a test
 /// need not wait ten seconds for it.
+#[cfg(feature = "egui")]
 fn expired_watch() -> ShotWatch {
     let mut watch = ShotWatch::new(Some(&PathBuf::from("/tmp/never-written.png")))
         .expect("RASAT_SHOT given means an armed watch");
@@ -1642,6 +1660,7 @@ fn expired_watch() -> ShotWatch {
 /// reaches a capture call exits cleanly, writes nothing and says nothing — which is how
 /// the Launcher's compact branch hid an early `return` past the `harness.capture(ctx)` at
 /// the end of its `update` for an hour on 2026-09-16.
+#[cfg(feature = "egui")]
 #[test]
 fn a_run_that_never_reaches_a_capture_call_says_so_once() {
     let mut watch = expired_watch();
@@ -1668,6 +1687,7 @@ fn a_run_that_never_reaches_a_capture_call_says_so_once() {
 /// Before the bound there is nothing to complain about: an app that has not called
 /// capture yet is an app still deciding, which is exactly what `capture_when`'s own
 /// settle wait is for.
+#[cfg(feature = "egui")]
 #[test]
 fn the_watch_holds_its_tongue_until_the_settle_bound_has_run_out() {
     let mut watch = ShotWatch::new(Some(&PathBuf::from("/tmp/x.png"))).expect("an armed watch");
@@ -1681,6 +1701,7 @@ fn the_watch_holds_its_tongue_until_the_settle_bound_has_run_out() {
 
 /// An app that DOES call capture never hears from the watch, however long it takes to get
 /// there — and the watch must not start complaining afterwards either.
+#[cfg(feature = "egui")]
 #[test]
 fn an_app_that_reaches_its_capture_call_is_never_complained_about() {
     let mut watch = expired_watch();
@@ -1696,6 +1717,7 @@ fn an_app_that_reaches_its_capture_call_is_never_complained_about() {
 
 /// No `RASAT_SHOT`, no watch. An app running normally must not pay a clock, a branch or a
 /// line of stderr for a harness seam nobody asked for.
+#[cfg(feature = "egui")]
 #[test]
 fn a_run_with_no_shot_asked_for_is_not_watched_at_all() {
     assert!(
@@ -1708,6 +1730,7 @@ fn a_run_with_no_shot_asked_for_is_not_watched_at_all() {
 /// do so on the frame it is REACHED, not on the frame it succeeds. An app told to shoot
 /// spends its settle frames inside `capture_when` returning `false`; a watch that only
 /// counted a written PNG would complain about every one of them.
+#[cfg(feature = "egui")]
 #[test]
 fn reaching_capture_when_marks_the_run_even_before_a_shot_is_taken() {
     assert!(

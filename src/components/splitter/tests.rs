@@ -1,4 +1,9 @@
 use super::*;
+use egui::CursorIcon;
+use egui::Pos2;
+use egui::Rangef;
+use egui::Rect;
+use egui::Vec2;
 
 fn input(events: Vec<egui::Event>) -> egui::RawInput {
     egui::RawInput {

@@ -1,6 +1,14 @@
 // Split out of `controls.rs` (the 1000-line naming cap): behaviour tests for the shared
 // controls, included from there as `#[path] mod tests` exactly like `kit.rs`/`kit_tests.rs`.
 use super::*;
+use crate::components::PanelBudget;
+use crate::components::DASH_CARD_HEIGHT;
+use crate::design::typography::Token;
+use egui::Pos2;
+use egui::Rect;
+use egui::Sense;
+use egui::Stroke;
+use egui::Vec2;
 
 fn raw_input(width: f32, height: f32) -> egui::RawInput {
     egui::RawInput {

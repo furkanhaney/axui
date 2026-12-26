@@ -158,6 +158,7 @@ impl Image {
     }
     /// Its size and pixels for a graphics card that takes at most `side` across
     /// or down. A larger image comes smaller, each pixel the mean of a square.
+    #[cfg(feature = "egui")]
     pub(super) fn within(&self, side: usize) -> ([usize; 2], Cow<'_, [u8]>) {
         let step = self.width.max(self.height).div_ceil(side.max(1));
         let whole = self.hand_over();
@@ -175,6 +176,7 @@ impl Image {
     }
     /// The mean of a square of pixels, as far as the image goes. What is seen
     /// through counts for less.
+    #[cfg(feature = "egui")]
     fn mean(&self, whole: &[u8], left: usize, top: usize, side: usize) -> [u8; 4] {
         let right = (left + side).min(self.width);
         let rows = top..(top + side).min(self.height);
@@ -218,7 +220,7 @@ fn fits(width: usize, height: usize, pixels: &[u8]) -> bool {
     wanted == Some(pixels.len()) && !pixels.is_empty()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "egui"))]
 mod tests {
     use super::*;
 

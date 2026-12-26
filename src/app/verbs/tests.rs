@@ -12,6 +12,7 @@ fn temp_dir(tag: &str) -> PathBuf {
 }
 
 /// Drive a frame with the given focus, running `act` over the arrived verbs.
+#[cfg(feature = "egui")]
 fn frame(ctx: &egui::Context, verbs: &Verbs, focused: bool, act: &mut dyn FnMut(&str) -> bool) {
     let input = egui::RawInput {
         focused,
@@ -22,6 +23,7 @@ fn frame(ctx: &egui::Context, verbs: &Verbs, focused: bool, act: &mut dyn FnMut(
 
 /// The sender blocks until a frame answers, so it runs on its own thread and
 /// the test pumps frames until it returns.
+#[cfg(feature = "egui")]
 fn send_async(dir: &Path, app: &str, verb: &str) -> std::sync::mpsc::Receiver<bool> {
     let (tx, rx) = channel();
     let dir = dir.to_path_buf();
@@ -32,6 +34,7 @@ fn send_async(dir: &Path, app: &str, verb: &str) -> std::sync::mpsc::Receiver<bo
     rx
 }
 
+#[cfg(feature = "egui")]
 fn pump(
     ctx: &egui::Context,
     verbs: &Verbs,
@@ -48,6 +51,7 @@ fn pump(
     panic!("no reply within 2s");
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn focused_instance_acts_and_says_ok() {
     let dir = temp_dir("ok");
@@ -69,6 +73,7 @@ fn focused_instance_acts_and_says_ok() {
     assert_eq!(seen, vec![NEXT_TAB]);
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn unfocused_instance_never_sees_the_verb_and_says_no() {
     let dir = temp_dir("unfocused");
@@ -90,6 +95,7 @@ fn unfocused_instance_never_sees_the_verb_and_says_no() {
     assert_eq!(seen, 0);
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn an_unspoken_verb_says_no() {
     let dir = temp_dir("unspoken");
@@ -110,6 +116,7 @@ fn nobody_listening_is_false_not_a_hang() {
     assert!(!send_in(&dir, "app", NEXT_TAB));
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn only_the_named_app_is_addressed() {
     let dir = temp_dir("named");
@@ -121,6 +128,7 @@ fn only_the_named_app_is_addressed() {
     assert!(verbs.poll().is_empty());
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn the_socket_file_leaves_with_the_listener() {
     let dir = temp_dir("drop");
@@ -213,6 +221,7 @@ fn socket_dir_reads_rasat_verbs_dir_then_xdg_runtime_dir_from_the_environment() 
     );
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn listen_and_send_travel_the_full_seam_through_socket_dir_from_the_environment() {
     // Child half: bind through the PUBLIC `Verbs::listen` (which must resolve its

@@ -17,6 +17,7 @@ fn application_fallback_icons_keep_distinct_chromatic_identity() {
     }
 }
 
+#[cfg(feature = "egui")]
 #[derive(Clone, Copy)]
 enum RenderedState {
     PrimaryButton,
@@ -25,6 +26,7 @@ enum RenderedState {
     DangerNotice,
 }
 
+#[cfg(feature = "egui")]
 fn rendered_kit_colours(theme: u8, state: RenderedState) -> Vec<Color32> {
     let context = egui::Context::default();
     crate::design::typography::install_fonts(&context);
@@ -106,6 +108,7 @@ fn wcag_1_4_11_non_text_contrast_matrix_is_green() {
     }
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn wcag_1_4_11_matrix_colours_are_emitted_by_real_kit_paint() {
     for (theme, palette) in [
@@ -390,6 +393,7 @@ fn install_host_palettes_rejects_a_duplicate_id_within_one_batch() {
 /// `visuals` bridges the kit's own surface roles onto egui's stock `Visuals`, starting
 /// from egui's light/dark base per theme id and clearing both shadow layers so the kit's
 /// own fill/edge carries elevation instead of a contradictory stock shadow.
+#[cfg(feature = "egui")]
 #[test]
 fn visuals_carries_the_kit_surfaces_onto_stock_egui_visuals() {
     let dark = visuals(0);
@@ -423,6 +427,7 @@ fn visuals_carries_the_kit_surfaces_onto_stock_egui_visuals() {
 /// palette's own colours are patched in ("layered on"). This is the same
 /// contract `visuals_carries_the_kit_surfaces_onto_stock_egui_visuals` proves
 /// for the built-in ids, extended to a genuinely host-registered one.
+#[cfg(feature = "egui")]
 #[test]
 fn a_host_palette_is_layered_on_the_kit_theme_not_a_copied_theme() {
     install_host_palettes(&SHARED_HOST_SET);

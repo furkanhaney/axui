@@ -3,6 +3,7 @@
 use super::input::Event;
 use super::tests::{at, key, Bench, TAB};
 use super::tree::{tree, Known};
+#[cfg(feature = "egui")]
 use super::tree_tests::both;
 use crate::app::hosted::*;
 use crate::design::typography::Token;
@@ -72,6 +73,7 @@ fn bench() -> Bench {
     bench
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn a_field_reads_letter_by_letter_as_the_desktop_s_does() {
     let mut text = "typed in".to_owned();

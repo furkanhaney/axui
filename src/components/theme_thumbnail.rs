@@ -4,22 +4,13 @@
 use crate::design::geometry::Radius;
 use crate::design::palette::{Color, Palette};
 use crate::surface::{Canvas, Ink, Point, Rect, Role};
+#[cfg(feature = "egui")]
+mod drawn;
+#[cfg(feature = "egui")]
+pub use drawn::*;
 
 /// A thumbnail's height for its width: about a laptop screen's shape.
 pub const ASPECT: f32 = 0.62;
-
-/// A window in the theme, in shapes alone (text at this size would be noise): a tab strip
-/// with the accent tab, a sidebar with the chosen row, a heading and its line, a card with
-/// a switch and a progress bar, and the primary and secondary buttons.
-pub fn paint(painter: &egui::Painter, rect: egui::Rect, p: &Palette) {
-    let size = rect.size();
-    let place = area(rect.left(), rect.top(), size.x, size.y);
-    paint_on(
-        &mut crate::components::painting::Painting(painter.clone()),
-        place,
-        p,
-    );
-}
 
 /// A colour of the theme shown, which is not the one the page is in.
 fn ink(color: Color) -> Ink {

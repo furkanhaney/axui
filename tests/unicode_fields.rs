@@ -1,3 +1,4 @@
+#![cfg(feature = "egui")]
 use axui::components::labels::{A11y, ClearLabel, Placeholder};
 use egui::{Event, Key, Modifiers};
 

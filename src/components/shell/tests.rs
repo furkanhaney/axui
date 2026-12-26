@@ -2,8 +2,18 @@
 //! asked once per change, and a hit that belongs to another app kept as one.
 
 use super::*;
+#[cfg(feature = "egui")]
 use crate::components::painting::at;
+use crate::components::search::HitKind;
 use crate::components::search::{Provider, VerbInvocation};
+#[cfg(feature = "egui")]
+use crate::design::typography::Token;
+#[cfg(feature = "egui")]
+use egui::Pos2;
+#[cfg(feature = "egui")]
+use egui::Rect;
+#[cfg(feature = "egui")]
+use egui::Vec2;
 
 struct Songs;
 
@@ -122,6 +132,7 @@ fn changing_scope_refreshes_hits_without_retyping_the_query() {
     assert_eq!(state.hits.len(), 2);
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn arrows_wrap_enter_takes_the_row_and_clears_the_well() {
     let f = fed();
@@ -143,6 +154,7 @@ fn arrows_wrap_enter_takes_the_row_and_clears_the_well() {
     );
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn escape_clears_a_typed_well_and_is_nothing_on_an_empty_one() {
     let mut s = ShellState::new(0);
@@ -164,6 +176,7 @@ fn a_hit_from_another_app_arrives_with_its_app_named() {
     assert_eq!(s.hits[0].kind, HitKind::App);
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn no_seam_means_no_hits_and_no_panic() {
     let mut s = ShellState::new(2);
@@ -174,6 +187,7 @@ fn no_seam_means_no_hits_and_no_panic() {
     assert_eq!(s.place, 2);
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn the_band_paints_and_reports_nothing_on_a_quiet_frame() {
     // a real egui frame: the band must lay out inside HEIGHT without panicking
@@ -246,6 +260,7 @@ fn the_pill_reads_the_picks_and_the_first_all_when_nothing_is_narrowed() {
     assert_eq!(s.pick(5), 0, "a facet never picked reads as all");
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn hits_far_below_the_best_are_dropped_and_an_action_row_reads_its_verb() {
     struct Noisy;
@@ -287,6 +302,7 @@ fn hits_far_below_the_best_are_dropped_and_an_action_row_reads_its_verb() {
 
 /// One real frame of the band, with the caller's raw events, reporting what
 /// the band reported.
+#[cfg(feature = "egui")]
 fn frame(ctx: &egui::Context, state: &mut ShellState, events: Vec<egui::Event>) -> ShellEvent {
     let f = fed();
     let mut got = ShellEvent::None;
@@ -313,6 +329,7 @@ fn frame(ctx: &egui::Context, state: &mut ShellState, events: Vec<egui::Event>) 
     got
 }
 
+#[cfg(feature = "egui")]
 fn key(key: egui::Key) -> egui::Event {
     egui::Event::Key {
         key,
@@ -323,6 +340,7 @@ fn key(key: egui::Key) -> egui::Event {
     }
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn enter_in_the_focused_well_takes_the_hit_through_a_real_text_edit() {
     // the bug (owner, 2026-09-13): a singleline `TextEdit` surrenders focus on
@@ -347,6 +365,7 @@ fn enter_in_the_focused_well_takes_the_hit_through_a_real_text_edit() {
     assert!(s.query.is_empty(), "taking a hit clears the well");
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn escape_in_the_focused_well_clears_it_through_a_real_text_edit() {
     // egui drops focus on Escape before the band runs, so the band answers for
@@ -365,6 +384,7 @@ fn escape_in_the_focused_well_clears_it_through_a_real_text_edit() {
     assert!(s.hits.is_empty());
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn the_arrows_walk_the_hits_instead_of_the_caret() {
     let ctx = egui::Context::default();
@@ -405,6 +425,7 @@ fn the_arrows_walk_the_hits_instead_of_the_caret() {
               struct would put a second description of band's signature in the test file, \
               free to drift from the real one"
 )]
+#[cfg(feature = "egui")]
 fn run(
     ctx: &egui::Context,
     app: (Icon, &str),
@@ -437,6 +458,7 @@ fn run(
 }
 
 /// Compares two rects to within float slop, naming which one failed.
+#[cfg(feature = "egui")]
 fn assert_rect_close(actual: Rect, expected: Rect, what: &str) {
     let eps = 0.5;
     assert!(
@@ -448,6 +470,7 @@ fn assert_rect_close(actual: Rect, expected: Rect, what: &str) {
     );
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn arrow_keys_do_nothing_and_never_divide_by_the_empty_hit_list() {
     // The ArrowDown/ArrowUp arms are gated on `!self.hits.is_empty()`; if
@@ -461,6 +484,7 @@ fn arrow_keys_do_nothing_and_never_divide_by_the_empty_hit_list() {
     assert_eq!(s.cursor, 0);
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn wants_key_is_false_on_a_fresh_state_for_every_key_it_ever_answers() {
     let s = ShellState::new(0);
@@ -512,6 +536,7 @@ fn a_top_score_of_exactly_zero_skips_the_floor_filter_entirely() {
     );
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn the_mark_hit_rect_sits_at_its_hand_computed_position() {
     let ctx = egui::Context::default();
@@ -540,6 +565,7 @@ fn the_mark_hit_rect_sits_at_its_hand_computed_position() {
     assert_rect_close(actual, expected_hit, "mark hit rect");
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn two_place_tabs_sit_at_their_hand_computed_positions() {
     let ctx = egui::Context::default();
@@ -584,6 +610,7 @@ fn two_place_tabs_sit_at_their_hand_computed_positions() {
     }
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn the_scope_pill_follows_the_mark_and_name_at_its_hand_computed_geometry() {
     let ctx = egui::Context::default();
@@ -633,6 +660,7 @@ fn the_scope_pill_follows_the_mark_and_name_at_its_hand_computed_geometry() {
     assert_rect_close(actual, expected, "scope pill");
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn the_band_stops_being_tight_at_exactly_its_threshold_width() {
     let facets = [Facet::new(
@@ -680,6 +708,7 @@ fn the_band_stops_being_tight_at_exactly_its_threshold_width() {
     }
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn the_well_lane_hugs_the_pill_on_the_left_and_the_tab_row_on_the_right() {
     let ctx = egui::Context::default();
@@ -734,6 +763,7 @@ fn the_well_lane_hugs_the_pill_on_the_left_and_the_tab_row_on_the_right() {
     );
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn the_facet_sheet_stays_open_through_a_quiet_frame_or_an_inside_click_and_closes_on_a_true_outside_click(
 ) {
@@ -858,6 +888,7 @@ fn the_facet_sheet_stays_open_through_a_quiet_frame_or_an_inside_click_and_close
     );
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn the_hits_overlay_shows_only_when_there_are_hits_and_nothing_else_holds_focus() {
     let f = fed();
@@ -958,6 +989,7 @@ fn the_hits_overlay_shows_only_when_there_are_hits_and_nothing_else_holds_focus(
 /// Two frames, for `a11y::tree_of`'s reason: egui builds the tree from the LAST frame's
 /// widgets, so one frame reports an empty tree and the sweep passes having checked nothing.
 #[cfg(feature = "accesskit")]
+#[cfg(feature = "egui")]
 #[test]
 fn a_bare_band_has_no_unnamed_controls() {
     let ctx = egui::Context::default();
@@ -1010,6 +1042,7 @@ fn a_bare_band_has_no_unnamed_controls() {
     );
 }
 
+#[cfg(feature = "egui")]
 fn standalone_well_frame(
     ctx: &egui::Context,
     state: &mut ShellState,
@@ -1040,6 +1073,7 @@ fn standalone_well_frame(
     (well_response.unwrap(), output)
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn standalone_well_is_empty_and_keeps_the_semantic_keyboard_flow() {
     let ctx = egui::Context::default();
@@ -1084,6 +1118,7 @@ fn standalone_well_is_empty_and_keeps_the_semantic_keyboard_flow() {
     assert!(state.query.is_empty() && state.hits.is_empty());
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn standalone_plain_query_exposes_enter_to_its_host() {
     let ctx = egui::Context::default();
@@ -1100,6 +1135,7 @@ fn standalone_plain_query_exposes_enter_to_its_host() {
     assert_eq!(state.query, "find next");
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn resting_caret_blinks_without_keyboard_focus() {
     fn caret_count(time: f64) -> usize {
@@ -1135,6 +1171,7 @@ fn resting_caret_blinks_without_keyboard_focus() {
 }
 
 #[cfg(feature = "accesskit")]
+#[cfg(feature = "egui")]
 #[test]
 fn scoped_well_keeps_language_click_out_of_text_and_reports_persistent_picks() {
     let ctx = egui::Context::default();
@@ -1238,6 +1275,7 @@ fn scoped_well_keeps_language_click_out_of_text_and_reports_persistent_picks() {
     assert!(state.scope_open, "picking a facet keeps the sheet open");
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn semantic_well_uses_grapheme_editing_and_keeps_plain_enter_submission() {
     let ctx = egui::Context::default();
@@ -1270,6 +1308,7 @@ fn semantic_well_uses_grapheme_editing_and_keeps_plain_enter_submission() {
 /// and mid-query. `well_scoped` now paints `focus_ring_at` once it knows whether the real
 /// text edit inside it holds focus.
 #[cfg(feature = "accesskit")]
+#[cfg(feature = "egui")]
 #[test]
 fn well_paints_the_shared_focus_ring_when_tab_reached_idle_and_with_a_query() {
     let ctx = egui::Context::default();
@@ -1330,6 +1369,7 @@ fn well_paints_the_shared_focus_ring_when_tab_reached_idle_and_with_a_query() {
 /// Red witness: the SAME real Tab-focused well frame above, with its painted shapes
 /// withheld rather than a fabricated tree — the removed-ring case the sweep actually found.
 #[cfg(feature = "accesskit")]
+#[cfg(feature = "egui")]
 #[test]
 #[should_panic(expected = "WCAG 2.2 SC 2.4.7")]
 fn well_without_its_painted_shapes_fails_the_focus_visible_contract() {
@@ -1357,6 +1397,7 @@ fn well_without_its_painted_shapes_fails_the_focus_visible_contract() {
     );
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn facet_chips_paint_the_shared_compact_count_scale() {
     let ctx = egui::Context::default();

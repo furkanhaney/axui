@@ -1,4 +1,9 @@
 use super::*;
+use crate::design::typography::Token;
+use egui::Pos2;
+use egui::Rect;
+use egui::Sense;
+use egui::Vec2;
 
 fn input(time: f64, events: Vec<egui::Event>) -> egui::RawInput {
     egui::RawInput {

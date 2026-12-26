@@ -3,6 +3,11 @@
 //! inside a sheet no taller than the page.
 
 use super::*;
+use egui::Id;
+use egui::Pos2;
+use egui::Rect;
+use egui::Sense;
+use egui::Vec2;
 
 fn input(w: f32, h: f32) -> egui::RawInput {
     egui::RawInput {

@@ -10,6 +10,10 @@
 //! it fail. See the doc comment on each for the specimen it exists to catch.
 
 use super::*;
+use crate::components::PanelBudget;
+use crate::design::typography::Token;
+use egui::Color32;
+use egui::Vec2;
 
 fn raw_input(width: f32, height: f32) -> egui::RawInput {
     egui::RawInput {

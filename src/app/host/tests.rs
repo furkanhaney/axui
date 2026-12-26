@@ -3,6 +3,7 @@
 //! leaves behind until a press lands elsewhere.
 
 use super::*;
+use egui::Response;
 use egui::{Pos2, Rect, Vec2};
 
 fn input(width: f32) -> egui::RawInput {

@@ -1,4 +1,8 @@
 use super::*;
+use egui::Event;
+use egui::Key;
+use egui::Modifiers;
+use egui::Rect;
 use egui::{Pos2, RawInput};
 
 fn scratch(name: &str) -> PathBuf {

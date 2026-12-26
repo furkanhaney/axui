@@ -99,9 +99,7 @@ pub fn show(pane: &mut Pane<'_>, height: f32, mode: Mode, spec: &ChartSpec<'_>) 
         top,
     };
 
-    let pointer = forced_pointer()
-        .map(|at| Point::new(at.x, at.y))
-        .or(response.hover);
+    let pointer = forced_pointer().or(response.hover);
     shown.sample = pointer.map(|at| {
         let part = ((at.x - plot.rect.x) / plot.rect.width.max(1.0)).clamp(0.0, 1.0);
         nearest_index(&xs, x0 + (x1 - x0) * f64::from(part))

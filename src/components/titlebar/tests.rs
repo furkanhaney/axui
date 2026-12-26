@@ -4,6 +4,13 @@
 //! `kit_tests` drives its cards.
 
 use super::*;
+use crate::design::palette::Palette;
+use crate::design::typography::Token;
+use egui::Color32;
+use egui::Painter;
+use egui::Pos2;
+use egui::Rect;
+use egui::Vec2;
 
 fn cubic(a: Pos2, b: Pos2, c: Pos2, d: Pos2, t: f32) -> Pos2 {
     let [a, b, c, d] = [a, b, c, d].map(|p| crate::surface::Point::new(p.x, p.y));

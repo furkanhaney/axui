@@ -1,4 +1,6 @@
+#[cfg(feature = "egui")]
 use super::instance_accent;
+#[cfg(feature = "egui")]
 use egui::Color32;
 
 #[test]
@@ -14,6 +16,7 @@ fn deterministic_same_input_same_output() {
     assert_eq!(instance_accent(base, 7), instance_accent(base, 7));
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn bounded_deviation_from_the_class_color() {
     let base = Color32::from_rgb(0x80, 0x40, 0x40);
@@ -52,6 +55,7 @@ fn distinct_indices_mostly_separate() {
 /// `BAND`/`GOLDEN_CONJUGATE` literals or from a value read off `instance_accent`'s output. Hue
 /// is left untouched by construction (only `v`/`s` are perturbed), matching the "hue is
 /// untouched" comment on `bounded_deviation_from_the_class_color`.
+#[cfg(feature = "egui")]
 #[test]
 fn deviation_matches_the_published_band_and_golden_ratio_closed_form() {
     let band: f64 = 0.10; // the doc comment's "small ±10% band" on value

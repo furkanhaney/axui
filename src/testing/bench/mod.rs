@@ -20,7 +20,9 @@
 //! backend, as it does an app.
 #[cfg(test)]
 mod alike_tests;
+#[cfg(feature = "egui")]
 mod desktop;
+mod heard;
 #[cfg(test)]
 mod list_tests;
 #[cfg(feature = "own-backend")]
@@ -237,11 +239,16 @@ impl Setup {
     pub fn start<A: App + 'static>(self, make: impl FnOnce(&Host<'_>) -> A) -> Bench<A> {
         on_a_bench(self.store);
         #[cfg(feature = "own-backend")]
-        if self.own {
+        if self.own || cfg!(not(feature = "egui")) {
             return Bench::running(own::start(self.saved, self.window, make), self.size);
         }
-        let driver = desktop::start(self.saved, self.window, make);
-        Bench::running(Box::new(driver), self.size)
+        #[cfg(feature = "egui")]
+        return Bench::running(
+            Box::new(desktop::start(self.saved, self.window, make)),
+            self.size,
+        );
+        #[cfg(not(feature = "egui"))]
+        unreachable!("without the desktop's toolkit, a bench runs on Axui's own backend");
     }
     /// Starts what an app enters in a host's list, as a host does: as a guest,
     /// with `args` to open.
@@ -253,12 +260,15 @@ impl Setup {
     ) -> Result<Bench<Guest>, String> {
         on_a_bench(self.store);
         #[cfg(feature = "own-backend")]
-        if self.own {
+        if self.own || cfg!(not(feature = "egui")) {
             let driver = own::open(self.saved, registration.into(), harness, args)?;
             return Ok(Bench::running(driver, self.size));
         }
-        let driver = desktop::open(self.saved, registration.into(), harness, args)?;
-        Ok(Bench::running(Box::new(driver), self.size))
+        #[cfg(feature = "egui")]
+        return desktop::open(self.saved, registration.into(), harness, args)
+            .map(|driver| Bench::running(Box::new(driver), self.size));
+        #[cfg(not(feature = "egui"))]
+        unreachable!("without the desktop's toolkit, a bench runs on Axui's own backend");
     }
     /// A page of its own around a part that is tested alone. `state` is what
     /// it changes: see [`Page`].
@@ -528,7 +538,7 @@ impl<A> Bench<A> {
     /// words that leave it, controls over each other or without a name. A page
     /// that scrolls has some.
     pub fn fit_faults(&self) -> Vec<String> {
-        desktop::fit_faults(self.tree(), self.size)
+        heard::fit_faults(self.tree(), self.size)
     }
     /// Whether `words` can be seen somewhere, in one run of text.
     pub fn shows(&self, words: &str) -> bool {

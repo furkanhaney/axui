@@ -43,7 +43,7 @@ pub fn show(
     cell: Cell<'_>,
 ) -> TableResponse {
     let core = pane.core;
-    let own = id(table.id.value(), "table");
+    let own = id(table.id, "table");
     let columns = &table.columns;
     let mut memory = core
         .with(|s| s.tables.get(&own).cloned())

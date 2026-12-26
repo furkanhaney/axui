@@ -179,6 +179,7 @@ fn degenerate_inputs_do_not_panic() {
     assert!(p.mse(2, &rgb[..10]).is_none());
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn soft_render_matches_flat_at_zero_softness_and_smooths_otherwise() {
     // A smooth gradient baked with few sites has facet seams between like-coloured cells:

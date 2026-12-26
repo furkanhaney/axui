@@ -1,6 +1,5 @@
 //! Explicit process-local chrome scenes for app galleries and installations.
-use super::{Palette, DARK};
-use egui::{Color32, Stroke};
+use super::{Color32, Palette, DARK};
 use std::sync::OnceLock;
 
 pub(super) static RED: Palette = Palette {
@@ -33,11 +32,12 @@ pub(super) fn selected() -> Option<&'static Palette> {
     })
 }
 
+#[cfg(feature = "egui")]
 pub(super) fn apply(visuals: &mut egui::Visuals) {
     let Some(p) = selected() else { return };
     visuals.override_text_color = Some(p.fg);
     visuals.selection.bg_fill = p.accent_soft;
-    visuals.selection.stroke = Stroke::new(1.0, p.accent);
+    visuals.selection.stroke = egui::Stroke::new(1.0, p.accent);
     visuals.hyperlink_color = p.accent;
     for widget in [
         &mut visuals.widgets.noninteractive,
@@ -48,8 +48,8 @@ pub(super) fn apply(visuals: &mut egui::Visuals) {
     ] {
         widget.bg_fill = p.panel;
         widget.weak_bg_fill = p.panel;
-        widget.bg_stroke = Stroke::new(1.0, p.edge);
-        widget.fg_stroke = Stroke::new(1.0, p.fg);
+        widget.bg_stroke = egui::Stroke::new(1.0, p.edge);
+        widget.fg_stroke = egui::Stroke::new(1.0, p.fg);
     }
     visuals.widgets.hovered.bg_fill = p.well;
     visuals.widgets.hovered.weak_bg_fill = p.well;

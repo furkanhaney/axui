@@ -1,6 +1,6 @@
 # Axui
 
-A Rust design system for egui, with shared controls, palettes, icons, typography,
+A Rust design system for desktop apps, with shared controls, palettes, icons, typography,
 Unicode text editing, and optional application hosting.
 
 Requires Rust 1.89 or later. Axui is distributed as one crate.
@@ -20,6 +20,11 @@ axui = { version = "0.2", features = ["app"] }
 
 ## Features
 
+- `egui` (on by default): the desktop drawn by egui, and the components for apps written
+  to egui itself.
+- `own-backend`: Axui's own window, text and drawing. An app written to `app::hosted` runs
+  on either. With `default-features = false` and this, egui and eframe are not built at all.
+  With both, `AXUI_BACKEND=own` chooses this one when the app starts.
 - `app`: application runner, window hosting, and screenshot harness.
 - `cjk`: Simplified Chinese fallback from the system fonts (Noto Sans CJK, Source Han
   Sans, PingFang or Microsoft YaHei) for interfaces offering that language.
@@ -42,8 +47,8 @@ axui = { version = "0.2", features = ["app"] }
 
 ```sh
 cargo test --workspace --locked
-cargo test --locked --no-default-features
-cargo test --locked --features app
+cargo test --locked --all-features
+cargo test --locked --no-default-features --features app,own-backend,accesskit,storage
 ```
 
 ## License

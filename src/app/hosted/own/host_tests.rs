@@ -2,7 +2,7 @@
 //! it opens, and being asked to close. And what the page may do to the window.
 use super::super::Shelf;
 use super::core::Kind;
-use super::guests::{Starting, Stored, Values};
+use super::guests::{Starting, Values};
 use super::input::{Event, Mods, Press};
 use super::list::Shape;
 use super::saved;
@@ -11,8 +11,7 @@ use crate::app::hosted::{
     App, Context, Guest, Host, Key, Offered, OpenTab, Passage, Place, Registration, Saved,
     Shortcut, Ui, WindowTabs,
 };
-use crate::app::runtime::hosting::{AppRegistration, HostContext};
-use crate::app::runtime::{AppSpec, Harness, KitApp};
+use crate::app::runtime::{AppSpec, Harness};
 use crate::components::tabs::{HorizontalTabAction, TabRailResponse};
 use crate::design::icons::Icon;
 use crate::design::palette;
@@ -20,7 +19,6 @@ use crate::design::typography::Token;
 use crate::surface::*;
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::ffi::OsString;
 
 thread_local! {
     static ENDED: Cell<usize> = const { Cell::new(0) };
@@ -94,24 +92,16 @@ impl App for Outer {
     }
 }
 
-fn inner(
-    host: HostContext<'_, '_>,
-    _: Harness,
-    _: Vec<OsString>,
-) -> Result<Box<dyn KitApp>, String> {
-    let words = Host::from(&host).saved("words").unwrap_or_default();
-    Ok(crate::app::hosted::host(Inner { words }))
-}
-fn registered(name: &'static str, app_id: &'static str) -> AppRegistration {
-    AppRegistration {
-        spec: AppSpec {
-            name,
-            app_id,
-            ..AppSpec::default()
-        },
-        create: inner,
-        legacy_keys: &[],
-    }
+fn registered(name: &'static str, app_id: &'static str) -> Registration {
+    let spec = AppSpec {
+        name,
+        app_id,
+        ..AppSpec::default()
+    };
+    Registration::new(spec, |host, _, _| {
+        let words = host.saved("words").unwrap_or_default();
+        Ok(Box::new(Inner { words }))
+    })
 }
 
 #[test]
@@ -172,20 +162,11 @@ fn housed(values: &BTreeMap<String, String>) -> Played<Outer> {
     bench.size.0 = 700.0;
     let start = Starting {
         core: &bench.core,
-        values: &Stored(values),
+        values,
     };
-    // One of each kind of registration.
     let admit = |(name, id)| {
-        let old = registered(name, id);
-        let app = if name == "One" {
-            old.into()
-        } else {
-            Registration::new(old.spec, |host, _, _| {
-                let words = host.saved("words").unwrap_or_default();
-                Ok(Box::new(Inner { words }))
-            })
-        };
-        Host(&start, Shelf::in_memory()).admit(app, Harness::default(), Vec::new())
+        let host = Host(&start, Shelf::in_memory());
+        host.admit(registered(name, id), Harness::default(), Vec::new())
     };
     let guests = [("One", "test.one"), ("Two", "test.two")];
     let guests = guests.map(|guest| admit(guest).unwrap()).into();
@@ -243,8 +224,11 @@ fn the_guest_in_sight_hears_that_the_window_is_back() {
     assert_eq!(WOKEN.get(), before + 1);
 }
 
+#[cfg(feature = "egui")]
 #[test]
 fn an_app_that_draws_with_egui_is_refused_by_name() {
+    use crate::app::runtime::hosting::AppRegistration;
+    use crate::app::runtime::KitApp;
     struct Old;
     impl eframe::App for Old {
         fn update(&mut self, _: &egui::Context, _: &mut eframe::Frame) {}
@@ -253,14 +237,15 @@ fn an_app_that_draws_with_egui_is_refused_by_name() {
     let bench = Bench::new();
     let start = Starting {
         core: &bench.core,
-        values: &Stored(&BTreeMap::new()),
+        values: &BTreeMap::new(),
     };
     let old = AppRegistration {
         create: |_, _, _| Ok(Box::new(Old)),
-        ..registered("Old", "test.old")
+        spec: registered("Old", "test.old").spec,
+        legacy_keys: &[],
     };
     let refused = Host(&start, Shelf::in_memory()).admit(old, Harness::default(), Vec::new());
-    assert!(refused.err().unwrap().starts_with("Old draws with egui"));
+    assert!(refused.err().unwrap().starts_with("Old is made for egui"));
 }
 
 /// An app that offers others, or has a panel behind its mark.

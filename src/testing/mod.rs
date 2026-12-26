@@ -1,6 +1,6 @@
 //! Accessibility inspection, interaction witnesses, and acceptance tools.
 
-#[cfg(feature = "app")]
+#[cfg(all(feature = "app", feature = "egui"))]
 pub mod acceptance;
 #[cfg(feature = "accesskit")]
 pub mod accessibility;
@@ -12,5 +12,5 @@ pub mod pointer_gestures;
 
 pub use crate::app::folders::Folders;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "egui"))]
 pub(crate) static SWITCH_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

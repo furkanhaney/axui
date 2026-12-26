@@ -2,6 +2,8 @@
 //! hears an id rather than a widget. Headless, one frame at a time.
 
 use super::*;
+use crate::design::typography::Token;
+use egui::Rect;
 
 fn ctx() -> egui::Context {
     let ctx = egui::Context::default();

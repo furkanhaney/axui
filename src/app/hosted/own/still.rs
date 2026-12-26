@@ -1,7 +1,7 @@
 //! A page without its window, for `crate::testing::bench`: what a window does
 //! around the page, for whoever has the events and wants to read the frames.
 use super::core::{Core, Output};
-use super::guests::{self, Here, Lodger, Starting, Stored, Values};
+use super::guests::{self, Here, Lodger, Starting, Values};
 use super::shell::{self, Shell};
 use super::text::Text;
 use crate::app::hosted::backend::Resident;
@@ -180,7 +180,7 @@ impl<A> Still<A> {
         let shelf = Shelf::of(&spec, &Harness::default(), core.waker.clone());
         let start = Starting {
             core: &core,
-            values: &Stored(&saved),
+            values: &saved,
         };
         let app = make(&Host(&start, shelf.clone()));
         // The bar follows none of the person's settings.
@@ -207,7 +207,7 @@ impl<A> Still<A> {
         A: 'static,
     {
         let core = core();
-        let values = &Stored(&saved);
+        let values = &saved;
         let start = Starting {
             core: &core,
             values,

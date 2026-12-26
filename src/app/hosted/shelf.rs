@@ -207,6 +207,7 @@ impl Shelf {
         self.0.waker.clone().unwrap_or_else(asleep)
     }
     /// For a page that no host of ours starts.
+    #[cfg(any(test, feature = "egui"))]
     pub fn in_memory() -> Self {
         Self::with(Place::Memory, Cache::in_memory(), None, "", "")
     }

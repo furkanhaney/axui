@@ -203,7 +203,7 @@ mod tests {
         assert_wcag_2_5_1(KIT_POINTER_GESTURE_INVENTORY, "Kit pointer-input inventory");
         assert_eq!(KIT_POINTER_GESTURE_INVENTORY.len(), 6);
 
-        let controls = include_str!("../components/controls/mod.rs");
+        let controls = include_str!("../components/controls/drawn.rs");
         assert!(
             controls.contains("Vec2::new(ui.available_width(), 54.0),\n        Sense::click_and_drag(),")
                 && controls.contains("Vec2::new(ui.available_width(), BAND_CONTROL_H),\n        Sense::click_and_drag(),"),
@@ -215,17 +215,17 @@ mod tests {
             "a new drag-source implementation needs an inventory decision"
         );
         assert!(
-            include_str!("../components/splitter/mod.rs")
+            include_str!("../components/splitter/drawn.rs")
                 .contains("ui.interact(hit_rect, id, Sense::drag())"),
             "a new splitter interaction needs an inventory decision"
         );
         assert!(
-            include_str!("../components/titlebar/mod.rs")
+            include_str!("../components/titlebar/drawn.rs")
                 .contains("egui::ViewportCommand::StartDrag"),
             "a new title-bar window-drag route needs an inventory decision"
         );
         assert!(
-            include_str!("../components/selection/mod.rs").contains("pub struct Marquee"),
+            include_str!("../components/selection/drawn.rs").contains("pub struct Marquee"),
             "the shared marquee helper must remain an explicit inventory entry"
         );
     }
@@ -233,11 +233,11 @@ mod tests {
     #[test]
     fn source_has_no_unclassified_multipoint_or_path_recognizer() {
         const KIT_INPUT_SOURCES: [&str; 5] = [
-            include_str!("../components/controls/mod.rs"),
+            include_str!("../components/controls/drawn.rs"),
             include_str!("../components/dnd.rs"),
-            include_str!("../components/selection/mod.rs"),
-            include_str!("../components/splitter/mod.rs"),
-            include_str!("../components/titlebar/mod.rs"),
+            include_str!("../components/selection/drawn.rs"),
+            include_str!("../components/splitter/drawn.rs"),
+            include_str!("../components/titlebar/drawn.rs"),
         ];
         for source in KIT_INPUT_SOURCES {
             for recognizer in ["multi_touch", "zoom_delta", "rotation_delta", "pinch"] {

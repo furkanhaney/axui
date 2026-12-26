@@ -34,6 +34,7 @@ pub(super) trait Shows: Send + Sync {
     /// described, so what draws it lets it go only after that.
     fn release(&self, id: u64);
     /// A picture is being described, which is a time to let others go.
+    #[cfg(feature = "egui")]
     fn shown(&self);
 }
 

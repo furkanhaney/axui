@@ -404,7 +404,9 @@ fn wcag_2_1_2_modal_census_matches_the_roster_exactly() {
             .strip_prefix(&src_dir)
             .expect("source stays under src")
             .to_string_lossy()
-            .replace('\\', "/");
+            .replace('\\', "/")
+            // What a module draws with egui is in a file beside it.
+            .replace("/drawn.rs", "/mod.rs");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("reading {name} for the modal census: {error}"));
 

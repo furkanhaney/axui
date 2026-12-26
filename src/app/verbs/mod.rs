@@ -96,19 +96,31 @@ impl Verbs {
     /// Bind this instance's socket under [`socket_dir`] and start accepting.
     /// `None` when there is nowhere to bind — the app runs on, deaf, which is
     /// the correct degradation for a seam.
+    #[cfg(feature = "egui")]
     pub fn listen(app_id: &str, ctx: &egui::Context) -> Option<Self> {
         Self::listen_in(&socket_dir()?, app_id, ctx)
     }
 
     /// [`Verbs::listen`] with the directory chosen by the caller (tests).
+    #[cfg(feature = "egui")]
     pub fn listen_in(dir: &Path, app_id: &str, ctx: &egui::Context) -> Option<Self> {
+        let ctx = ctx.clone();
+        Self::listen_with(dir, app_id, move || ctx.request_repaint())
+    }
+
+    /// The same in any kind of window: `wake` has it draw a frame, in which the
+    /// app polls.
+    pub fn listen_with(
+        dir: &Path,
+        app_id: &str,
+        wake: impl Fn() + Send + 'static,
+    ) -> Option<Self> {
         std::fs::create_dir_all(dir).ok()?;
         let path = dir.join(format!("{app_id}.{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path).ok()?;
         let (tx, rx) = channel();
-        let ctx = ctx.clone();
-        std::thread::spawn(move || accept_loop(listener, tx, ctx));
+        std::thread::spawn(move || accept_loop(listener, tx, wake));
         Some(Self { path, rx })
     }
 
@@ -129,7 +141,7 @@ impl Drop for Verbs {
     }
 }
 
-fn accept_loop(listener: UnixListener, tx: Sender<Verb>, ctx: egui::Context) {
+fn accept_loop(listener: UnixListener, tx: Sender<Verb>, wake: impl Fn()) {
     for stream in listener.incoming().flatten() {
         let _ = stream.set_read_timeout(Some(REPLY_TIMEOUT));
         let mut line = String::new();
@@ -144,7 +156,7 @@ fn accept_loop(listener: UnixListener, tx: Sender<Verb>, ctx: egui::Context) {
         if tx.send(verb).is_err() {
             return; // the Verbs value is gone; the socket file goes with it
         }
-        ctx.request_repaint();
+        wake();
     }
 }
 
@@ -159,6 +171,7 @@ fn accept_loop(listener: UnixListener, tx: Sender<Verb>, ctx: egui::Context) {
 ///     _ => false,
 /// });
 /// ```
+#[cfg(feature = "egui")]
 pub fn handle(verbs: &Verbs, ctx: &egui::Context, mut act: impl FnMut(&str) -> bool) {
     let focused = ctx.input(|input| input.focused);
     for verb in verbs.poll() {

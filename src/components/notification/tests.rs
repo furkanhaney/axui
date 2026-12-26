@@ -1,4 +1,9 @@
 use super::*;
+use egui::Context;
+use egui::Id;
+use egui::Rect;
+use egui::Vec2;
+use std::time::Duration;
 
 fn frame(
     ctx: &Context,

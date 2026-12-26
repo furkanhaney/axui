@@ -3,6 +3,8 @@
 //! window go exactly once.
 
 use super::*;
+use crate::design::geometry::Pad;
+use crate::design::typography::Token;
 use egui::{ViewportCommand, ViewportEvent, ViewportId, ViewportInfo};
 
 fn raw_input(close_requested: bool) -> egui::RawInput {

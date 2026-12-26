@@ -458,7 +458,13 @@ impl Text {
 
 fn fonts() -> Vec<Vec<u8>> {
     let mut fonts = crate::text::controls::bundled_fonts();
-    fonts.extend(crate::design::typography::symbol_fonts());
+    // The symbols and emoji that every family falls back to.
+    let symbols = [
+        epaint_default_fonts::NOTO_EMOJI_REGULAR,
+        epaint_default_fonts::EMOJI_ICON,
+        crate::design::typography::MUSIC_SYMBOLS_BYTES,
+    ];
+    fonts.extend(symbols.map(<[u8]>::to_vec));
     fonts
 }
 

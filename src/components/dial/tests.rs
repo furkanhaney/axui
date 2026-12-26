@@ -1,4 +1,9 @@
 use super::*;
+use egui::Align2;
+use egui::Pos2;
+use egui::Rect;
+use egui::Stroke;
+use egui::Vec2;
 
 /// The base ring is the ladder's anchor and the two dimensions scale TOGETHER. A ring that
 /// grew a step in one dimension only is not a bigger ring, it is a different design — the

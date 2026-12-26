@@ -90,7 +90,7 @@ fn wcag_4_1_2_tree_updates_carry_changed_state_and_values() {
 
 #[test]
 fn wcag_4_1_2_advertised_set_value_actions_change_kit_controls() {
-    use egui::accesskit::{Action, ActionData, ActionRequest};
+    use accesskit::{Action, ActionData, ActionRequest};
 
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
@@ -220,11 +220,11 @@ fn wcag_4_1_2_contract_refuses_a_vacuous_roster() {
 
 #[test]
 fn wcag_4_1_3_contract_rejects_missing_semantics_and_a_static_message() {
-    use egui::accesskit::Live;
+    use accesskit::Live;
 
     let mut incomplete = Node::new(Role::Status);
     incomplete.set_label("Saved");
-    incomplete.add_action(egui::accesskit::Action::Focus);
+    incomplete.add_action(accesskit::Action::Focus);
     let incomplete = synthetic_tree(vec![incomplete]);
     let faults = status_message_faults(&incomplete, &[ExpectedStatusMessage::polite("Saved")]);
     assert!(
@@ -903,7 +903,7 @@ fn wcag_2_4_3_focus_order_specimen_drives_tab_and_shift_tab_to_exact_accesskit_n
     for (tree, id) in forward.iter().zip(ids) {
         assert_eq!(
             tree.focus,
-            egui::accesskit::NodeId(id.value()),
+            accesskit::NodeId(id.value()),
             "the focused AccessKit node must be this rendered Kit response"
         );
     }
@@ -916,7 +916,7 @@ fn wcag_2_4_3_focus_order_specimen_drives_tab_and_shift_tab_to_exact_accesskit_n
             .unwrap_or("<unnamed>");
         assert_eq!(
             tree.focus,
-            egui::accesskit::NodeId(id.value()),
+            accesskit::NodeId(id.value()),
             "Shift+Tab must land on the exact preceding rendered Kit response; it reached {focused_name:?}"
         );
     }
@@ -1308,29 +1308,31 @@ fn phone_screen() -> egui::Rect {
 
 #[test]
 fn edge_arithmetic_and_half_point_slack_are_exact() {
-    let screen = egui::Rect::from_min_max(egui::pos2(10.0, 20.0), egui::pos2(110.0, 120.0));
-    let all_edges = egui::Rect::from_min_max(egui::pos2(8.0, 15.0), egui::pos2(115.0, 125.0));
+    let rect = |x: f32, y: f32, right: f32, bottom: f32| {
+        logical(egui::Rect::from_min_max(
+            egui::pos2(x, y),
+            egui::pos2(right, bottom),
+        ))
+    };
+    let screen = rect(10.0, 20.0, 110.0, 120.0);
+    let all_edges = rect(8.0, 15.0, 115.0, 125.0);
     assert_eq!(
         edge_spills(all_edges, screen),
         vec![("left", 2.0), ("top", 5.0), ("right", 5.0), ("bottom", 5.0)]
     );
 
-    let exact_slack = egui::Rect::from_min_max(egui::pos2(9.5, 20.0), egui::pos2(110.0, 120.0));
+    let exact_slack = rect(9.5, 20.0, 110.0, 120.0);
     assert!(edge_spills(exact_slack, screen).is_empty());
-    let past_slack = egui::Rect::from_min_max(egui::pos2(9.49, 20.0), egui::pos2(110.0, 120.0));
+    let past_slack = rect(9.49, 20.0, 110.0, 120.0);
     assert_eq!(edge_spills(past_slack, screen).len(), 1);
 
-    assert!(!overlaps_meaningfully(egui::Rect::from_min_size(
-        egui::Pos2::ZERO,
-        egui::vec2(FIT_SLACK, 4.0),
-    )));
-    assert!(!overlaps_meaningfully(egui::Rect::from_min_size(
-        egui::Pos2::ZERO,
-        egui::vec2(4.0, FIT_SLACK),
-    )));
-    assert!(overlaps_meaningfully(egui::Rect::from_min_size(
-        egui::Pos2::ZERO,
-        egui::vec2(FIT_SLACK + 0.01, FIT_SLACK + 0.01),
+    assert!(!overlaps_meaningfully(rect(0.0, 0.0, FIT_SLACK, 4.0)));
+    assert!(!overlaps_meaningfully(rect(0.0, 0.0, 4.0, FIT_SLACK)));
+    assert!(overlaps_meaningfully(rect(
+        0.0,
+        0.0,
+        FIT_SLACK + 0.01,
+        FIT_SLACK + 0.01
     )));
 }
 
@@ -1533,10 +1535,9 @@ fn a_label_wider_than_the_phone_fails_and_the_message_carries_its_text() {
         faults[0].contains(LONG_VALUE) && faults[0].contains("past the right"),
         "the message must quote the label and name the edge it crossed: {faults:#?}"
     );
-    // The rect itself, in egui's own spelling, so the row can be found without re-running
-    // the page: `[[75.6 52.0] - [550.3 68.0]]`.
+    // The rect itself, so the row can be found without re-running the page.
     assert!(
-        faults[0].contains("[[75.6 52.0] - "),
+        faults[0].contains("x: 75.59375, y: 52.0"),
         "the message must carry the rect the text occupies: {faults:#?}"
     );
 
@@ -1644,17 +1645,17 @@ fn synthetic_tree(nodes: Vec<Node>) -> TreeUpdate {
         nodes: nodes
             .into_iter()
             .enumerate()
-            .map(|(index, node)| (egui::accesskit::NodeId(index as u64), node))
+            .map(|(index, node)| (accesskit::NodeId(index as u64), node))
             .collect(),
         tree: None,
-        focus: egui::accesskit::NodeId(0),
+        focus: accesskit::NodeId(0),
     }
 }
 
 fn target_node(name: &str, role: Role, x: f32, y: f32, width: f32, height: f32) -> Node {
     let mut node = Node::new(role);
     node.set_label(name);
-    node.set_bounds(egui::accesskit::Rect {
+    node.set_bounds(accesskit::Rect {
         x0: f64::from(x),
         y0: f64::from(y),
         x1: f64::from(x + width),
@@ -1867,7 +1868,7 @@ fn a_declared_painted_line_is_a_label_in_the_tree_not_a_control() {
     );
     let rect = rect_of(node).expect("and must carry the bounds the sweep judges");
     assert!(
-        rect.right() > phone_screen().right() && rect.height() > 0.0,
+        rect.right() > phone_screen().right() && rect.height > 0.0,
         "the declared bounds are the TEXT's own, not the clip's — a line amputated by a clip \
          rect must still say where it wanted to be: {rect:?}"
     );
@@ -1930,7 +1931,7 @@ fn a_line_with_nothing_to_read_declares_nothing() {
         .nodes
         .iter()
         .map(|(_, node)| node)
-        .filter(|node| rect_of(node) == Some(BLANK))
+        .filter(|node| rect_of(node) == Some(logical(BLANK)))
         .collect();
     assert!(
         at_blank.is_empty(),
@@ -1951,7 +1952,7 @@ fn a_line_with_nothing_to_read_declares_nothing() {
         spoken
             .nodes
             .iter()
-            .any(|(_, node)| rect_of(node) == Some(BLANK)),
+            .any(|(_, node)| rect_of(node) == Some(logical(BLANK))),
         "the same call with words in it must land a node, or this test proves nothing"
     );
 }
@@ -2399,7 +2400,7 @@ fn a_blocked_combo_preserves_its_role_name_reason_and_keyboard_focus() {
         .iter()
         .find(|(_, node)| node.label() == Some("Class"))
         .unwrap();
-    assert_eq!(node.role(), egui::accesskit::Role::ComboBox);
+    assert_eq!(node.role(), accesskit::Role::ComboBox);
     assert!(node.is_disabled());
     assert_eq!(
         node.description(),
@@ -2446,10 +2447,10 @@ fn code_and_title_editors_keep_their_named_text_roles() {
         );
     });
     for (label, role) in [
-        ("Python source", egui::accesskit::Role::MultilineTextInput),
-        ("Study title", egui::accesskit::Role::TextInput),
-        ("Description", egui::accesskit::Role::MultilineTextInput),
-        ("Parameter", egui::accesskit::Role::TextInput),
+        ("Python source", accesskit::Role::MultilineTextInput),
+        ("Study title", accesskit::Role::TextInput),
+        ("Description", accesskit::Role::MultilineTextInput),
+        ("Parameter", accesskit::Role::TextInput),
     ] {
         let node = tree
             .nodes
@@ -2491,7 +2492,7 @@ fn is_focus_reachable_excludes_only_the_boundless_ambient_sentinel() {
     // ratchet's own prose predicts for an already-focused control — no re-advertised Focus
     // action, since requesting focus on what already holds it is a no-op.
     let mut focused_without_action = Node::new(Role::Unknown);
-    focused_without_action.set_bounds(egui::accesskit::Rect {
+    focused_without_action.set_bounds(accesskit::Rect {
         x0: 10.0,
         y0: 10.0,
         x1: 50.0,
@@ -2512,7 +2513,7 @@ fn is_focus_reachable_excludes_only_the_boundless_ambient_sentinel() {
     // A real pre-interact stop: advertises the Focus action but is NOT this frame's current
     // focus (the frame focused something else, or nothing).
     let mut pre_stop = Node::new(Role::Unknown);
-    pre_stop.set_bounds(egui::accesskit::Rect {
+    pre_stop.set_bounds(accesskit::Rect {
         x0: 0.0,
         y0: 0.0,
         x1: 700.0,
@@ -2536,7 +2537,7 @@ fn is_focus_reachable_excludes_only_the_boundless_ambient_sentinel() {
     // but neither the current focus nor an advertised Focus action — an ordinary painted
     // node nobody can Tab to. Bounds alone must never be enough.
     let mut ordinary = Node::new(Role::Label);
-    ordinary.set_bounds(egui::accesskit::Rect {
+    ordinary.set_bounds(accesskit::Rect {
         x0: 5.0,
         y0: 5.0,
         x1: 100.0,

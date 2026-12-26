@@ -1,4 +1,7 @@
 use super::*;
+use crate::components::labels::A11y;
+use crate::components::labels::Id;
+use crate::components::labels::Placeholder;
 
 fn frame(ctx: &egui::Context, events: Vec<egui::Event>, mut show: impl FnMut(&mut egui::Ui)) {
     let _ = ctx.run(

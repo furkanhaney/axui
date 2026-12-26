@@ -158,6 +158,7 @@ impl Shows for Adopted {
         let mut gone = self.gone.lock().unwrap_or_else(PoisonError::into_inner);
         gone.push(id);
     }
+    #[cfg(feature = "egui")]
     fn shown(&self) {}
 }
 

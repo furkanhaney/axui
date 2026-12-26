@@ -8,14 +8,13 @@
 //! builds its own [`FileIcon`] for those and asks this table for the rest.
 
 use std::path::Path;
-use std::sync::Arc;
 
-use egui::{Align2, Color32, FontFamily, FontId, Painter, Rect, Vec2};
-
-use crate::design::icons::{draw_icon, no_icons, Icon};
+use crate::design::icons::Icon;
+use crate::design::palette::Color32;
 use crate::design::palette::Palette;
-use crate::design::typography::ATLAS_PRIMARY_SEMIBOLD;
 use crate::surface::Ink;
+#[cfg(feature = "egui")]
+mod drawn;
 
 /// What is drawn: a line icon, or a badge of one to three letters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,12 +209,6 @@ impl FileIcon {
         self.tone.color(palette)
     }
 
-    /// Draw the mark centred in `rect`, sized to its shorter side. Like
-    /// every icon it draws nothing in the no-icons harness mode.
-    pub fn paint(self, painter: &Painter, rect: Rect, palette: &Palette) {
-        self.paint_in(painter, rect, self.color(palette));
-    }
-
     /// How large a badge's letters are in a slot of size 1. Three letters need
     /// a smaller face to stay inside it.
     pub(crate) fn badge_scale(text: &str) -> f32 {
@@ -223,31 +216,6 @@ impl FileIcon {
             0.42
         } else {
             0.55
-        }
-    }
-
-    /// Draw in a given color: greyed for a dimmed row, say.
-    pub fn paint_in(self, painter: &Painter, rect: Rect, color: Color32) {
-        let side = rect.width().min(rect.height());
-        let square = Rect::from_center_size(rect.center(), Vec2::splat(side));
-        match self.mark {
-            FileMark::Icon(icon) => draw_icon(painter, square, icon, color),
-            FileMark::Badge(text) => {
-                if no_icons() {
-                    return;
-                }
-                let scale = Self::badge_scale(text);
-                painter.text(
-                    square.center(),
-                    Align2::CENTER_CENTER,
-                    text,
-                    FontId::new(
-                        side * scale,
-                        FontFamily::Name(Arc::<str>::from(ATLAS_PRIMARY_SEMIBOLD)),
-                    ),
-                    color,
-                );
-            }
         }
     }
 }

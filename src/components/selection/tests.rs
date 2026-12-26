@@ -1,6 +1,9 @@
 //! The selection law, exercised per command, plus the marquee's set arithmetic.
 
 use super::*;
+use egui::Pos2;
+use egui::Rect;
+use egui::Vec2;
 
 fn order() -> Vec<u32> {
     vec![10, 20, 30, 40, 50]

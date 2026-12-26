@@ -1,4 +1,10 @@
 use super::*;
+use crate::design::typography::Token;
+use egui::Pos2;
+use egui::Rect;
+use egui::Sense;
+use egui::TextureId;
+use egui::Vec2;
 
 fn raw_input(width: f32, height: f32) -> egui::RawInput {
     egui::RawInput {
