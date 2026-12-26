@@ -406,6 +406,44 @@ const DARK_OVERSTAGE_BUTTON: Color32 = Color32::from_gray(0x20);
 const DARK_OVERSTAGE_BUTTON_HOVER: Color32 = Color32::from_gray(0x30);
 const DARK_OVERSTAGE_RING: Color32 = Color32::from_gray(0x42);
 
+/// Deterministic per-instance accent off a CLASS color, for telling apart same-class
+/// instances that legitimately share one base hue (e.g. two entities both labeled "red
+/// blood cell", one occluding the other). `index` 0 always returns `base` unchanged — the
+/// first/only instance of a class never shifts, so a lone-instance class is pixel-identical
+/// to before this existed. Every other index nudges HSV value (brightness) and saturation
+/// within a small **±10% band**, so the class hue stays the dominant, obvious signal and
+/// only a subtle lightness/richness difference separates instances. The per-index offset
+/// is spread via the golden-ratio conjugate (irrational step) so consecutive indices don't
+/// alias onto similar shifts the way `index / N` would for small `N`.
+///
+/// Deterministic and pure: same `(base, index)` always returns the same color; no randomness,
+/// no global state.
+pub fn instance_accent(base: Color32, index: usize) -> Color32 {
+    if index == 0 {
+        return base;
+    }
+    const BAND: f32 = 0.10; // ±10%
+    const GOLDEN_CONJUGATE: f32 = 0.618_034;
+    // fract(index * φ⁻¹) is well-spread in [0,1) for consecutive indices (low-discrepancy).
+    let t = (index as f32 * GOLDEN_CONJUGATE).fract();
+    let delta = (t - 0.5) * 2.0 * BAND; // in [-BAND, +BAND]
+    let parts = [base.r(), base.g(), base.b()].map(linear);
+    let value = parts.into_iter().fold(0.0, f32::max);
+    let least = parts.into_iter().fold(1.0, f32::min);
+    let span = value - least;
+    let saturation = if value > 0.0 { span / value } else { 0.0 };
+    let to = (value + delta).clamp(0.0, 1.0);
+    let full = (saturation + delta * 0.5).clamp(0.0, 1.0); // half-strength on saturation
+                                                           // How far each part stands below the strongest, from 0 to 1: that is the hue.
+                                                           // A grey has none, and is counted as a red.
+    let below = match span > 0.0 {
+        true => parts.map(|part| (value - part) / span),
+        false => [0.0, 1.0, 1.0],
+    };
+    let [r, g, b] = below.map(|below| encoded(to * (1.0 - full * below)));
+    Color32::from_rgb(r, g, b)
+}
+
 /// The stage backdrop for an explicit theme id.
 pub fn stage_bg_for(theme: u8) -> Color32 {
     if palette(theme).is_light {

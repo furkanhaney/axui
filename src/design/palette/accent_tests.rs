@@ -1,6 +1,4 @@
-#[cfg(feature = "egui")]
 use super::instance_accent;
-#[cfg(feature = "egui")]
 use egui::Color32;
 
 #[test]
@@ -16,7 +14,6 @@ fn deterministic_same_input_same_output() {
     assert_eq!(instance_accent(base, 7), instance_accent(base, 7));
 }
 
-#[cfg(feature = "egui")]
 #[test]
 fn bounded_deviation_from_the_class_color() {
     let base = Color32::from_rgb(0x80, 0x40, 0x40);
@@ -55,7 +52,6 @@ fn distinct_indices_mostly_separate() {
 /// `BAND`/`GOLDEN_CONJUGATE` literals or from a value read off `instance_accent`'s output. Hue
 /// is left untouched by construction (only `v`/`s` are perturbed), matching the "hue is
 /// untouched" comment on `bounded_deviation_from_the_class_color`.
-#[cfg(feature = "egui")]
 #[test]
 fn deviation_matches_the_published_band_and_golden_ratio_closed_form() {
     let band: f64 = 0.10; // the doc comment's "small ±10% band" on value
@@ -89,6 +85,31 @@ fn deviation_matches_the_published_band_and_golden_ratio_closed_form() {
                  (the half-strength-on-saturation formula drifted)",
                 actual_hsva.s
             );
+        }
+    }
+}
+
+/// The same as egui's own arithmetic, greys and black included.
+#[test]
+fn it_is_what_egui_would_make() {
+    for base in [
+        [0x80, 0x40, 0x40],
+        [0x40, 0x90, 0xc0],
+        [0x60; 3],
+        [0; 3],
+        [255; 3],
+        [5, 0, 200],
+    ] {
+        let base = Color32::from_rgb(base[0], base[1], base[2]);
+        for index in 1..40 {
+            let delta = ((index as f32 * 0.618_034).fract() - 0.5) * 0.2;
+            let mut hsva = egui::ecolor::Hsva::from(base);
+            hsva.v = (hsva.v + delta).clamp(0.0, 1.0);
+            hsva.s = (hsva.s + delta * 0.5).clamp(0.0, 1.0);
+            let own = instance_accent(base, index).to_array();
+            let theirs = Color32::from(hsva).to_array();
+            let near = own.iter().zip(theirs).all(|(a, b)| a.abs_diff(b) <= 1);
+            assert!(near, "{base:?} {index}: {own:?} against {theirs:?}");
         }
     }
 }

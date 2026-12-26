@@ -1,6 +1,5 @@
 //! What of `palette` is drawn with egui, for apps written to egui itself.
 use super::*;
-use egui::Color32;
 use std::sync::OnceLock;
 
 impl SystemThemes {
@@ -140,33 +139,6 @@ pub fn visuals(theme: u8) -> egui::Visuals {
     visuals.selection.stroke = egui::Stroke::new(1.0, p.accent);
     scene_palette::apply(&mut visuals);
     visuals
-}
-
-/// Deterministic per-instance accent off a CLASS color, for telling apart same-class
-/// instances that legitimately share one base hue (e.g. two entities both labeled "red
-/// blood cell", one occluding the other). `index` 0 always returns `base` unchanged — the
-/// first/only instance of a class never shifts, so a lone-instance class is pixel-identical
-/// to before this existed. Every other index nudges HSV value (brightness) and saturation
-/// within a small **±10% band**, so the class hue stays the dominant, obvious signal and
-/// only a subtle lightness/richness difference separates instances. The per-index offset
-/// is spread via the golden-ratio conjugate (irrational step) so consecutive indices don't
-/// alias onto similar shifts the way `index / N` would for small `N`.
-///
-/// Deterministic and pure: same `(base, index)` always returns the same color; no randomness,
-/// no global state.
-pub fn instance_accent(base: Color32, index: usize) -> Color32 {
-    if index == 0 {
-        return base;
-    }
-    const BAND: f32 = 0.10; // ±10%
-    const GOLDEN_CONJUGATE: f32 = 0.618_034;
-    // fract(index * φ⁻¹) is well-spread in [0,1) for consecutive indices (low-discrepancy).
-    let t = (index as f32 * GOLDEN_CONJUGATE).fract();
-    let delta = (t - 0.5) * 2.0 * BAND; // in [-BAND, +BAND]
-    let mut hsva = egui::ecolor::Hsva::from(base);
-    hsva.v = (hsva.v + delta).clamp(0.0, 1.0);
-    hsva.s = (hsva.s + delta * 0.5).clamp(0.0, 1.0); // half-strength on saturation
-    Color32::from(hsva)
 }
 
 #[cfg(target_os = "linux")]
