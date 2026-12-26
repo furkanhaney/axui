@@ -1,173 +1,171 @@
-use egui::Ui;
-
-use crate::components as kit;
-use crate::components::labels::{Primary, Secondary};
+use crate::app::hosted::Ui;
 use crate::design::icons::Icon;
+use crate::design::typography::Token;
+use crate::gallery::Run::Part;
 use crate::gallery::{Example, Group, Page, State};
+use crate::surface::{Grid, Readout, Rect, Surface, Tile, Tone};
 
 pub(super) const PAGE: Page = Page {
     id: "buttons",
     title: "Buttons",
     group: Group::Actions,
     icon: Icon::Complete,
-    summary: "The 40-point capsule buttons for a surface's decisions. One primary per \
-              surface, for the action the surface exists for; secondary for the way out. \
-              Where both appear together, use dialog_footer: it owns their order and widths.",
+    summary: "The 40-point capsules for a page's decisions. One primary per \
+              page, for the action it exists for; `button` for the way out. \
+              Where both appear together, use `footer`: it owns their order and widths.",
     api: &[
+        "Ui::primary",
+        "Ui::primary_unless",
+        "Ui::button",
+        "Ui::footer",
+        "components::DialogFooter",
+        "surface::Surface",
+        "surface::Grid",
+        "surface::Tile",
+        "surface::Tone",
+        "surface::Readout",
+    ],
+    egui: &[
         "components::button_primary",
         "components::button_secondary",
         "components::dialog_footer",
-        "components::DialogFooter",
-        "surface::Grid",
-        "surface::Tile",
-        "surface::Readout",
-        "surface::Surface",
     ],
     accessibility: &[
         "The visible label is the accessible name, so it must say the action on its \
          own: \"Publish\", not \"OK\".",
         "Tab reaches each button and draws the shared focus ring; Enter and Space press it.",
+        "A button that refuses stays where it is, can be reached, and says why.",
     ],
     playground: Some(playground),
     examples: &[
-        #[cfg(feature = "app")]
-        Example {
-            id: "tiles",
-            title: "A readout and two tiles",
-            about:
-                "Share logical bounds, labels and actions between a desktop page and a framebuffer.",
-            run: tiles,
-        },
         Example {
             id: "pair",
             title: "Primary and secondary",
             about: "Fixed widths, for a row you lay out yourself.",
-            run: pair,
+            run: Part(pair),
+        },
+        Example {
+            id: "refused",
+            title: "A button that says why not",
+            about: "`primary_unless` takes the reason; without one it is pressed as usual.",
+            run: Part(refused),
         },
         Example {
             id: "footer",
-            title: "Dialog footer",
+            title: "The foot of a form",
             about: "Right-aligned, widths derived from the labels. Prefer this for Save/Cancel.",
-            run: footer,
+            run: Part(footer),
+        },
+        Example {
+            id: "tiles",
+            title: "A readout and tiles",
+            about: "Placed by the page and sized by it, as on a calculator. MosaicOS draws \
+                    the same ones without a desktop.",
+            run: Part(tiles),
         },
     ],
     source: include_str!("buttons.rs"),
 };
 
 // example: pair
-fn pair(ui: &mut Ui, state: &mut State) {
-    let presses = state.number("presses", 0.0);
-    ui.horizontal(|ui| {
-        if kit::button_primary(ui, 140.0, "Publish").clicked() {
-            *presses += 1.0;
+fn pair(ui: &mut Ui<'_>, state: &mut State) {
+    let presses = state.count("presses", 0);
+    ui.row(|ui| {
+        if ui.primary(140.0, "Publish") {
+            *presses += 1;
         }
-        kit::button_secondary(ui, 140.0, "Discard");
+        if ui.button(140.0, "Start over") {
+            *presses = 0;
+        }
     });
-    ui.label(format!("Published {presses} times"));
+    ui.text(Token::Metadata, format!("Published {presses} times"));
+}
+// end
+
+// example: refused
+fn refused(ui: &mut Ui<'_>, state: &mut State) {
+    let name = state.text("refused");
+    ui.entry(240.0, name, "Project name", "Project name");
+    let why = name.is_empty().then_some("Give the project a name first");
+    if ui.primary_unless(why, 140.0, "Create") {
+        name.clear();
+    }
 }
 // end
 
 // example: footer
-fn footer(ui: &mut Ui, state: &mut State) {
+fn footer(ui: &mut Ui<'_>, state: &mut State) {
     let said = state.text("footer said");
-    let footer = kit::dialog_footer(ui, Secondary("Cancel"), Primary("Save changes"));
+    let footer = ui.footer("Cancel", "Save changes");
     if footer.primary_clicked {
         *said = "Saved".into();
     }
     if footer.secondary_clicked {
         *said = "Cancelled".into();
     }
-    ui.label(said.as_str());
+    ui.text(Token::Metadata, said.as_str());
 }
 // end
 
-fn playground(ui: &mut Ui, state: &mut State) {
-    use crate::components::labels::{A11y, Placeholder};
-    ui.horizontal(|ui| {
-        ui.label("Label");
-        kit::text_field(
-            ui,
-            state.text("label"),
-            200.0,
-            A11y("Label"),
-            Placeholder("Publish"),
-        );
-        ui.add_space(12.0);
-        kit::slider(
-            ui,
-            A11y("Width"),
-            state.number("width", 140.0),
-            80.0..=320.0,
-            "pt",
-        );
-    });
-    ui.horizontal(|ui| {
-        let primary = state.flag("secondary");
-        if kit::band_chip(ui, "Primary", !*primary) {
-            *primary = false;
-        }
-        if kit::band_chip(ui, "Secondary", *primary) {
-            *primary = true;
-        }
-    });
-    ui.add_space(12.0);
-    let label = match state.text("label").as_str() {
-        "" => "Publish".to_owned(),
-        text => text.to_owned(),
-    };
-    let width = *state.number("width", 140.0) as f32;
-    if *state.flag("secondary") {
-        kit::button_secondary(ui, width, &label);
-    } else {
-        kit::button_primary(ui, width, &label);
-    }
-}
-
-#[cfg(feature = "app")]
 // example: tiles
-fn tiles(ui: &mut Ui, state: &mut State) {
-    use crate::surface::{Grid, Readout, Rect, Surface, Tile, Tone};
-    let count = state.number("tiles", 0.);
-    let at = ui.next_widget_position();
-    let mut ui = crate::app::hosted::Ui::from(ui);
-    let area = ui.bounds();
+fn tiles(ui: &mut Ui<'_>, state: &mut State) {
+    let count = state.whole("tiles", 0);
+    let room = ui.claim(320.0, 120.0);
     let line = Rect {
-        x: at.x,
-        y: at.y,
-        width: area.width.min(320.),
-        height: 56.,
+        height: 56.0,
+        ..room
     };
-    ui.readout(
-        line,
-        Readout {
-            name: "Count",
-            value: &count.to_string(),
-            inset: 12.,
-            radius: 12.,
-            font_size: 22.,
-            min_font_size: 14.,
-        },
-    );
+    let shown = Readout {
+        name: "Count",
+        value: &count.to_string(),
+        inset: 12.0,
+        radius: 12.0,
+        font_size: 22.0,
+        min_font_size: 14.0,
+    };
+    ui.readout(line, shown);
     let grid = Grid {
         bounds: Rect {
-            y: line.y + 64.,
+            y: line.y + 64.0,
             ..line
         },
         columns: 2,
         rows: 1,
-        gap: 8.,
+        gap: 8.0,
     };
-    for (i, label) in ["−", "+"].into_iter().enumerate() {
+    for (i, (label, step)) in [("−", -1), ("+", 1)].into_iter().enumerate() {
         let tile = Tile {
             label,
             tone: Tone::Accent,
-            radius: 12.,
-            font_size: 22.,
+            radius: 12.0,
+            font_size: 22.0,
             selected: false,
         };
         if ui.tile(grid.cell(i, 0), tile) {
-            *count += if i == 0 { -1. } else { 1. };
+            *count += step;
         }
     }
 }
 // end
+
+fn playground(ui: &mut Ui<'_>, state: &mut State) {
+    ui.row(|ui| {
+        ui.entry(200.0, state.text("label"), "Label", "Publish");
+        let secondary = state.flag("secondary");
+        let kinds = [("Primary", !*secondary), ("Secondary", *secondary)];
+        if let Some(chosen) = ui.segments(&kinds) {
+            *secondary = chosen == 1;
+        }
+    });
+    ui.number("Width", state.whole("width", 140), 80..=320, "pt");
+    let label = match state.text("label").as_str() {
+        "" => "Publish".to_owned(),
+        text => text.to_owned(),
+    };
+    let width = *state.whole("width", 140) as f32;
+    if *state.flag("secondary") {
+        ui.button(width, &label);
+    } else {
+        ui.primary(width, &label);
+    }
+}

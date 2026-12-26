@@ -1,8 +1,7 @@
-use egui::Ui;
-
-use crate::components as kit;
-use crate::components::labels::{A11y, ClearLabel, Placeholder};
+use crate::app::hosted::{Document, Entry, Find, Ui};
 use crate::design::icons::Icon;
+use crate::design::typography::Token;
+use crate::gallery::Run::Part;
 use crate::gallery::{Example, Group, Page, State};
 
 pub(super) const PAGE: Page = Page {
@@ -10,10 +9,27 @@ pub(super) const PAGE: Page = Page {
     title: "Text fields",
     group: Group::Inputs,
     icon: Icon::TextDoc,
-    summary: "Single-line inputs in one capsule shape, 30 pt high, so they sit on a \
-              control row beside chips and band controls. Pick by content: plain text, \
-              a secret, a search, or code.",
+    summary: "Fields of one line share one capsule, 30 pt high, so they sit in a \
+              row beside chips. `entry` is the plain one; `enter` takes an `Entry` that says \
+              more: a password, code, several lines. `find` is a search. `document` is \
+              a whole text to write in, and `code` one with colors.",
     api: &[
+        "Ui::entry",
+        "Ui::enter",
+        "app::hosted::Entry",
+        "app::hosted::FieldResponse",
+        "Ui::field",
+        "Ui::search",
+        "Ui::find",
+        "app::hosted::Find",
+        "Ui::document",
+        "Ui::code",
+        "app::hosted::Document",
+        "app::hosted::Caret",
+        "app::hosted::Colours",
+        "Ui::wheel_sizes",
+    ],
+    egui: &[
         "components::text_field",
         "components::password_field",
         "components::search_field",
@@ -23,83 +39,103 @@ pub(super) const PAGE: Page = Page {
         "components::title_field_at",
     ],
     accessibility: &[
-        "Every field takes an accessible name separate from its placeholder: the \
-         placeholder disappears once someone types.",
+        "Every field takes a name separate from its hint: the \
+         hint disappears once someone types.",
         "Search's clear button has its own name, so a listener knows which control they are on.",
+        "Tab types a tab in a document; Ctrl+Tab leaves it.",
     ],
     playground: None,
     examples: &[
         Example {
             id: "plain",
             title: "Text",
-            about: "The plain form field.",
-            run: plain,
+            about: "The answer says whether it changed, and when Enter was pressed or the \
+                    person left it.",
+            run: Part(plain),
         },
         Example {
             id: "secret",
             title: "Password",
-            about: "Masked, same shell, same focus ring.",
-            run: secret,
+            about: "Hidden, and no copy of it is kept to undo with.",
+            run: Part(secret),
         },
         Example {
             id: "search",
             title: "Search",
-            about: "A magnifier and a clear button once there is a query.",
-            run: search,
+            about: "A magnifier, and a clear button once there is something to clear.",
+            run: Part(search),
         },
         Example {
-            id: "mono",
-            title: "Monospace",
-            about: "Identifiers and short code: Enter finishes, Tab moves on.",
-            run: mono,
+            id: "code_name",
+            title: "Letters of one width",
+            about: "For identifiers and short code.",
+            run: Part(code_name),
+        },
+        Example {
+            id: "lines",
+            title: "Several lines",
+            about: "Enter starts a new one.",
+            run: Part(lines),
+        },
+        Example {
+            id: "document",
+            title: "A whole text",
+            about: "Your state keeps the text and the caret.",
+            run: Part(document),
         },
     ],
     source: include_str!("text_fields.rs"),
 };
 
 // example: plain
-fn plain(ui: &mut Ui, state: &mut State) {
-    let name = state.text("name");
-    kit::text_field(
-        ui,
-        name,
-        260.0,
-        A11y("Project name"),
-        Placeholder("Project name"),
-    );
+fn plain(ui: &mut Ui<'_>, state: &mut State) {
+    let field = ui.entry(260.0, state.text("name"), "Project name", "Project name");
+    if field.submitted {
+        *state.count("named", 0) += 1;
+    }
+    let named = *state.count("named", 0);
+    ui.text(Token::Metadata, format!("Enter was pressed {named} times"));
 }
 // end
 
 // example: secret
-fn secret(ui: &mut Ui, state: &mut State) {
-    let token = state.text("token");
-    kit::password_field(
-        ui,
-        token,
-        260.0,
-        A11y("Access token"),
-        Placeholder("Access token"),
-    );
+fn secret(ui: &mut Ui<'_>, state: &mut State) {
+    let entry = Entry::new("Access token", 260.0).hint("Access token");
+    ui.enter(entry.secret(), state.text("token"));
 }
 // end
 
 // example: search
-fn search(ui: &mut Ui, state: &mut State) {
-    let query = state.text("query");
-    kit::search_field(
-        ui,
-        query,
-        320.0,
-        A11y("Search apps"),
-        ClearLabel("Clear search"),
-        Placeholder("Search apps"),
-    );
+fn search(ui: &mut Ui<'_>, state: &mut State) {
+    let find = Find {
+        hint: "Search apps",
+        ..Find::new("Search apps")
+    };
+    ui.find(320.0, find, state.text("query"));
 }
 // end
 
-// example: mono
-fn mono(ui: &mut Ui, state: &mut State) {
-    let id = state.text("app id");
-    kit::monospace_field(ui, id, 320.0, A11y("App id"), Placeholder("io.example.App"));
+// example: code_name
+fn code_name(ui: &mut Ui<'_>, state: &mut State) {
+    let entry = Entry::new("App id", 320.0).hint("io.example.App");
+    ui.enter(entry.mono(), state.text("app id"));
+}
+// end
+
+// example: lines
+fn lines(ui: &mut Ui<'_>, state: &mut State) {
+    let entry = Entry::new("Message", 420.0).hint("What happened?");
+    ui.enter(entry.lines(4), state.text("message"));
+}
+// end
+
+// example: document
+fn document(ui: &mut Ui<'_>, state: &mut State) {
+    let (text, caret) = state.document("poem", "Roses are red,\nviolets are blue.\n");
+    let width = ui.width();
+    ui.region(width, 140.0, |ui| {
+        ui.document(Document::new("poem", "Poem", 14.0).wrap(true), text, caret);
+    });
+    ui.text(Token::Metadata, format!("At letter {}", caret.at));
 }
 // end

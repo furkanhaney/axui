@@ -750,3 +750,12 @@ fn what_is_in_a_bar_stands_apart() {
     assert_eq!(gap("Add", "Copy"), 8.0);
     assert_eq!(gap("Copy", "Reload"), 21.0);
 }
+
+/// The gallery holds an example of every part, and all of them draw here too.
+#[cfg(feature = "gallery")]
+#[test]
+fn every_page_of_the_gallery_draws() {
+    let mut bench = Bench::new();
+    bench.size = (1200.0, 900.0);
+    crate::gallery::tests::draw_everything(|app| bench.frame(&[], |ctx| app.frame(ctx)));
+}

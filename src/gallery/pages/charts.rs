@@ -1,8 +1,8 @@
-use egui::Ui;
-
-use crate::components as kit;
+use crate::app::hosted::Ui;
 use crate::components::chart::{ChartSpec, Series};
 use crate::design::icons::Icon;
+use crate::design::typography::Token;
+use crate::gallery::Run::Part;
 use crate::gallery::{Example, Group, Page, State};
 use crate::surface::{Ink, Role};
 
@@ -13,59 +13,55 @@ pub(super) const PAGE: Page = Page {
     icon: Icon::Pulse,
     summary: "Time-series charts on one shared grid: opaque stacked bands or plain \
               overlaid lines, with nice axes, a legend from two series up, and a \
-              crosshair and tooltip on hover. Colours come from a fixed, colourblind-checked \
+              crosshair and tooltip on hover. Colors come from a fixed, colorblind-checked \
               palette of eight; the caller supplies the samples and the x-axis wording.",
     api: &[
-        "components::chart::lines",
-        "components::chart::stacked_area",
-        "components::chart::categorical",
-        "components::chart::CATEGORICAL_DARK",
-        "components::chart::CATEGORICAL_LIGHT",
-        "components::chart::CATEGORICAL_SLOTS",
-        "components::chart::Series",
+        "Ui::chart",
+        "app::hosted::Charted",
         "components::chart::ChartSpec",
-        "components::chart::ChartResponse",
-        "components::chart::Mode",
-        "components::chart::SAMPLES",
+        "components::chart::Series",
+        "surface::Role::Series",
+        "components::chart::CATEGORICAL_SLOTS",
     ],
+    egui: &["components::chart::lines","components::chart::stacked_area","components::chart::categorical","components::chart::CATEGORICAL_DARK","components::chart::CATEGORICAL_LIGHT","components::chart::ChartResponse","components::chart::Mode","components::chart::SAMPLES"],
     accessibility: &[
         "The whole chart has one accessible name, taken from `accessible_name`; series are not announced individually.",
-        "From two series up a legend names every series, so identity never rests on colour alone; the tooltip names them again with their values.",
-        "The palette is validated for colour-vision deficiency: neighbouring slots stay apart under protan, deutan and tritan simulation.",
+        "From two series up a legend names every series, so identity never rests on color alone; the tooltip names them again with their values.",
+        "The palette is validated for color-vision deficiency: neighbouring slots stay apart under protan, deutan and tritan simulation.",
         "Series past the eighth are grey, never a generated hue: fold a long tail into one \"Other\" series.",
-        "`hovered_sample`, `hovered_series` and `hovered_value` let the caller write a readout of its own as well.",
+        "The answer names the sample, the band and its value under the pointer, so the caller can write a readout of its own as well.",
     ],
     playground: None,
     examples: &[
         Example {
             id: "lines",
             title: "Lines",
-            about: "One polyline per series, sharing one y scale. Hover for the crosshair and tooltip.",
-            run: lines,
+            about: "One line per series, sharing one scale. Hover for the crosshair and tooltip.",
+            run: Part(lines),
         },
         Example {
             id: "stacked",
             title: "Stacked area",
             about: "Opaque bands stacked in series order, with a caption; the legend lists the top band first.",
-            run: stacked,
+            run: Part(stacked),
         },
         Example {
             id: "hover",
             title: "Hover readout",
-            about: "The response names the band under the pointer; the words are the caller's.",
-            run: hover,
+            about: "The answer names the band under the pointer; the words are the caller's.",
+            run: Part(hover),
         },
         Example {
             id: "colors",
             title: "Chosen colors",
-            about: "Give a series its own colour, or a fixed palette slot so it keeps its colour when a filter removes its neighbours.",
-            run: colors,
+            about: "Give a series its own ink, or a fixed palette slot so it keeps its color when a filter removes its neighbours.",
+            run: Part(colors),
         },
         Example {
             id: "ticks",
             title: "Chosen ticks",
             about: "Place the x labels yourself: here one per day, centred under the day's band, rather than evenly spaced ones that can name a day twice.",
-            run: ticks,
+            run: Part(ticks),
         },
     ],
     source: include_str!("charts.rs"),
@@ -81,7 +77,7 @@ fn wave(phase: f64, scale: f64) -> Vec<(f64, f64)> {
 }
 
 // example: lines
-fn lines(ui: &mut Ui, _state: &mut State) {
+fn lines(ui: &mut Ui<'_>, _state: &mut State) {
     let cpu = wave(0.0, 20.0);
     let disk = wave(2.0, 12.0);
     let spec = ChartSpec {
@@ -103,12 +99,12 @@ fn lines(ui: &mut Ui, _state: &mut State) {
         compact: false,
         x_ticks: None,
     };
-    kit::chart::lines(ui, 180.0, &spec);
+    ui.chart(180.0, false, &spec);
 }
 // end
 
 // example: stacked
-fn stacked(ui: &mut Ui, _state: &mut State) {
+fn stacked(ui: &mut Ui<'_>, _state: &mut State) {
     let user = wave(0.0, 10.0);
     let system = wave(1.0, 6.0);
     let io = wave(3.0, 4.0);
@@ -136,12 +132,12 @@ fn stacked(ui: &mut Ui, _state: &mut State) {
         compact: false,
         x_ticks: None,
     };
-    kit::chart::stacked_area(ui, 180.0, &spec);
+    ui.chart(180.0, true, &spec);
 }
 // end
 
 // example: hover
-fn hover(ui: &mut Ui, _state: &mut State) {
+fn hover(ui: &mut Ui<'_>, _state: &mut State) {
     let user = wave(0.0, 10.0);
     let system = wave(1.0, 6.0);
     let spec = ChartSpec {
@@ -163,17 +159,17 @@ fn hover(ui: &mut Ui, _state: &mut State) {
         compact: true,
         x_ticks: None,
     };
-    let out = kit::chart::stacked_area(ui, 140.0, &spec);
-    let readout = match (out.hovered_series, out.hovered_value) {
+    let out = ui.chart(140.0, true, &spec);
+    let readout = match (out.series, out.value) {
         (Some(i), Some(v)) => format!("{}: {v:.1}", spec.series[i].id),
         _ => "Point at a band".to_owned(),
     };
-    ui.label(readout);
+    ui.text(Token::Metadata, readout);
 }
 // end
 
 // example: colors
-fn colors(ui: &mut Ui, _state: &mut State) {
+fn colors(ui: &mut Ui<'_>, _state: &mut State) {
     let gold = wave(0.0, 8.0);
     let silver = wave(1.5, 12.0);
     let spec = ChartSpec {
@@ -196,12 +192,12 @@ fn colors(ui: &mut Ui, _state: &mut State) {
         compact: false,
         x_ticks: None,
     };
-    kit::chart::stacked_area(ui, 160.0, &spec);
+    ui.chart(160.0, true, &spec);
 }
 // end
 
 // example: ticks
-fn ticks(ui: &mut Ui, _state: &mut State) {
+fn ticks(ui: &mut Ui<'_>, _state: &mut State) {
     // A value per day, held over the day: day `d` spans `[d, d + 1)`, and a closing
     // sample at the end of the last day gives that day its full width.
     let words = [12.0, 30.0, 34.0, 41.0, 52.0];
@@ -221,6 +217,6 @@ fn ticks(ui: &mut Ui, _state: &mut State) {
         compact: false,
         x_ticks: Some(&middles),
     };
-    kit::chart::stacked_area(ui, 160.0, &spec);
+    ui.chart(160.0, true, &spec);
 }
 // end

@@ -31,15 +31,15 @@ pub const STROKE: f32 = 8.8;
 const DASH: &str = "\u{2014}";
 
 /// The reading above which the arc and its tick turn to danger ink.
-const THRESHOLD: f32 = 0.9;
+pub(crate) const THRESHOLD: f32 = 0.9;
 /// The gap at the bottom of the ring: a quarter turn, so the dial reads as having a start and
 /// an end rather than as a hollow pie.
-const GAP: f32 = std::f32::consts::FRAC_PI_2;
+pub(crate) const GAP: f32 = std::f32::consts::FRAC_PI_2;
 /// Segments in the full track. The fill uses the same density so its end lands on the track.
-const SEGMENTS: usize = 48;
+pub(crate) const SEGMENTS: usize = 48;
 const LABEL_CLEARANCE: f32 = 8.0;
 /// How far below the centre the bound sits, as a multiple of the radius.
-const CAPACITY_OFFSET: f32 = 1.14;
+pub(crate) const CAPACITY_OFFSET: f32 = 1.14;
 /// 1.20 keeps the bound clearly legible while the live value stays the visual hero; at 1.40
 /// the denominator competed with the number it bounds.
 const CAPACITY_TEXT_SCALE: f32 = 1.20;
@@ -65,6 +65,14 @@ pub struct Dial<'a> {
     /// bounds are ragged still paints its rings on one line.
     pub reserve_capacity_band: bool,
     pub size: Scale,
+}
+
+/// How much larger than its style the reading is, and the bound under it.
+pub(crate) fn metric_scale() -> f32 {
+    Token::CardTitle.spec().size / Token::Mono.spec().size
+}
+pub(crate) fn bound_scale() -> f32 {
+    Token::Control.spec().size / Token::Mono.spec().size * CAPACITY_TEXT_SCALE
 }
 
 /// Paint one dial cell across the full available width at `cell_height`.
@@ -184,7 +192,7 @@ pub fn dial(ui: &mut egui::Ui, cell_height: f32, spec: &Dial<'_>) -> egui::Respo
 /// Decided HERE rather than at the call sites so two applications cannot disagree — a caller
 /// formatting its own zero is how this became two bugs instead of one. A caller's `primary`
 /// is OVERRIDDEN when the reading is blank, deliberately: passing "0.00%" must not win.
-fn reading(fraction: Option<f32>, primary: &str) -> (&str, String) {
+pub(crate) fn reading(fraction: Option<f32>, primary: &str) -> (&str, String) {
     match fraction {
         Some(fraction) if fraction != 0.0 => (
             primary,
@@ -262,7 +270,7 @@ fn paint_metric(
     p: &crate::design::palette::Palette,
 ) {
     let inner = (radius * 2.0 - stroke * 2.0 - 4.0).max(1.0);
-    let base = Token::CardTitle.spec().size / Token::Mono.spec().size;
+    let base = metric_scale();
     let measured = Token::Mono
         .layout_no_wrap(painter, primary.to_owned(), p.fg)
         .size()
@@ -287,7 +295,7 @@ fn paint_capacity(
     p: &crate::design::palette::Palette,
 ) {
     let width = (cell_width - 4.0).max(1.0);
-    let base = Token::Control.spec().size / Token::Mono.spec().size * CAPACITY_TEXT_SCALE;
+    let base = bound_scale();
     let measured = Token::Mono
         .layout_no_wrap(painter, capacity.to_owned(), p.fg)
         .size()

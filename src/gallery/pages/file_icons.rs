@@ -1,11 +1,8 @@
-use egui::{Sense, Ui, Vec2};
-
-use crate::components as kit;
-use crate::components::labels::{A11y, ClearLabel, Placeholder};
+use crate::app::hosted::{Find, Ui};
 use crate::design::file_icons::{FileIcon, FileTone};
 use crate::design::icons::Icon;
-use crate::design::palette;
 use crate::design::typography::Token;
+use crate::gallery::Run::Part;
 use crate::gallery::{Example, Group, Page, State};
 
 pub(super) const PAGE: Page = Page {
@@ -14,7 +11,7 @@ pub(super) const PAGE: Page = Page {
     group: Group::Foundations,
     icon: Icon::File,
     summary: "The standard picture for a file or folder, chosen from its name: a line \
-              icon, or a short badge for languages, tinted from the palette. Every app \
+              icon, or a short badge for languages, in an ink of the theme. Every app \
               that lists files uses this one table, so a file looks the same \
               everywhere. An app may answer some names itself and ask the table for \
               the rest.",
@@ -22,7 +19,10 @@ pub(super) const PAGE: Page = Page {
         "design::file_icons::FileIcon",
         "design::file_icons::FileMark",
         "design::file_icons::FileTone",
+        "Ui::file_icon_at",
+        "Ui::file_icon_in",
     ],
+    egui: &[],
     accessibility: &[
         "The icon decorates a row that already shows the name; it is never the only \
          label.",
@@ -33,13 +33,13 @@ pub(super) const PAGE: Page = Page {
             id: "names",
             title: "Names and their pictures",
             about: "Type a file name to see its icon. Folders are on the first row.",
-            run: names,
+            run: Part(names),
         },
         Example {
             id: "own_picture",
             title: "An app's own picture",
             about: "Answer the names your app cares about; leave the rest to the table.",
-            run: own_picture,
+            run: Part(own_picture),
         },
     ],
     source: include_str!("file_icons.rs"),
@@ -63,46 +63,34 @@ const FILES: [&str; 14] = [
     "mystery",
 ];
 
-fn tile(ui: &mut Ui, icon: FileIcon, name: &str) {
-    let pal = palette::current();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(112.0, 64.0), Sense::hover());
-    let glyph = egui::Rect::from_center_size(
-        egui::pos2(rect.center().x, rect.top() + 22.0),
-        Vec2::splat(22.0),
-    );
-    icon.paint(ui.painter(), glyph, pal);
-    Token::Caption.paint(
-        ui.painter(),
-        egui::pos2(rect.center().x, rect.bottom() - 12.0),
-        egui::Align2::CENTER_CENTER,
-        name,
-        pal.fg_dim,
-    );
+fn tile(ui: &mut Ui<'_>, icon: FileIcon, name: &str) {
+    ui.region(112.0, 64.0, |ui| {
+        ui.stack(|ui| {
+            let room = ui.claim(22.0, 22.0);
+            ui.file_icon_at(room, icon);
+            ui.text(Token::Caption, name);
+        });
+    });
 }
 
 // example: names
-fn names(ui: &mut Ui, state: &mut State) {
+fn names(ui: &mut Ui<'_>, state: &mut State) {
     let name = state.text("file icon name");
-    kit::search_field(
-        ui,
-        name,
-        260.0,
-        A11y("File name"),
-        ClearLabel("Clear name"),
-        Placeholder("Try a file name"),
-    );
+    let find = Find {
+        hint: "Try a file name",
+        clear: Some("Clear name"),
+        ..Find::new("File name")
+    };
+    ui.find(260.0, find, name);
     if !name.is_empty() {
-        ui.add_space(8.0);
-        let typed = name.clone();
-        tile(ui, FileIcon::for_file(&typed), &typed);
+        tile(ui, FileIcon::for_file(name), name);
     }
-    ui.add_space(12.0);
-    ui.horizontal_wrapped(|ui| {
+    ui.wrapped(8.0, |ui| {
         for folder in FOLDERS {
             tile(ui, FileIcon::for_folder(folder), folder);
         }
     });
-    ui.horizontal_wrapped(|ui| {
+    ui.wrapped(8.0, |ui| {
         for file in FILES {
             tile(ui, FileIcon::for_file(file), file);
         }
@@ -111,7 +99,7 @@ fn names(ui: &mut Ui, state: &mut State) {
 // end
 
 // example: own_picture
-fn own_picture(ui: &mut Ui, _state: &mut State) {
+fn own_picture(ui: &mut Ui<'_>, _state: &mut State) {
     // A drawing app marks its own documents; everything else is standard.
     let icon_for = |name: &str| {
         if name.ends_with(".sketch") {
@@ -120,7 +108,7 @@ fn own_picture(ui: &mut Ui, _state: &mut State) {
             FileIcon::for_file(name)
         }
     };
-    ui.horizontal_wrapped(|ui| {
+    ui.row(|ui| {
         for name in ["cover.sketch", "cover.png", "notes.md"] {
             tile(ui, icon_for(name), name);
         }

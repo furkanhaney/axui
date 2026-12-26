@@ -1,21 +1,52 @@
-use egui::Ui;
-
-use crate::components as kit;
-use crate::components::Overflow;
+use crate::app::hosted::Ui;
 use crate::design::icons::Icon;
 use crate::design::typography::Token;
+use crate::gallery::Run::Part;
 use crate::gallery::{Example, Group, Page, State};
+use crate::surface::Ink;
 
 pub(super) const PAGE: Page = Page {
     id: "headers",
     title: "Headers and rows",
     group: Group::Layout,
     icon: Icon::Tag,
-    summary: "The small pieces of structure inside a page: a page title, section titles, \
-              fold headers for panels, and the two row shapes (label and value, and a \
-              fixed-height control lane). Use them instead of a bare `ui.horizontal`, \
-              which never wraps and never centers.",
+    summary: "The small pieces of structure inside a page: its title, its sections, parts \
+              that fold away, and rows. A row's parts are centered on its height; `wrapped` \
+              goes on to the next line where one is full, and `trailing` fills from the far \
+              end.",
     api: &[
+        "Ui::title",
+        "Ui::heading",
+        "Ui::guide_title",
+        "Ui::section",
+        "Ui::section_long",
+        "Ui::fold",
+        "Ui::fold_with",
+        "Ui::fold_noted",
+        "Ui::fact",
+        "Ui::separator",
+        "Ui::group_rule",
+        "Ui::space",
+        "Ui::row",
+        "Ui::row_top",
+        "Ui::wrapped",
+        "Ui::horizontal_wrapped",
+        "Ui::trailing",
+        "Ui::line",
+        "Ui::beside",
+        "Ui::stack",
+        "Ui::column",
+        "Ui::column_spaced",
+        "Ui::centered",
+        "Ui::grid",
+        "Ui::striped_grid",
+        "Ui::next_row",
+        "Ui::region",
+        "Ui::ruled",
+        "Ui::sliding",
+        "Ui::sliding_with_bar",
+    ],
+    egui: &[
         "components::page_header",
         "components::section_header",
         "components::fold_header",
@@ -29,120 +60,111 @@ pub(super) const PAGE: Page = Page {
         "components::ellipsize",
     ],
     accessibility: &[
-        "Fold headers are painted, so they carry the whole affordance as a toggle \
-         widget: the title and whether it is open.",
-        "Both columns of a label/value row are real labels, read in order by screen \
-         readers; a cut value keeps the full text as hover text.",
-        "`control_row` panics in debug builds if a tenant is taller than the row, so a \
-         clipped control is caught on the first frame.",
+        "Titles and sections are headings to a screen reader.",
+        "A folding heading is one button that says whether it is open.",
+        "The two halves of a `fact` are heard as one text: \"Size: 4 KB\".",
     ],
     playground: None,
     examples: &[
         Example {
             id: "titles",
             title: "Page and section titles",
-            about: "One page title, then accent-ticked section headers.",
-            run: titles,
+            about: "One page title, then a heading for each section.",
+            run: Part(titles),
         },
         Example {
             id: "folds",
-            title: "Fold headers",
-            about: "Each returns whether the body should be drawn; `fold_section` \
-                    remembers its own state.",
-            run: folds,
+            title: "Parts that fold away",
+            about: "Your state says whether it is open. A note at the far end can say what is \
+                    inside.",
+            run: Part(folds),
         },
         Example {
             id: "facts",
-            title: "Label and value rows",
-            about: "Wrap keeps the whole value; Cut keeps rows one line tall in a list.",
-            run: facts,
+            title: "Names and values",
+            about: "One fact to a line; a grid where columns should line up.",
+            run: Part(facts),
         },
         Example {
             id: "lane",
-            title: "A control lane",
-            about: "Children are centered in a fixed-height row; a rule separates \
-                    groups.",
-            run: lane,
+            title: "A row of controls",
+            about: "A rule parts two groups; the last part stands at the far end.",
+            run: Part(lane),
         },
         Example {
-            id: "cut",
-            title: "Ellipsize",
-            about: "Cut text on a character boundary and owe the reader the full string.",
-            run: cut,
+            id: "sideways",
+            title: "A line that slides",
+            about: "One line that may be wider than its room.",
+            run: Part(sideways),
         },
     ],
     source: include_str!("headers.rs"),
 };
 
 // example: titles
-fn titles(ui: &mut Ui, _state: &mut State) {
-    kit::page_header(ui, "Preferences");
-    ui.add_space(8.0);
-    kit::section_header(ui, "Appearance");
-    ui.label("Theme, density and text size.");
-    ui.add_space(8.0);
-    kit::section_header(ui, "Privacy");
-    ui.label("What leaves this machine.");
+fn titles(ui: &mut Ui<'_>, _state: &mut State) {
+    ui.title("Preferences");
+    ui.section("Appearance");
+    ui.text(Token::Body, "Theme, density and text size.");
+    ui.section("Privacy");
+    ui.text(Token::Body, "What leaves this machine.");
 }
 // end
 
 // example: folds
-fn folds(ui: &mut Ui, state: &mut State) {
-    let layers = state.flag("layers open");
-    if kit::fold_header(ui, layers, "LAYERS", Some("3 visible".to_string())) {
-        ui.label("Background, grid, labels");
-    }
-    let roomy = state.flag("roomy open");
-    if kit::fold_header_sized(ui, roomy, "ENTITIES", None, 28.0) {
-        ui.label("A roomier row for settings-style pages");
-    }
-    if kit::fold_section(
-        ui,
-        kit::labels::Id("docs-folds-section"),
-        "REMEMBERED",
-        None,
-    ) {
-        ui.label("Open by default; the fold survives restarts.");
-    }
+fn folds(ui: &mut Ui<'_>, state: &mut State) {
+    ui.fold("Layers", state.flag("layers open"), |ui| {
+        ui.text(Token::Body, "Background, grid, labels");
+    });
+    ui.fold_with("Entities", "3 hidden", state.flag("entities open"), |ui| {
+        ui.text(Token::Body, "Doors, windows, stairs");
+    });
+    ui.fold_noted("Format", "PNG", state.flag("format open"), |ui| {
+        ui.text(Token::Body, "PNG, JPEG or WebP");
+    });
 }
 // end
 
 // example: facts
-fn facts(ui: &mut Ui, _state: &mut State) {
-    let path = "/home/ada/projects/analytical-engine/notes/drafts/2026/translation-of-menabrea-with-annotations-and-corrections.md";
-    kit::label_value_row(ui, "Name", "Menabrea notes");
-    kit::label_value_row(ui, "Path (wrapped)", path);
-    kit::label_value_row_at(ui, Token::Metadata, "Path (cut)", path, Overflow::Cut);
+fn facts(ui: &mut Ui<'_>, _state: &mut State) {
+    ui.fact("Name", "Menabrea notes");
+    ui.fact("Size", "4 KB");
+    ui.separator();
+    ui.striped_grid("sizes", 3, (32.0, 8.0), |ui| {
+        for (name, pages, size) in [("Notes", "12", "4 KB"), ("Drafts", "140", "61 KB")] {
+            ui.text(Token::Body, name);
+            ui.text_in(Token::Body, pages, Ink::DIM);
+            ui.text_in(Token::Body, size, Ink::DIM);
+            ui.next_row();
+        }
+    });
 }
 // end
 
 // example: lane
-fn lane(ui: &mut Ui, state: &mut State) {
+fn lane(ui: &mut Ui<'_>, state: &mut State) {
     let view = state.pick("lane view");
-    kit::control_row(ui, 32.0, |ui| {
-        for (i, label) in ["Grid", "List"].into_iter().enumerate() {
-            if kit::band_chip(ui, label, *view == i) {
-                *view = i;
-            }
+    ui.row(|ui| {
+        if let Some(i) = ui.segments(&[("Grid", *view == 0), ("List", *view == 1)]) {
+            *view = i;
         }
-        kit::band_group_rule(ui);
-        kit::chip(ui, "Export", kit::ChipKind::Neutral);
-    });
-    kit::control_row_w(ui, 160.0, 32.0, |ui| {
-        ui.label("A narrower lane");
+        ui.group_rule();
+        ui.tool_button(Icon::ArrowDown, "Export", "Save a copy");
+        ui.trailing(|ui| ui.text(Token::Metadata, "12 items"));
     });
 }
 // end
 
-// example: cut
-fn cut(ui: &mut Ui, state: &mut State) {
-    let width = state.number("cut width", 160.0);
-    ui.add(egui::Slider::new(width, 40.0..=300.0).text("width"));
-    let title = "Bone Marrow Cytology, second review";
-    let (shown, was_cut) = kit::ellipsize(ui.painter(), Token::Body, title, *width as f32);
-    let label = ui.label(shown);
-    if was_cut {
-        label.on_hover_text(title);
-    }
+// example: sideways
+fn sideways(ui: &mut Ui<'_>, _state: &mut State) {
+    ui.sliding_with_bar("seasons", |ui| {
+        ui.row(|ui| {
+            for year in 2015..=2026 {
+                for season in ["spring", "summer", "autumn"] {
+                    ui.text(Token::Body, format!("{season} {year}"));
+                }
+            }
+        });
+    });
 }
 // end

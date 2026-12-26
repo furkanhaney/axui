@@ -1,9 +1,11 @@
-use egui::Ui;
-
+use crate::app::hosted::Ui;
 use crate::components::table::{Column, SortValue, Table};
+use crate::components::ChipKind;
 use crate::design::icons::Icon;
-use crate::design::palette;
+use crate::design::typography::Token;
+use crate::gallery::Run::Part;
 use crate::gallery::{Example, Group, Page, State};
+use crate::surface::Ink;
 
 pub(super) const PAGE: Page = Page {
     id: "table",
@@ -15,12 +17,14 @@ pub(super) const PAGE: Page = Page {
               app keeps its data, gives each sortable cell a value, and draws a cell when \
               asked; the table sorts row numbers, never the data.",
     api: &[
+        "Ui::table",
         "components::table::Table",
         "components::table::Column",
         "components::table::SortValue",
         "components::table::TableResponse",
         "components::table::sorted_rows",
     ],
+    egui: &[],
     accessibility: &[
         "Each header is a button named by its title and sort: \"Moons, sorted descending\".",
         "With a selection, Up and Down move it and bring the row into view.",
@@ -32,14 +36,14 @@ pub(super) const PAGE: Page = Page {
             id: "sortable",
             title: "Sortable, selectable",
             about: "Numbers align right and sort largest first; click a row to select it.",
-            run: sortable,
+            run: Part(sortable),
         },
         Example {
             id: "widgets",
             title: "Widgets in cells",
             about:
-                "A cell is a Ui: labels, pills, buttons. A column without an order is unsorted().",
-            run: widgets,
+                "A cell is a part of the page: words, tags, buttons. A column without an order is unsorted().",
+            run: Part(widgets),
         },
     ],
     source: include_str!("table.rs"),
@@ -55,11 +59,9 @@ const PLANETS: [(&str, f64, u32); 6] = [
 ];
 
 // example: sortable
-fn sortable(ui: &mut Ui, state: &mut State) {
+fn sortable(ui: &mut Ui<'_>, state: &mut State) {
     let picked = state.pick("table.selected");
-    let selected = (*picked < PLANETS.len()).then_some(*picked);
-    ui.set_height(260.0);
-    let response = Table::new(
+    let table = Table::new(
         "gallery.planets",
         vec![
             Column::new("Planet", 160.0),
@@ -70,79 +72,63 @@ fn sortable(ui: &mut Ui, state: &mut State) {
         ],
     )
     .sort(1, false)
-    .selected(selected)
-    .show(
-        ui,
-        PLANETS.len(),
-        |row, col| {
-            let (name, au, moons) = PLANETS[row];
-            match col {
-                0 => SortValue::text(name),
-                1 => au.into(),
-                _ => moons.into(),
-            }
-        },
-        |ui, row, col| {
-            let (name, au, moons) = PLANETS[row];
-            match col {
-                0 => ui.label(name),
-                1 => ui.label(format!("{au:.2}")),
-                _ => ui.label(moons.to_string()),
+    .selected(Some(*picked));
+    let value = |row: usize, column: usize| {
+        let (name, distance, moons) = PLANETS[row];
+        match column {
+            0 => SortValue::text(name),
+            1 => distance.into(),
+            _ => moons.into(),
+        }
+    };
+    let width = ui.width();
+    ui.region(width, 260.0, |ui| {
+        let shown = ui.table(table, PLANETS.len(), value, |ui, row, column| {
+            let (name, distance, moons) = PLANETS[row];
+            let words = match column {
+                0 => name.to_owned(),
+                1 => format!("{distance:.2}"),
+                _ => moons.to_string(),
             };
-        },
-    );
-    if let Some(row) = response.clicked.or(response.selected) {
-        *picked = row;
-    }
+            ui.text(Token::Body, words);
+        });
+        if let Some(row) = shown.clicked.or(shown.selected) {
+            *picked = row;
+        }
+    });
 }
 // end
 
 // example: widgets
-fn widgets(ui: &mut Ui, state: &mut State) {
+fn widgets(ui: &mut Ui<'_>, state: &mut State) {
     let removed = state.flag("table.removed");
-    let pal = palette::current();
-    let rows: Vec<(&str, bool)> = [("Text", true), ("Paint", true), ("Lines", false)]
-        .into_iter()
-        .filter(|(name, _)| !(*removed && *name == "Lines"))
-        .collect();
-    ui.set_height(170.0);
-    Table::new(
+    let all = [("Text", true), ("Paint", true), ("Lines", false)];
+    let rows = if *removed { &all[..2] } else { &all[..] };
+    let table = Table::new(
         "gallery.apps",
         vec![
             Column::new("App", 140.0),
             Column::new("Tests", 110.0),
-            Column::new("", 90.0).unsorted().fixed(),
+            Column::new("", 100.0).unsorted().fixed(),
         ],
     )
-    .striped(true)
-    .show(
-        ui,
-        rows.len(),
-        |row, col| match col {
-            0 => SortValue::text(rows[row].0),
-            _ => SortValue::from(u32::from(rows[row].1)),
-        },
-        |ui, row, col| {
-            let (name, ok) = rows[row];
-            match col {
-                0 => {
-                    ui.label(name);
-                }
-                1 => {
-                    let (text, color) = if ok {
-                        ("passing", pal.ok)
-                    } else {
-                        ("failing", pal.danger)
-                    };
-                    ui.colored_label(color, text);
-                }
-                _ => {
-                    if !ok && ui.small_button("Remove").clicked() {
-                        *removed = true;
-                    }
-                }
+    .striped(true);
+    let value = |row: usize, column: usize| match column {
+        0 => SortValue::text(rows[row].0),
+        _ => SortValue::from(u32::from(rows[row].1)),
+    };
+    let width = ui.width();
+    ui.region(width, 170.0, |ui| {
+        ui.table(table, rows.len(), value, |ui, row, column| {
+            let (name, passes) = rows[row];
+            match column {
+                0 => ui.text(Token::Body, name),
+                1 if passes => ui.tag("passing", Ink::GOOD),
+                1 => ui.tag("failing", Ink::DANGER),
+                _ if passes => {}
+                _ => *removed |= ui.action_chip("Remove", ChipKind::Danger),
             }
-        },
-    );
+        });
+    });
 }
 // end

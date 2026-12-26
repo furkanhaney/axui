@@ -24,6 +24,7 @@ mod backend;
 mod caught;
 mod desktop;
 mod gate;
+mod gauges;
 #[cfg(feature = "wgpu")]
 mod gpu;
 mod guests;

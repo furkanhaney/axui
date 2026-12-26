@@ -1,23 +1,63 @@
-use egui::Ui;
-
-use crate::components as kit;
-use crate::components::panel_surface::{PanelCaps, PanelVerb};
-use crate::components::shell::{Facet, Place, ShellEvent, ShellState};
+use crate::app::hosted::{Context, Edge, Place, Ui};
 use crate::design::icons::Icon;
+use crate::design::typography::Token;
+use crate::gallery::Run::{Part, Window};
 use crate::gallery::{Example, Group, Page, State};
+use crate::surface::Ink;
 
 pub(super) const PAGE: Page = Page {
     id: "page-layout",
     title: "Page layout",
     group: Group::Layout,
     icon: Icon::Select,
-    summary: "The skeleton of a whole window: a body, bands above and below it, rails beside \
-              it, and the row shape every band uses. `page::top`, `left`, `body` and their \
-              `_framed` twins wrap egui's panels, so they claim the window itself and \
-              cannot be shown inside this page; `row_start` and `row_end` work anywhere. \
-              `panel_surface` tracks which panels the user hid or folded, and `shell` \
-              draws the places-and-filters band.",
+    summary: "The skeleton of a window. An app's `frame` gets the window as a `Context` and \
+              draws from the outside in: the sidebar, the bands and panels, then one body. \
+              `scroll_column` is the usual body: it scrolls at the window's edge and keeps \
+              its text to a readable width. `floating` puts a part over the page.",
     api: &[
+        "app::hosted::App",
+        "app::hosted::Context",
+        "app::hosted::Ui",
+        "Context::body",
+        "Context::scroll",
+        "Context::scroll_column",
+        "Context::band",
+        "Context::floating",
+        "app::hosted::Place",
+        "Ui::popup",
+        "Ui::scroll",
+        "Ui::scroll_up_to",
+        "Ui::scroll_from",
+        "Ui::scroll_across",
+        "Ui::reveal",
+        "Ui::reveal_first",
+        "Ui::pan",
+        "Ui::visible",
+        "Ui::room",
+        "Ui::width",
+        "Ui::height",
+        "Ui::gap",
+        "Ui::row_gap",
+        "Ui::fill_width",
+        "Ui::set_height",
+        "Ui::enabled",
+        "Context::width",
+        "Context::height",
+        "Context::density",
+        "Ui::density",
+        "Context::zoom",
+        "Context::set_zoom",
+        "Context::fullscreen",
+        "Context::set_fullscreen",
+        "Context::set_window_size",
+        "Context::set_title",
+        "Context::close",
+        "Context::paint_over",
+        "Context::capture",
+        "Context::capture_when",
+        "Context::record",
+    ],
+    egui: &[
         "components::page::body",
         "components::page::body_framed",
         "components::page::body_themed",
@@ -59,244 +99,99 @@ pub(super) const PAGE: Page = Page {
         "components::scroll::install_style",
     ],
     accessibility: &[
-        "`page` functions add no semantics of their own; they are egui panels, so what \
-         the band holds carries the names.",
-        "A shell band's place tabs draw only an icon; each `Place::label` is its accessible \
-         name and hover help.",
-        "The shell mark is a button named by the app name when one is given.",
-        "`panel_surface::apply` refuses a verb the panel never declared, and `hidden` lists \
-         every hidden panel with its title so a host can always offer a way back.",
+        "Parts are heard in the order they are drawn, so draw the page as it is read.",
+        "A body or a part that is not enabled is skipped by the keyboard and said to be \
+         unavailable.",
+        "Page Up, Page Down, Home and End scroll the body.",
     ],
     playground: None,
     examples: &[
         Example {
             id: "scrolling",
-            title: "One scrollbar, at the edge",
-            about: "`scroll_column` (and `scroll_body`, its window form) keeps the bar on the body's right edge and the margin and width cap inside.",
-            run: scrolling,
+            title: "A band and a reading column",
+            about: "The bar stays at the window's edge while the column stops at 480 points.",
+            run: Window(scrolling),
         },
         Example {
-            id: "long_list",
-            title: "A long list under its header",
-            about: "`rows_column` (and `rows_body`) lays out only the rows in view, with the header inside the same scroll, so the bar still runs the full height.",
-            run: long_list,
+            id: "over",
+            title: "A part over the page",
+            about: "In a corner of what the panels leave. The page under it is still used.",
+            run: Window(over),
         },
         Example {
-            id: "lists_and_more",
-            title: "Lists among other content",
-            about: "`list_column` (and `list_body`) gives one closure a `List`: draw anything through it, and call `rows` for each long list.",
-            run: lists_and_more,
+            id: "inside",
+            title: "A part that scrolls inside the page",
+            about: "No higher than 120 points, and as low as its content when that is less.",
+            run: Part(inside),
         },
         Example {
-            id: "rows",
-            title: "Leading and trailing clusters",
-            about: "`row_start` and `row_end` fill a band; the first widget of `row_end` sits at the edge.",
-            run: rows,
-        },
-        Example {
-            id: "panels",
-            title: "Hide and restore registry",
-            about: "A panel declares what it allows, verbs change its state, and `hidden` feeds a restore list.",
-            run: panels,
-        },
-        Example {
-            id: "shell",
-            title: "Shell band",
-            about: "`navigation_band` shows the app mark, a facet filter and place tabs.",
-            run: shell,
-        },
-        Example {
-            id: "chrome",
-            title: "Title bar name preference",
-            about: "The fleet preference that decides whether the app name sits beside the mark.",
-            run: chrome,
+            id: "wide",
+            title: "A window over something large",
+            about: "Drag or scroll any way; `visible` says what to draw.",
+            run: Part(wide),
         },
     ],
     source: include_str!("page_layout.rs"),
 };
 
-// example: rows
-fn rows(ui: &mut Ui, state: &mut State) {
-    let said = state.text("page-layout said");
-    egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        kit::page::row_start(ui, |ui| {
-            ui.strong("Project");
-            kit::page::row_end(ui, |ui| {
-                if kit::chip(ui, "Share", kit::ChipKind::Neutral).clicked() {
-                    *said = "Share".into();
-                }
-                if kit::chip(ui, "Save", kit::ChipKind::Neutral).clicked() {
-                    *said = "Save".into();
-                }
-            });
-        });
-    });
-    ui.label(format!("Last: {said}"));
-}
-// end
-
-// example: panels
-fn panels(ui: &mut Ui, state: &mut State) {
-    let ids = [("gallery-layers", "Layers"), ("gallery-notes", "Notes")];
-    for (id, title) in ids {
-        kit::panel_surface::declare(kit::labels::Id(id), title, PanelCaps::layout());
-    }
-    for (id, title) in ids {
-        let hidden = kit::panel_surface::state(id).hidden == Some(true);
-        ui.horizontal(|ui| {
-            ui.label(format!(
-                "{title}: {}",
-                if hidden { "hidden" } else { "shown" }
-            ));
-            if kit::chip(ui, "Hide", kit::ChipKind::Neutral).clicked() {
-                kit::panel_surface::apply(id, PanelVerb::Hide);
-            }
-            if kit::chip(ui, "Close", kit::ChipKind::Danger).clicked() {
-                let allowed = kit::panel_surface::apply(id, PanelVerb::Close);
-                *state.flag("page-layout refused") = !allowed;
-            }
-        });
-    }
-    if *state.flag("page-layout refused") {
-        ui.label("Close refused: this panel never declared it.");
-    }
-    ui.separator();
-    for panel in kit::panel_surface::hidden() {
-        if panel.id.starts_with("gallery-")
-            && kit::chip(
-                ui,
-                &format!("Restore {}", panel.title),
-                kit::ChipKind::Neutral,
-            )
-            .clicked()
-        {
-            kit::panel_surface::apply(&panel.id, PanelVerb::Show);
-        }
-    }
-    if kit::chip(ui, "Save layout, then reset", kit::ChipKind::Neutral).clicked() {
-        let saved = kit::panel_surface::snapshot();
-        kit::panel_surface::restore(saved);
-    }
-}
-// end
-
-// example: shell
-fn shell(ui: &mut Ui, state: &mut State) {
-    let places = [
-        Place {
-            icon: Icon::Layers,
-            label: "Library",
-        },
-        Place {
-            icon: Icon::Gear,
-            label: "Settings",
-        },
-    ];
-    let facets = [Facet::new(
-        "Kind",
-        vec!["All".into(), "Photos".into(), "Video".into()],
-    )];
-    let mut shown = ShellState::new(*state.pick("page-layout place"));
-    shown.picks = vec![*state.count("page-layout facet", 0)];
-    let width = ui.available_width();
-    let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, kit::shell::HEIGHT));
-    ui.allocate_rect(rect, egui::Sense::hover());
-    let mut band = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .id_salt("page-layout band"),
-    );
-    match kit::shell::navigation_band(
-        &mut band,
-        (Icon::Image, "Gallery"),
-        &facets,
-        &places,
-        &mut shown,
-    ) {
-        ShellEvent::Place(at) => *state.pick("page-layout place") = at,
-        ShellEvent::Facet(_, option) => *state.count("page-layout facet", 0) = option,
-        _ => {}
-    }
-    let place = *state.pick("page-layout place");
-    let facet = *state.count("page-layout facet", 0);
-    ui.label(format!("Place {place}, filter {facet}"));
-}
-// end
-
-// example: chrome
-fn chrome(ui: &mut Ui, state: &mut State) {
-    let schema = crate::app::prefs::PrefSchema {
-        app: "_fleet",
-        prefs: vec![kit::chrome::show_app_name_pref()],
-    };
-    let mut store = crate::app::prefs::Store::ephemeral(schema);
-    let flag = state.flag("page-layout name");
-    let desc = kit::labels::Desc("Name beside the mark");
-    if kit::switch_row_flat(ui, *flag, "Show app names in title bars", desc, None) {
-        *flag = !*flag;
-    }
-    store.set_bool(kit::chrome::SHOW_APP_NAME_KEY, *flag);
-    let on = kit::chrome::show_app_name(&store);
-    ui.label(format!("show_app_name reads {on}"));
-}
-// end
-
 // example: scrolling
-fn scrolling(ui: &mut Ui, _state: &mut State) {
-    let size = egui::vec2(ui.available_width(), 200.0);
-    ui.allocate_ui(size, |ui| {
-        ui.set_min_size(size);
-        kit::page::scroll_column(ui, "gallery-scroll", Some(320.0), |ui| {
-            for n in 1..=12 {
-                ui.label(format!("Row {n}"));
-            }
+fn scrolling(ctx: &Context<'_>, _state: &mut State) {
+    ctx.band("status", Edge::Bottom, |ui| {
+        ui.text(Token::Metadata, "40 paragraphs");
+    });
+    ctx.scroll_column("story", 480.0, |ui| {
+        ui.title("A long story");
+        for n in 1..=40 {
+            ui.text(Token::Body, format!("Paragraph {n} of the story."));
+        }
+    });
+}
+// end
+
+// example: over
+fn over(ctx: &Context<'_>, state: &mut State) {
+    let presses = state.count("over", 0);
+    ctx.scroll_column("page", 640.0, |ui| {
+        if ui.primary(140.0, "Press me") {
+            *presses += 1;
+        }
+    });
+    ctx.floating("count", Place::BottomRight(24.0, 24.0), |ui| {
+        ui.popup(12.0, |ui| {
+            ui.text(Token::Body, format!("Pressed {presses} times"))
         });
     });
 }
 // end
 
-// example: long_list
-fn long_list(ui: &mut Ui, _state: &mut State) {
-    let size = egui::vec2(ui.available_width(), 200.0);
-    ui.allocate_ui(size, |ui| {
-        ui.set_min_size(size);
-        kit::page::rows_column(
-            ui,
-            "gallery-rows",
-            Some(320.0),
-            |ui| {
-                ui.label("10,000 rows; only the visible ones are laid out.");
-            },
-            18.0,
-            10_000,
-            |ui, range| {
-                for n in range {
-                    ui.label(format!("Row {}", n + 1));
-                }
-            },
-        );
+// example: inside
+fn inside(ui: &mut Ui<'_>, state: &mut State) {
+    let count = state.whole("inside rows", 4);
+    ui.number("Rows", count, 1..=40, "");
+    ui.scroll_up_to("inside", 120.0, |ui| {
+        for n in 1..=*count {
+            ui.text(Token::Body, format!("Row {n}"));
+        }
     });
 }
 // end
 
-// example: lists_and_more
-fn lists_and_more(ui: &mut Ui, state: &mut State) {
-    let size = egui::vec2(ui.available_width(), 200.0);
-    ui.allocate_ui(size, |ui| {
-        ui.set_min_size(size);
-        kit::page::list_column(ui, "gallery-list", Some(320.0), |list| {
-            let short = state.flag("short-list");
-            if list.button("Toggle").clicked() {
-                *short = !*short;
-            }
-            let count = if *short { 50 } else { 5_000 };
-            list.rows(18.0, count, |ui, range| {
-                for n in range {
-                    ui.label(format!("Row {} of {count}", n + 1));
+// example: wide
+fn wide(ui: &mut Ui<'_>, _state: &mut State) {
+    let width = ui.width();
+    ui.region(width, 160.0, |ui| {
+        ui.pan("map", |ui| {
+            let seen = ui.visible();
+            ui.figure(2000.0, 1000.0, "A large plan", |canvas, room| {
+                for step in 0..=40 {
+                    let x = room.x + step as f32 * 50.0;
+                    if x < seen.x || x > seen.right() {
+                        continue;
+                    }
+                    let top = crate::surface::Point::new(x, room.y);
+                    canvas.line(top, top.offset(0.0, room.height), 1.0, Ink::EDGE);
                 }
             });
-            list.label("After the list.");
         });
     });
 }

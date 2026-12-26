@@ -1,21 +1,37 @@
-use egui::Ui;
-
-use crate::components as kit;
+use crate::app::hosted::{Context, Edge, Frame, Strip, Ui, Wall};
 use crate::design::icons::Icon;
+use crate::design::typography::Token;
+use crate::gallery::Run::{Part, Window};
 use crate::gallery::{Example, Group, Page, State};
+use crate::surface::Ink;
 
 pub(super) const PAGE: Page = Page {
     id: "panels",
     title: "Panels and wells",
     group: Group::Layout,
     icon: Icon::Box,
-    summary: "Panels are raised surfaces that group content; wells are recessed ones that \
-              hold an input or a notice. Mount raised panels with `raised_surface` so a \
-              column shares one right edge, and use `one_level_panel` with a PanelBudget \
-              when the page must never nest a panel inside a panel. (The shell's search \
-              `well` and `well_scoped` are a different thing: they paint the app band's \
-              search field and need a ShellState.)",
+    summary: "Panels stand around a window's page: things on the left, what is chosen on the \
+              right, controls at the foot. Draw them before the body, which takes the room \
+              they leave. A well is a recessed ground inside the page, for an input or a \
+              notice.",
     api: &[
+        "Context::band",
+        "app::hosted::Edge",
+        "Context::strip",
+        "app::hosted::Strip",
+        "app::hosted::Wall",
+        "Context::side_panel",
+        "Context::list_panel",
+        "Context::detail_panel",
+        "Context::detail_panel_between",
+        "Context::nav_panel",
+        "Context::rail",
+        "Context::bottom_panel",
+        "Context::bottom_panel_between",
+        "Ui::inset",
+        "Ui::framed",
+    ],
+    egui: &[
         "components::one_level_panel",
         "components::PanelBudget",
         "components::settings::section_card",
@@ -31,113 +47,117 @@ pub(super) const PAGE: Page = Page {
         "components::shell::well_scoped",
     ],
     accessibility: &[
-        "Panels and wells are frames: they add no role of their own, so put the heading \
-         or label inside them and let the content carry the meaning.",
-        "Caution and danger differ from a plain well by colour alone, so always say the \
-         severity in words inside the notice.",
-        "`section_card` ellipsizes a long title and keeps the full text as hover text.",
+        "Panels add no role of their own: put a heading inside them and let the content \
+         carry the meaning.",
+        "Caution and danger differ from a plain well by color alone, so always say the \
+         severity in words.",
     ],
     playground: None,
     examples: &[
         Example {
-            id: "surfaces",
-            title: "Raised surfaces in a column",
-            about: "`raised_surface` fills the column, so stacked panels end at one edge.",
-            run: surfaces,
+            id: "around",
+            title: "Panels around a page",
+            about: "A list the person can widen, details of what is chosen, and a band of \
+                    totals at the foot.",
+            run: Window(around),
         },
         Example {
-            id: "one_level",
-            title: "One level of panels",
-            about: "The PanelBudget is borrowed for the whole body, so a second panel \
-                    inside the first fails to compile.",
-            run: one_level,
+            id: "strip",
+            title: "A strip that is pulled",
+            about: "The app decides the size, so it can let it snap: here under 100 points it \
+                    shows icons only.",
+            run: Window(strip),
         },
         Example {
             id: "wells",
-            title: "Input wells",
-            about: "Recessed grounds for editors: full width, compact key/value, and a \
-                    command field.",
-            run: wells,
-        },
-        Example {
-            id: "notices",
-            title: "Caution and danger",
-            about: "Same geometry, different colour: caution rims the well, danger tints \
-                    it.",
-            run: notices,
+            title: "Wells",
+            about: "A plain one, and the ground of a caution and of a danger.",
+            run: Part(wells),
         },
     ],
     source: include_str!("panels.rs"),
 };
 
-// example: surfaces
-fn surfaces(ui: &mut Ui, _state: &mut State) {
-    kit::panel::raised_surface(ui, |ui| {
-        kit::section_header(ui, "Account");
-        ui.label("Signed in as ada@example.com");
+// example: around
+fn around(ctx: &Context<'_>, state: &mut State) {
+    let planets = ["Mercury", "Venus", "Earth", "Mars"];
+    let at = state.pick("planet");
+    ctx.list_panel("planets", 200.0, (150.0, 320.0), |ui| {
+        for (i, name) in planets.into_iter().enumerate() {
+            if ui.list_item(name, *at == i) {
+                *at = i;
+            }
+        }
     });
-    ui.add_space(8.0);
-    kit::panel::raised_surface(ui, |ui| {
-        kit::section_header(ui, "Storage");
-        ui.label("2.4 GB of 10 GB used");
+    ctx.detail_panel("facts", 240.0, |ui| {
+        ui.text(Token::CardTitle, planets[*at]);
+        ui.fact("Order", &format!("{} from the Sun", *at + 1));
     });
-    ui.add_space(8.0);
-    kit::panel::editor_card().show(ui, |ui| {
-        ui.label("The selected object's editor card");
+    ctx.band("totals", Edge::Bottom, |ui| {
+        ui.text(Token::Metadata, format!("{} planets", planets.len()));
     });
+    ctx.scroll_column("page", 640.0, |ui| ui.title(planets[*at]));
 }
 // end
 
-// example: one_level
-fn one_level(ui: &mut Ui, _state: &mut State) {
-    let mut budget = kit::PanelBudget::new();
-    kit::one_level_panel(ui, &mut budget, |ui| {
-        ui.label("A quiet content panel");
-        ui.label("Nesting another panel here would not compile.");
+// example: strip
+fn strip(ctx: &Context<'_>, state: &mut State) {
+    let size = state.number("strip size", 200.0);
+    let places = [("Library", Icon::Layers), ("Recent", Icon::Queue)];
+    let folded = *size < 100.0;
+    let shape = Strip {
+        wall: Wall::Left,
+        size: if folded { 56.0 } else { *size as f32 },
+        ground: Ink::PANEL,
+        ruled: true,
+    };
+    let at = state.pick("strip place");
+    let pulled = ctx.strip("places", shape, |ui| {
+        ui.inset(8.0, 8.0, None, |ui| {
+            for (i, (label, icon)) in places.into_iter().enumerate() {
+                if ui.nav_row(icon, label, *at == i, folded).clicked {
+                    *at = i;
+                }
+            }
+        });
     });
-    ui.add_space(8.0);
-    kit::settings::section_card(ui, &mut budget, Some(Icon::Gauge), "Display", |ui| {
-        ui.label("A titled card for a settings section.");
+    if let Some(to) = pulled {
+        *state.number("strip size", 200.0) = f64::from(to.clamp(56.0, 320.0));
+    }
+    ctx.scroll_column("page", 640.0, |ui| {
+        ui.title(places[*state.pick("strip place")].0)
     });
 }
 // end
 
 // example: wells
-fn wells(ui: &mut Ui, state: &mut State) {
-    kit::panel::editor_well().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label("An editor section sits in a full-width well.");
+fn wells(ui: &mut Ui<'_>, _state: &mut State) {
+    let well = Frame {
+        ground: Ink::WELL,
+        edge: Some(Ink::EDGE),
+        radius: 8.0,
+        padding: 12.0,
+    };
+    ui.framed(well, |ui| {
+        ui.text(Token::Body, "A part of the page to write in.");
     });
-    ui.add_space(8.0);
-    kit::panel::compact_editor_well().show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label("key");
-            ui.add(egui::TextEdit::singleline(state.text("value")).desired_width(120.0));
-        });
+    let caution = Frame {
+        edge: Some(Ink::WARN),
+        ..well
+    };
+    ui.framed(caution, |ui| {
+        ui.text(Token::Body, "Caution: changing this restarts the service.");
     });
-    ui.add_space(8.0);
-    kit::panel::command_field_well().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.add(
-            egui::TextEdit::singleline(state.text("command"))
-                .hint_text("Type a command")
-                .frame(false)
-                .desired_width(f32::INFINITY),
+    let danger = Frame {
+        ground: Ink::DANGER_SOFT,
+        edge: Some(Ink::DANGER),
+        ..well
+    };
+    ui.framed(danger, |ui| {
+        ui.text(
+            Token::Body,
+            "Danger: a deleted project cannot be brought back.",
         );
-    });
-}
-// end
-
-// example: notices
-fn notices(ui: &mut Ui, _state: &mut State) {
-    kit::panel::caution_well().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label("Caution: changing this restarts the service.");
-    });
-    ui.add_space(8.0);
-    kit::panel::danger_well().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label("Danger: deleting this project cannot be undone.");
     });
 }
 // end

@@ -1,21 +1,29 @@
-use egui::Ui;
-
-use crate::components as kit;
-use crate::components::labels::Secondary;
-use crate::components::notification::{self, Corner, Labels, Toast};
+use crate::app::hosted::{Context, Notice, Ui};
 use crate::design::icons::Icon;
+use crate::design::typography::Token;
+use crate::gallery::Run::{Part, Window};
 use crate::gallery::{Example, Group, Page, State};
 
 pub(super) const PAGE: Page = Page {
     id: "feedback",
-    title: "Banners and toasts",
+    title: "Warnings and notices",
     group: Group::Overlays,
     icon: Icon::Flag,
-    summary: "Ways to tell the reader what happened without a dialog. A banner is a standing \
-              condition at the top of the app; a feedback strip answers the action they just \
-              took; toasts are transient, dismissible cards that never take focus. The app \
-              keeps the queue and the clock.",
+    summary: "Ways to tell the person what happened without a dialog. A warning stands in \
+              the page for as long as it is true. A notice comes in a corner and goes, and \
+              never takes the keyboard; the app keeps the list and the clock. `kept` says \
+              along the top that work could not be saved.",
     api: &[
+        "Ui::warning",
+        "Ui::spinner",
+        "Ui::progress",
+        "Context::notice",
+        "Context::notices",
+        "app::hosted::Notice",
+        "Context::kept",
+        "app::store::Kept",
+    ],
+    egui: &[
         "components::panel::danger_banner",
         "components::panel::feedback_strip",
         "components::notification::show",
@@ -25,117 +33,70 @@ pub(super) const PAGE: Page = Page {
         "components::notification::Response",
     ],
     accessibility: &[
-        "Toasts never dim the page, take focus, consume Escape or treat an outside click \
-         as dismissal; each has its own dismiss button.",
-        "Wording is yours: Labels carries the dismiss text and the error prefix, so the \
-         component has no language policy.",
-        "Messages wrap, and a stack taller than its bounds scrolls.",
+        "Notices never dim the page, take focus, consume Escape or treat a press elsewhere \
+         as an answer; each has its own dismiss button.",
+        "Wording is yours: the word for \"Error\" and for sending a notice away come with it.",
+        "Messages wrap, and a stack taller than the page scrolls.",
     ],
     playground: None,
     examples: &[
         Example {
-            id: "banner",
-            title: "Danger banner",
-            about: "A persistent warning the reader cannot act their way out of from here.",
-            run: banner,
+            id: "standing",
+            title: "In the page",
+            about: "A warning, something in progress, and how far it is.",
+            run: Part(standing),
         },
         Example {
-            id: "strip",
-            title: "Feedback strip",
-            about: "The result of something the reader just did, shown inside the editor.",
-            run: strip,
-        },
-        Example {
-            id: "toasts",
-            title: "Toast stack",
-            about: "A stack pinned to a corner of its bounds. The app removes dismissed ones.",
-            run: toasts,
+            id: "corner",
+            title: "In the corner",
+            about: "The answer is the one that was sent away.",
+            run: Window(corner),
         },
     ],
     source: include_str!("feedback.rs"),
 };
 
-// example: banner
-fn banner(ui: &mut Ui, _state: &mut State) {
-    kit::panel::danger_banner().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label("This session is read-only. Sign in again to make changes.");
+// example: standing
+fn standing(ui: &mut Ui<'_>, _state: &mut State) {
+    ui.warning("This folder is read-only. Changes stay on this page.".into());
+    ui.row(|ui| {
+        ui.spinner("Copying photos");
+        ui.text(Token::Body, "Copying photos");
+        ui.progress(160.0, 0.4, "40 of 100");
     });
 }
 // end
 
-// example: strip
-fn strip(ui: &mut Ui, state: &mut State) {
-    if kit::chip(ui, "Run", kit::ChipKind::Neutral).clicked() {
-        *state.flag("strip ran") = true;
-    }
-    if *state.flag("strip ran") {
-        kit::panel::feedback_strip().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label("Ran 12 checks: 11 passed, 1 skipped.");
-        });
-    }
-}
-// end
-
-// example: toasts
-fn toasts(ui: &mut Ui, state: &mut State) {
-    let (bounds, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), 240.0),
-        egui::Sense::hover(),
-    );
-    ui.painter().rect_stroke(
-        bounds,
-        4.0,
-        egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
-        egui::StrokeKind::Inside,
-    );
-    let hidden_saved = *state.flag("toast saved hidden");
-    let hidden_failed = *state.flag("toast failed hidden");
-    let saved = Toast {
-        id: egui::Id::new("toast saved"),
-        message: "Project saved.",
-        error: false,
-        remaining: None,
-    };
-    let failed = Toast {
-        id: egui::Id::new("toast failed"),
-        message: "Could not reach the server.",
-        error: true,
-        remaining: None,
-    };
-    let mut queue = Vec::new();
-    if !hidden_saved {
-        queue.push(saved);
-    }
-    if !hidden_failed {
-        queue.push(failed);
-    }
-    let labels = Labels {
-        dismiss: Secondary("Dismiss"),
-        error: "Error",
-    };
-    let out = notification::show(
-        ui.ctx(),
-        egui::Id::new("toast stack"),
-        bounds,
-        Corner::TopRight,
-        labels,
-        &queue,
-    );
-    for id in out.dismissed {
-        if id == egui::Id::new("toast saved") {
-            *state.flag("toast saved hidden") = true;
-        } else {
-            *state.flag("toast failed hidden") = true;
+// example: corner
+fn corner(ctx: &Context<'_>, state: &mut State) {
+    let mut shown = Vec::new();
+    for (key, message, error) in [
+        ("saved", "Project saved.", None),
+        ("failed", "Could not reach the server.", Some("Error")),
+    ] {
+        if !*state.flag(key) {
+            shown.push(Notice {
+                id: key,
+                message,
+                error,
+                dismiss: "Dismiss",
+                remaining: None,
+            });
         }
     }
-    if hidden_saved
-        && hidden_failed
-        && kit::chip(ui, "Show again", kit::ChipKind::Neutral).clicked()
-    {
-        *state.flag("toast saved hidden") = false;
-        *state.flag("toast failed hidden") = false;
+    ctx.scroll_column("page", 640.0, |ui| {
+        if ui.button(160.0, "Show them again") {
+            *state.flag("saved") = false;
+            *state.flag("failed") = false;
+        }
+    });
+    if let Some(i) = ctx.notices(&shown) {
+        let key = if shown[i].error.is_some() {
+            "failed"
+        } else {
+            "saved"
+        };
+        *state.flag(key) = true;
     }
 }
 // end

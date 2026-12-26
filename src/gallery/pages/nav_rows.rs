@@ -1,7 +1,7 @@
-use egui::Ui;
-
-use crate::components as kit;
+use crate::app::hosted::Ui;
 use crate::design::icons::Icon;
+use crate::design::typography::Token;
+use crate::gallery::Run::Part;
 use crate::gallery::{Example, Group, Page, State};
 
 pub(super) const PAGE: Page = Page {
@@ -9,12 +9,22 @@ pub(super) const PAGE: Page = Page {
     title: "Sidebar rows",
     group: Group::Navigation,
     icon: Icon::House,
-    summary: "The 38 pt rows that fill a sidebar. An app's page rail should use the \
-              Sidebar component, which draws these rows for it. Use nav rows for a rail of places, \
-              where each icon tells the rows apart, and list rows for a sequence of \
+    summary: "The 38 pt rows that fill a rail. An app's page rail should use \
+              `Context::sidebar`, which draws these rows for it. Use `nav_item` for places, \
+              where each icon tells the rows apart, and `list_item_with` for a sequence of \
               like things (documents, search hits), where the icon says what kind of \
               thing a row is.",
     api: &[
+        "Ui::nav_item",
+        "Ui::nav_row",
+        "app::hosted::Row",
+        "Ui::list_item",
+        "Ui::list_item_with",
+        "Ui::list_item_noted",
+        "Ui::list_row",
+        "Ui::list_row_with",
+    ],
+    egui: &[
         "components::nav_item",
         "components::nav_item_icon",
         "components::nav_item_icon_collapsible",
@@ -22,148 +32,86 @@ pub(super) const PAGE: Page = Page {
         "components::list_item_icon",
     ],
     accessibility: &[
-        "Every row is a clickable control named by its label, also when collapsed to \
-         an icon (the label then becomes the hover tooltip).",
-        "In debug builds a nav rail panics if two rows use the same icon; list rows \
+        "Every row is a clickable control named by its label, also when folded to \
+         an icon (the label then becomes the tooltip).",
+        "In debug builds a rail panics if two places use the same icon; list rows \
          have no such rule.",
     ],
     playground: None,
     examples: &[
         Example {
-            id: "plain",
-            title: "Text rows",
-            about: "Rows without icons; indent nests a row under its parent.",
-            run: plain,
-        },
-        Example {
             id: "rail",
-            title: "Rail with icons",
-            about: "Each place gets its own icon, so the rail is scannable.",
-            run: rail,
+            title: "Places",
+            about: "Each place gets its own icon, so the rail is quick to scan.",
+            run: Part(rail),
         },
         Example {
-            id: "collapsed",
-            title: "Collapsible rail",
-            about: "The same rows shrink to icons; the label moves to the tooltip.",
-            run: collapsed,
-        },
-        Example {
-            id: "response",
-            title: "Hover intent",
-            about: "The response form exposes hover, for warming data before a click.",
-            run: response,
+            id: "folded",
+            title: "A rail that folds",
+            about: "The same rows shrink to icons; the label moves to the tooltip. The row \
+                    also says when it is pointed at, for warming data before a click.",
+            run: Part(folded),
         },
         Example {
             id: "list",
-            title: "List of like things",
-            about: "list_item_icon repeats an icon per kind, with no distinct-icon rule.",
-            run: list,
+            title: "Like things",
+            about: "An icon may repeat, and a note can stand at the far end.",
+            run: Part(list),
         },
     ],
     source: include_str!("nav_rows.rs"),
 };
 
-// example: plain
-fn plain(ui: &mut Ui, state: &mut State) {
-    let selected = state.pick("plain");
-    for (i, (label, indent)) in [
-        ("Library", 0.0),
-        ("Recent", 12.0),
-        ("Starred", 12.0),
-        ("Trash", 0.0),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        if kit::nav_item(ui, label, *selected == i, indent) {
-            *selected = i;
-        }
-    }
-}
-// end
-
 // example: rail
-fn rail(ui: &mut Ui, state: &mut State) {
+fn rail(ui: &mut Ui<'_>, state: &mut State) {
     let selected = state.pick("rail");
     let places = [
         ("Home", Icon::House),
         ("Search", Icon::Search),
         ("Settings", Icon::Gear),
     ];
-    for (i, (label, icon)) in places.into_iter().enumerate() {
-        if kit::nav_item_icon(ui, label, Some(icon), *selected == i, 0.0) {
-            *selected = i;
-        }
-    }
-}
-// end
-
-// example: collapsed
-fn collapsed(ui: &mut Ui, state: &mut State) {
-    let narrow = *state.flag("narrow");
-    let selected = state.pick("collapsed");
-    let places = [
-        ("Home", Icon::House),
-        ("Search", Icon::Search),
-        ("Settings", Icon::Gear),
-    ];
-    let mut toggle = false;
-    ui.horizontal(|ui| {
-        if kit::band_chip(ui, "Collapsed", narrow) {
-            toggle = true;
-        }
-    });
-    ui.allocate_ui(egui::vec2(if narrow { 56.0 } else { 220.0 }, 0.0), |ui| {
+    ui.column(220.0, |ui| {
         for (i, (label, icon)) in places.into_iter().enumerate() {
-            if kit::nav_item_icon_collapsible(ui, label, Some(icon), *selected == i, 0.0, narrow) {
+            if ui.nav_item(icon, label, *selected == i) {
                 *selected = i;
             }
         }
     });
-    if toggle {
-        *state.flag("narrow") = !narrow;
-    }
 }
 // end
 
-// example: response
-fn response(ui: &mut Ui, state: &mut State) {
-    let mut hovered = None;
-    let places = [("Projects", Icon::Folder), ("Tasks", Icon::Checklist)];
-    for (i, (label, icon)) in places.into_iter().enumerate() {
-        let resp = kit::nav_item_icon_collapsible_response(
-            ui,
-            label,
-            Some(icon),
-            *state.pick("response") == i,
-            0.0,
-            false,
-        );
-        if resp.hovered() {
-            hovered = Some(label);
+// example: folded
+fn folded(ui: &mut Ui<'_>, state: &mut State) {
+    let narrow = state.flag("narrow");
+    ui.switch("Folded", "Show only the icons", narrow);
+    let narrow = *narrow;
+    let mut pointed = "Point at a row";
+    ui.column(if narrow { 56.0 } else { 220.0 }, |ui| {
+        let places = [("Projects", Icon::Folder), ("Tasks", Icon::Checklist)];
+        for (i, (label, icon)) in places.into_iter().enumerate() {
+            let row = ui.nav_row(icon, label, *state.pick("folded") == i, narrow);
+            if row.clicked {
+                *state.pick("folded") = i;
+            }
+            if row.pointed {
+                pointed = label;
+            }
         }
-        if resp.clicked() {
-            *state.pick("response") = i;
-        }
-    }
-    ui.label(match hovered {
-        Some(label) => format!("About to open {label}"),
-        None => "Hover a row".to_owned(),
     });
+    ui.text(Token::Metadata, pointed);
 }
 // end
 
 // example: list
-fn list(ui: &mut Ui, state: &mut State) {
+fn list(ui: &mut Ui<'_>, state: &mut State) {
     let selected = state.pick("list");
     let files = [
-        ("notes.md", Icon::TextDoc),
-        ("todo.md", Icon::TextDoc),
-        ("photos", Icon::Folder),
-        ("archive", Icon::Folder),
+        ("notes.md", Icon::TextDoc, "4 KB"),
+        ("todo.md", Icon::TextDoc, "1 KB"),
+        ("photos", Icon::Folder, "128 files"),
     ];
-    for (i, (label, icon)) in files.into_iter().enumerate() {
-        if kit::list_item_icon(ui, label, Some(icon), *selected == i, 0.0).clicked() {
+    for (i, (label, icon, note)) in files.into_iter().enumerate() {
+        if ui.list_item_noted(icon, label, note, *selected == i) {
             *selected = i;
         }
     }

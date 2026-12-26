@@ -152,7 +152,9 @@ pub fn lay(ui: &mut egui::Ui, how: Nest<'_>, draw: Draw<'_>) {
             let area = egui::ScrollArea::horizontal()
                 .id_salt(id)
                 .scroll_bar_visibility(bar);
-            scrolled(ui, area, |ui| sliding(ui, |ui| draw(ui)));
+            below_view(ui, |ui| {
+                scrolled(ui, area, |ui| sliding(ui, |ui| draw(ui)));
+            });
         }
         Nest::Keyed(key) => {
             keyed(ui, key, draw);
@@ -188,10 +190,12 @@ pub fn lay(ui: &mut egui::Ui, how: Nest<'_>, draw: Draw<'_>) {
             scrolled(ui, area, |ui| draw(ui));
         }
         Nest::Pan(id) => {
-            components::scroll::ScrollArea::both()
-                .id_salt(id)
-                .auto_shrink([false, false])
-                .show(ui, |ui| sliding(ui, |ui| draw(ui)));
+            below_view(ui, |ui| {
+                components::scroll::ScrollArea::both()
+                    .id_salt(id)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| sliding(ui, |ui| draw(ui)));
+            });
         }
         Nest::Grid {
             id,
@@ -208,5 +212,68 @@ pub fn lay(ui: &mut egui::Ui, how: Nest<'_>, draw: Draw<'_>) {
                     .show(ui, |ui| draw(ui));
             });
         }
+    }
+}
+
+/// Lays out a part whose bar runs along its foot. The toolkit keeps that bar in
+/// view, so for a part that is all below the view it would lie over what is
+/// there instead: such a part paints nothing.
+fn below_view(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
+    let view = ui.clip_rect();
+    if ui.cursor().top() > view.bottom() {
+        ui.set_clip_rect(egui::Rect::NOTHING);
+    }
+    draw(ui);
+    ui.set_clip_rect(view);
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::hosted::Ui;
+    use crate::design::typography::Token;
+
+    /// How many shapes a page `height` tall paints below its first 40 points.
+    fn painted(slides: bool) -> usize {
+        let ctx = egui::Context::default();
+        crate::design::typography::install_fonts(&ctx);
+        let size = egui::vec2(300.0, 100.0);
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let mut shapes = 0;
+        for _ in 0..3 {
+            let out = ctx.run(input(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        let mut ui = Ui::from(ui);
+                        ui.space(400.0);
+                        if slides {
+                            ui.sliding_with_bar("wide", |ui| {
+                                ui.region(2000.0, 20.0, |ui| ui.text(Token::Body, "Wide"));
+                            });
+                        } else {
+                            ui.space(40.0);
+                        }
+                    });
+                });
+            });
+            shapes = out
+                .shapes
+                .iter()
+                .filter(|shape| {
+                    let seen = shape
+                        .clip_rect
+                        .intersect(shape.shape.visual_bounding_rect());
+                    seen.is_positive() && !matches!(shape.shape, egui::Shape::Noop)
+                })
+                .count();
+        }
+        shapes
+    }
+
+    #[test]
+    fn a_bar_below_the_view_is_not_drawn_over_what_is_in_view() {
+        assert_eq!(painted(true), painted(false));
     }
 }

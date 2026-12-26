@@ -15,6 +15,7 @@ use egui::{Align2, Color32, FontFamily, FontId, Painter, Rect, Vec2};
 use crate::design::icons::{draw_icon, no_icons, Icon};
 use crate::design::palette::Palette;
 use crate::design::typography::ATLAS_PRIMARY_SEMIBOLD;
+use crate::surface::Ink;
 
 /// What is drawn: a line icon, or a badge of one to three letters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +54,19 @@ impl FileTone {
             Self::Amber => palette.warn,
             Self::Dim => palette.fg_dim,
             Self::Faint => palette.fg_faint,
+        }
+    }
+
+    /// The same, for what is drawn on a [`Canvas`](crate::surface::Canvas).
+    pub const fn ink(self) -> Ink {
+        match self {
+            Self::Accent => Ink::ACCENT,
+            Self::Red => Ink::DANGER,
+            Self::Gold => Ink::GOLD,
+            Self::Green => Ink::GOOD,
+            Self::Amber => Ink::WARN,
+            Self::Dim => Ink::DIM,
+            Self::Faint => Ink::FAINT,
         }
     }
 }

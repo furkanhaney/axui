@@ -1,7 +1,7 @@
-use egui::Ui;
-
-use crate::components::sidebar::{Sidebar, SidebarMode};
+use crate::app::hosted::{Context, Key, Shortcut, Thing};
 use crate::design::icons::Icon;
+use crate::design::typography::Token;
+use crate::gallery::Run::Window;
 use crate::gallery::{Example, Group, Page, State};
 
 pub(super) const PAGE: Page = Page {
@@ -14,6 +14,13 @@ pub(super) const PAGE: Page = Page {
               The width is shared by every app, so it is set once; the mode belongs \
               to each app. Use it for an app's pages, not for a tree of documents.",
     api: &[
+        "Context::sidebar",
+        "Context::sidebar_things",
+        "app::hosted::Thing",
+        "Context::toggle_sidebar",
+        "Context::sidebar_file",
+    ],
+    egui: &[
         "components::sidebar::Sidebar",
         "components::sidebar::SidebarRows",
         "components::sidebar::SidebarResponse",
@@ -32,47 +39,66 @@ pub(super) const PAGE: Page = Page {
         "Right-clicking the edge, the hidden strip or the empty rail offers the three \
          modes, so no drag is needed; clicking the hidden strip opens it again.",
         "For the keyboard, give the app a command (View menu, Ctrl+B) that calls \
-         `toggle_hidden`, which hides the sidebar or brings back the mode it had.",
-        "In debug builds the sidebar panics if two `item` rows use the same icon; \
-         `entry` rows, for a list of like things, may repeat one.",
+         `toggle_sidebar`, which hides the sidebar or brings back the mode it had.",
+        "In debug builds the sidebar panics if two places use the same icon; \
+         `sidebar_things`, for a list of like things, may repeat one.",
     ],
     playground: None,
-    examples: &[Example {
-        id: "pages",
-        title: "An app's pages",
-        about: "Give the selected page, add one row per page, and act on `clicked`.",
-        run: pages,
-    }],
+    examples: &[
+        Example {
+            id: "pages",
+            title: "An app's pages",
+            about: "Say which page is open and list them all. The answer is the one chosen. \
+                    Ctrl+B hides the sidebar.",
+            run: Window(pages),
+        },
+        Example {
+            id: "things",
+            title: "A list of like things",
+            about: "Notes, feeds or accounts, which share icons and may sit under one another.",
+            run: Window(things),
+        },
+    ],
     source: include_str!("sidebar.rs"),
 };
 
-#[derive(Clone, Copy, PartialEq)]
-enum Pages {
-    Home,
-    Search,
-    Settings,
-}
+/// Whose sidebar the examples draw: it remembers its mode by this.
+const APP_ID: &str = "axui.gallery";
 
 // example: pages
-fn pages(ui: &mut Ui, state: &mut State) {
-    let pages = [Pages::Home, Pages::Search, Pages::Settings];
-    let selected = pages[*state.pick("pages")];
-    ui.allocate_ui(egui::vec2(ui.available_width(), 200.0), |ui| {
-        // An app writes `Sidebar::new(app_id).show(ctx, ...)`. The gallery keeps
-        // its own file, so trying the drag here leaves your apps alone.
-        let nav = Sidebar::new("gallery")
-            .file(std::env::temp_dir().join("axui-gallery-sidebar.toml"))
-            .show_inside(ui, selected, |rows| {
-                rows.item(Pages::Home, "Home", Icon::House);
-                rows.item(Pages::Search, "Search", Icon::Search);
-                rows.item(Pages::Settings, "Settings", Icon::Gear);
-            });
-        if let Some(page) = nav.clicked {
-            *state.pick("pages") = pages.iter().position(|p| *p == page).unwrap_or(0);
-        }
-        if nav.mode == SidebarMode::Hidden {
-            ui.label("Click the strip to bring the sidebar back.");
-        }
+fn pages(ctx: &Context<'_>, state: &mut State) {
+    let places = [
+        (0, "Home", Icon::House),
+        (1, "Search", Icon::Search),
+        (2, "Settings", Icon::Gear),
+    ];
+    let page = state.pick("pages");
+    if ctx.consume(Shortcut::Command, Key::B) {
+        ctx.toggle_sidebar(APP_ID);
+    }
+    if let Some(chosen) = ctx.sidebar(APP_ID, *page, &places) {
+        *page = chosen;
+    }
+    ctx.scroll_column("page", 640.0, |ui| ui.title(places[*page].1));
+}
+// end
+
+// example: things
+fn things(ctx: &Context<'_>, state: &mut State) {
+    let thing = |label, icon, depth| Thing { label, icon, depth };
+    let notes = [
+        thing("Garden", Icon::Folder, 0),
+        thing("Seeds", Icon::TextDoc, 1),
+        thing("Watering", Icon::TextDoc, 1),
+        thing("Recipes", Icon::Folder, 0),
+    ];
+    let open = state.pick("things");
+    if let Some(chosen) = ctx.sidebar_things(APP_ID, Some(*open), &notes, "No notes yet") {
+        *open = chosen;
+    }
+    ctx.scroll_column("page", 640.0, |ui| {
+        ui.title(notes[*open].label);
+        ui.text(Token::Body, "What the note says.");
     });
 }
 // end

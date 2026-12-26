@@ -94,6 +94,8 @@ impl Image {
     pub fn crisp(self) -> Self {
         Self {
             crisp: true,
+            // One that was shown is given to the screen again, in the new way.
+            kept: Mutex::new(None),
             ..self
         }
     }
@@ -103,6 +105,8 @@ impl Image {
     pub fn reduced(self) -> Self {
         Self {
             reduced: true,
+            // One that was shown is given to the screen again, in the new way.
+            kept: Mutex::new(None),
             ..self
         }
     }
@@ -282,5 +286,17 @@ mod tests {
         };
         near(both.shows((0.0, 0.0)), (0.5, 0.0));
         near(both.shows((0.0, 1.0)), (1.0, 0.0));
+    }
+
+    #[test]
+    fn a_shown_image_made_crisp_is_given_to_the_screen_again() {
+        let shown = || {
+            let image = Image::new(1, 1, vec![0; 4]).expect("one pixel");
+            *image.kept() = Some((0, Box::new(())));
+            image
+        };
+        assert!(shown().kept().is_some());
+        assert!(shown().crisp().kept().is_none());
+        assert!(shown().reduced().kept().is_none());
     }
 }

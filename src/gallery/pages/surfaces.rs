@@ -1,20 +1,59 @@
-use egui::{vec2, Ui};
-
-use crate::components as kit;
+use crate::app::hosted::{Image, Ui};
 use crate::design::icons::Icon;
+use crate::design::typography::Token;
+use crate::gallery::Run::Part;
 use crate::gallery::{Example, Group, Page, State};
+use crate::surface::{Ink, Pictures, Point, Rect};
 
 pub(super) const PAGE: Page = Page {
     id: "surfaces",
-    title: "App surfaces",
+    title: "Drawings and images",
     group: Group::Layout,
     icon: Icon::Image,
-    summary: "Named frames for whole-window grounds, panels over an image stage, and a few \
-              frames made for one app's screen. A surface picks a frame here instead of \
-              re-deriving fill, edge, radius and margin. Use the grounds and over-stage \
-              glass for any canvas-style app; the app-specific frames are listed for \
-              completeness and suit only the screens they were drawn for.",
+    summary: "What Axui has no part for, a page paints on a `Canvas`: a game's board, a map, \
+              a waveform. The canvas knows shapes, lines and words, in the theme's inks. \
+              `claim` takes room in the flow, and the calls that follow draw in it or ask \
+              what the pointer did there. An `Image` is made of pixels and kept by the app.",
     api: &[
+        "surface::Canvas",
+        "surface::Pictures",
+        "surface::Surface",
+        "surface::Rect",
+        "surface::Point",
+        "surface::Side",
+        "Ui::claim",
+        "Ui::figure",
+        "Ui::drawing",
+        "Ui::painted",
+        "Ui::painted_unless",
+        "Ui::painted_choice",
+        "Ui::painted_toggle",
+        "Ui::painted_toggle_unless",
+        "Ui::painted_over",
+        "Ui::seek_bar",
+        "surface::Pointer",
+        "surface::Stroke",
+        "surface::Press",
+        "surface::Grab",
+        "Ui::work_target",
+        "app::hosted::Work",
+        "Ui::trail",
+        "Ui::cursor",
+        "Ui::mesh",
+        "app::hosted::Mesh",
+        "app::hosted::Image",
+        "Ui::image_at",
+        "Ui::image_part_at",
+        "Ui::image_rounded_at",
+        "Ui::image_laid_at",
+        "Context::image_side",
+        "Context::prepare_image",
+        "Ui::gpu_image_at",
+        "Ui::capture_input",
+        "Ui::embed",
+        "Ui::cells",
+    ],
+    egui: &[
         "components::panel::app_background",
         "components::panel::stage",
         "components::panel::transparent",
@@ -35,215 +74,158 @@ pub(super) const PAGE: Page = Page {
         "components::panel::scene_builder_body_editor_dock",
         "components::titlebar::draw_rasat_mark",
         "components::image_glyph",
-        "surface::Pictures",
-        "surface::Canvas",
-        "surface::Ink",
-        "surface::Style",
-        "surface::Pointer",
-        "surface::Stroke",
-        "surface::Press",
-        "surface::Point",
     ],
     accessibility: &[
-        "Frames are paint only and add no semantics; the content placed inside carries \
-         the names.",
-        "`preview_canvas` stays dark in both themes on purpose, so rendered pixels are \
-         judged against one ground; `stage` follows the theme.",
-        "`draw_rasat_mark` and `image_glyph` only paint; give the control that holds them an \
-         accessible name.",
-        "A `picture` is one named item, whatever is painted in it; it takes no focus, so \
-         put its actions in controls or keys beside it.",
-        "`equalize_close_peer_heights` changes height only, so reading order is unchanged.",
+        "A picture is one named item, whatever is painted in it. It takes no focus, so put \
+         its actions in controls or keys beside it.",
+        "`drawing` has no name at all: the words beside it must say what it shows.",
+        "What is painted as a button (`painted` and its kin) has a name, a focus ring and \
+         the keyboard.",
     ],
     playground: None,
     examples: &[
-        #[cfg(feature = "app")]
         Example {
             id: "board",
-            title: "Picture",
-            about: "A game board through the portable drawing contract: theme inks, clipped to its rectangle.",
-            run: board,
+            title: "A picture",
+            about: "A game's board: shapes in the theme's inks, cut at the picture's edge.",
+            run: Part(board),
         },
         Example {
-            id: "grounds",
-            title: "Grounds and marks",
-            about: "The four whole-surface fills, the fixed preview colour, and the two painted marks.",
-            run: grounds,
+            id: "squares",
+            title: "Where the pointer is",
+            about: "`target` answers what the pointer did in a place, after the page drew it.",
+            run: Part(squares),
         },
         Example {
-            id: "overstage",
-            title: "Glass over a stage",
-            about: "Glass frames stacked over an image stage; the one stock egui button is there to show `overstage_scope` restyling it.",
-            run: overstage,
+            id: "toggles",
+            title: "A button that is a drawing",
+            about: "You paint it; Axui gives it the name, the keyboard and the focus ring.",
+            run: Part(toggles),
         },
         Example {
-            id: "nav",
-            title: "Navigation panel",
-            about: "The left rail expanded and collapsed, with the separator that continues its edge.",
-            run: nav,
+            id: "seek",
+            title: "A slider that is a drawing",
+            about: "Cells in a line, such as a film's frames.",
+            run: Part(seek),
         },
         Example {
-            id: "pair",
-            title: "Equal-height pair",
-            about: "Two panels of nearly equal height are stretched to match before they end.",
-            run: pair,
-        },
-        Example {
-            id: "app_frames",
-            title: "App-specific frames",
-            about: "Frames made for one app's screen: briefing card, fleet row, project form and the Scene Builder docks.",
-            run: app_frames,
+            id: "pixels",
+            title: "An image",
+            about: "Four numbers to a pixel. An app keeps the `Image`: making it anew every \
+                    frame, as here, is only right for a small one.",
+            run: Part(pixels),
         },
     ],
     source: include_str!("surfaces.rs"),
 };
 
-#[cfg(feature = "app")]
 // example: board
-fn board(ui: &mut Ui, _state: &mut State) {
-    use crate::surface::{Ink, Pictures, Rect, Surface};
-    let at = ui.next_widget_position();
-    let mut ui = crate::app::hosted::Ui::from(ui);
-    let frame = Rect {
-        x: at.x,
-        y: at.y,
-        width: ui.bounds().width.min(320.),
-        height: 96.,
-    };
+fn board(ui: &mut Ui<'_>, _state: &mut State) {
+    let frame = ui.claim(320.0, 96.0);
     ui.picture(frame, "Example board", &mut |canvas| {
-        canvas.fill(frame, 8., Ink::WELL);
-        canvas.outline(frame, 8., 1., Ink::FAINT);
+        canvas.fill(frame, 8.0, Ink::WELL);
+        canvas.outline(frame, 8.0, 1.0, Ink::FAINT);
         let mut cell = Rect {
-            x: frame.x + 24.,
-            y: frame.y + 36.,
-            width: 24.,
-            height: 24.,
+            x: frame.x + 24.0,
+            y: frame.y + 36.0,
+            width: 24.0,
+            height: 24.0,
         };
         for ink in [Ink::ACCENT, Ink::ACCENT, Ink::STRONG] {
-            canvas.fill(cell.inset(2.), 5., ink);
+            canvas.fill(cell.inset(2.0), 5.0, ink);
             cell.x += cell.width;
         }
-        cell.x += 2. * cell.width;
-        canvas.disc(cell.center(), 8., Ink::GOOD);
+        cell.x += 2.0 * cell.width;
+        canvas.disc(cell.center(), 8.0, Ink::GOOD);
     });
 }
 // end
 
-// example: grounds
-fn grounds(ui: &mut Ui, _state: &mut State) {
-    let frames = [
-        ("app_background", kit::panel::app_background()),
-        ("stage", kit::panel::stage()),
-        ("preview_canvas", kit::panel::preview_canvas()),
-        ("transparent", kit::panel::transparent()),
-    ];
-    ui.horizontal(|ui| {
-        for (name, frame) in frames {
-            frame.show(ui, |ui| {
-                ui.set_min_size(vec2(110.0, 56.0));
-                ui.label(name);
-            });
+// example: squares
+fn squares(ui: &mut Ui<'_>, state: &mut State) {
+    let chosen = state.pick("square");
+    let frame = ui.claim(240.0, 60.0);
+    let pointer = ui.target(frame, "Four squares");
+    let square_at = |at: Point| ((at.x - frame.x) / 60.0) as usize;
+    if let Some(at) = pointer.click {
+        *chosen = square_at(at).min(3);
+    }
+    let over = pointer.hover.map(square_at);
+    ui.paint(frame, &mut |canvas| {
+        for i in 0..4 {
+            let square = Rect {
+                x: frame.x + i as f32 * 60.0,
+                width: 60.0,
+                ..frame
+            };
+            let ink = match i {
+                _ if i == *chosen => Ink::ACCENT,
+                _ if Some(i) == over => Ink::HOVER_GROUND,
+                _ => Ink::WELL,
+            };
+            canvas.fill(square.inset(3.0), 6.0, ink);
         }
     });
-    ui.add_space(8.0);
-    let (rect, _) = ui.allocate_exact_size(vec2(160.0, 56.0), egui::Sense::hover());
-    ui.painter()
-        .rect_filled(rect, 4.0, kit::preview_canvas_bg());
-    let ink = egui::Color32::WHITE;
-    let mark = egui::Rect::from_min_size(rect.min + vec2(12.0, 16.0), vec2(24.0, 24.0));
-    kit::titlebar::draw_rasat_mark(ui.painter(), mark, ink, kit::preview_canvas_bg());
-    let glyph = egui::Rect::from_min_size(rect.min + vec2(56.0, 20.0), vec2(16.0, 16.0));
-    kit::image_glyph(ui.painter(), glyph, ink);
 }
 // end
 
-// example: overstage
-fn overstage(ui: &mut Ui, _state: &mut State) {
-    kit::panel::stage().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        kit::panel::overstage_bar().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label("overstage_bar");
-        });
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            kit::panel::overstage_popup().show(ui, |ui| {
-                kit::panel::overstage_scope(ui, |ui| {
-                    ui.label("overstage_popup");
-                    let _ = ui.button("Stock button");
-                });
-            });
-            kit::panel::overstage_flyout_panel().show(ui, |ui| {
-                kit::panel::overstage(ui);
-                ui.label("overstage_flyout_panel");
-            });
-            kit::panel::overstage_instrument_card().show(ui, |ui| {
-                kit::panel::overstage(ui);
-                ui.label("overstage_instrument_card");
-            });
-        });
-    });
-}
-// end
-
-// example: nav
-fn nav(ui: &mut Ui, _state: &mut State) {
-    ui.horizontal_top(|ui| {
-        for collapsed in [false, true] {
-            let width = if collapsed { 56.0 } else { 160.0 };
-            ui.allocate_ui(vec2(width, 120.0), |ui| {
-                kit::panel::nav_panel(collapsed).show(ui, |ui| {
-                    ui.set_min_size(vec2(width - 32.0, 80.0));
-                    ui.label(if collapsed { "" } else { "Library" });
-                });
-            });
+// example: toggles
+fn toggles(ui: &mut Ui<'_>, state: &mut State) {
+    let lit = state.flag("lamp");
+    let name = "Lamp";
+    if ui.painted_toggle(56.0, 56.0, name, *lit, |canvas, room, row| {
+        let ink = if *lit { Ink::GOLD } else { Ink::EDGE };
+        canvas.disc(room.center(), 20.0, ink);
+        if row.pointed {
+            canvas.ring(room.center(), 24.0, 2.0, Ink::ACCENT);
         }
-        ui.allocate_ui(vec2(160.0, 120.0), |ui| {
-            kit::panel::left_edge_separator(ui);
-            ui.add_space(8.0);
-            ui.label("  Body, after the rail");
-        });
-    });
-}
-// end
-
-// example: pair
-fn pair(ui: &mut Ui, _state: &mut State) {
-    let frame = kit::panel::raised_panel();
-    ui.columns(2, |columns| {
-        let mut first = frame.begin(&mut columns[0]);
-        first.content_ui.label("Two lines");
-        first.content_ui.label("of content");
-        let mut second = frame.begin(&mut columns[1]);
-        second.content_ui.label("One line");
-        let equal = kit::panel::equalize_close_peer_heights(&mut first, &mut second);
-        first.end(&mut columns[0]);
-        second.end(&mut columns[1]);
-        columns[1].label(format!("equalized: {equal}"));
-    });
-}
-// end
-
-// example: app_frames
-fn app_frames(ui: &mut Ui, _state: &mut State) {
-    let named = [
-        ("fleet_machine_panel", kit::panel::fleet_machine_panel()),
-        ("new_project_form", kit::panel::new_project_form()),
-        (
-            "scene_builder_observations_dock",
-            kit::panel::scene_builder_observations_dock(8),
-        ),
-        (
-            "scene_builder_body_editor_dock",
-            kit::panel::scene_builder_body_editor_dock(),
-        ),
-    ];
-    for (name, frame) in named {
-        frame.show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(name);
-        });
-        ui.add_space(6.0);
+    }) {
+        *lit = !*lit;
     }
 }
 // end
+
+// example: seek
+fn seek(ui: &mut Ui<'_>, state: &mut State) {
+    let at = state.count("frame", 12);
+    let shown = |frame: usize| format!("Frame {}", frame + 1);
+    let moved = ui.seek_bar(28.0, "Film", (*at, 60), shown, |canvas, room, at| {
+        let step = room.width / 60.0;
+        canvas.fill(room, 4.0, Ink::WELL);
+        let mut now = room;
+        now.x += at as f32 * step;
+        now.width = step.max(3.0);
+        canvas.fill(now, 1.0, Ink::ACCENT);
+    });
+    if let Some(to) = moved {
+        *at = to;
+    }
+    ui.text(Token::Metadata, shown(*at));
+}
+// end
+
+// example: pixels
+fn pixels(ui: &mut Ui<'_>, _state: &mut State) {
+    let colors = (0..64).flat_map(|i| [(i % 8) * 36, (i / 8) * 36, 140, 255]);
+    let Some(image) = Image::new(8, 8, colors.collect()) else {
+        return;
+    };
+    ui.row(|ui| {
+        let smooth = ui.claim(96.0, 96.0);
+        ui.image_at(smooth, &image);
+        ui.spoken(smooth, "Colors, blended");
+        let image = image.crisp();
+        let crisp = ui.claim(96.0, 96.0);
+        ui.image_rounded_at(crisp, &image, WHOLE, 12.0);
+        ui.spoken(crisp, "Colors, pixel by pixel");
+    });
+}
+// end
+
+/// All of an image, in fractions of its size.
+const WHOLE: Rect = Rect {
+    x: 0.0,
+    y: 0.0,
+    width: 1.0,
+    height: 1.0,
+};

@@ -34,7 +34,7 @@ own-backend = ["app", "dep:accesskit", "dep:accesskit_winit", "dep:softbuffer", 
 system-dialogs = ["app", "dep:rfd"]
 
 # Documentation pages for every component, drawn by the Components app.
-gallery = []
+gallery = ["app"]
 [dependencies]
 egui = "0.33.3"
 unicode-segmentation = "=1.13.3"
