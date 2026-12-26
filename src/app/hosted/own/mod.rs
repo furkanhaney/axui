@@ -27,7 +27,7 @@
 //!   and `switcher` for what its mark opens, and `guests` puts other apps in it;
 //! - `said` is what a part says of itself to who does not see it, `tree` the
 //!   page made of that, and `asks` what is asked back;
-//! - `window`, `view`, `keys`, `wayland` and `saved` are the desktop. Only these name a
+//! - `window`, `view`, `keys`, `wayland`, `saved` and `older` are the desktop. Only these name a
 //!   windowing library, so the rest can move to a host without one. `still` runs a page
 //!   on that rest alone, for a test, `unseen` for a stopwatch, and `bare` on a machine without windows.
 use super::{App, Host};
@@ -82,6 +82,7 @@ mod menu_tests;
 mod nests;
 mod notices;
 mod numbers;
+mod older;
 mod page;
 #[cfg(test)]
 mod page_tests;

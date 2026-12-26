@@ -1,6 +1,7 @@
 //! What an app keeps between runs: one small file of names and values in the
 //! app's data directory, beside the desktop's own.
 use super::core::{Id, State};
+use super::older;
 use super::scroll::Scrolled;
 use crate::app::atomic;
 use std::collections::{BTreeMap, HashMap};
@@ -18,7 +19,11 @@ impl Kept {
         let read = |path: &Path| parsed(&std::fs::read(path).ok()?);
         let values = path
             .as_ref()
-            .and_then(|path| read(path).or_else(|| read(&atomic::backup_path(path))))
+            .and_then(|path| {
+                read(path)
+                    .or_else(|| read(&atomic::backup_path(path)))
+                    .or_else(|| older::beside(path))
+            })
             .unwrap_or_default();
         Self { path, values }
     }
