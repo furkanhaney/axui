@@ -2,9 +2,8 @@
 //! once lets a frame be compared with the one before it, so only the pixels
 //! that changed are drawn again, and lets tests read what was drawn.
 use super::facets::Facets;
-use super::raster::{around, Area, Mask, Paint, Picture, Pixels, Round, View};
-use std::rc::Rc;
-use std::sync::Arc;
+use super::raster::{around, Area, Mask, Paint, Picture, Pixels, Round, Rows, View};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Shapes in physical pixels.
 #[derive(Clone, Debug)]
@@ -17,17 +16,21 @@ pub enum Shape {
     Triangles(Vec<[(f32, f32); 3]>),
     /// A picture, its place, and what of it is shown there.
     Picture(Arc<Picture>, Round, View),
+    /// What the app drew on the graphics device, by its name, and its place.
+    /// It is fetched, and a picture, before anything is drawn.
+    #[cfg(feature = "wgpu")]
+    Scene(u64, Round),
     /// Triangles with a colour at each corner, or wearing a picture.
     Facets(Arc<Facets>),
     /// A mask and its top left corner. The words are for a bench.
     Text(
-        Rc<Mask>,
+        Arc<Mask>,
         (i32, i32),
         #[cfg_attr(
             not(any(test, feature = "accesskit")),
             allow(dead_code, reason = "read by a bench")
         )]
-        Rc<str>,
+        Arc<str>,
     ),
 }
 impl PartialEq for Shape {
@@ -42,9 +45,11 @@ impl PartialEq for Shape {
             (Self::Picture(a, p, c), Self::Picture(b, q, d)) => {
                 Arc::ptr_eq(a, b) && p == q && c == d
             }
+            #[cfg(feature = "wgpu")]
+            (Self::Scene(a, p), Self::Scene(b, q)) => a == b && p == q,
             (Self::Facets(a), Self::Facets(b)) => Facets::same(a, b),
             // Masks are cached, so the same text is the same mask.
-            (Self::Text(a, p, _), Self::Text(b, q, _)) => Rc::ptr_eq(a, b) && p == q,
+            (Self::Text(a, p, _), Self::Text(b, q, _)) => Arc::ptr_eq(a, b) && p == q,
             _ => false,
         }
     }
@@ -67,12 +72,14 @@ impl Item {
             Shape::Convex(points) => around(points, 1.0),
             Shape::Triangles(corners) => around(corners.as_flattened(), 1.0),
             Shape::Picture(_, place, _) => place.bounds(),
+            #[cfg(feature = "wgpu")]
+            Shape::Scene(_, place) => place.bounds(),
             Shape::Facets(facets) => facets.bounds,
             Shape::Text(mask, (x, y), _) => mask.area(*x, *y),
         };
         shape.and(self.clip)
     }
-    fn draw(&self, pixels: &mut Pixels, area: Area) {
+    fn draw(&self, pixels: &mut Rows<'_>, area: Area) {
         let (clip, paint) = (self.clip.and(area), self.paint);
         match &self.shape {
             Shape::Fill(round) => pixels.fill(clip, *round, paint),
@@ -86,24 +93,61 @@ impl Item {
             Shape::Picture(picture, place, view) => {
                 pixels.picture(clip, *place, picture, *view, paint[3]);
             }
+            #[cfg(feature = "wgpu")]
+            Shape::Scene(..) => {}
             Shape::Facets(facets) => facets.draw(pixels, clip, paint[3]),
             Shape::Text(mask, at, _) => pixels.mask(clip, *at, mask, paint),
         }
     }
 }
 
+/// The pixels from which on it pays to draw on several cores.
+const MANY: i64 = 150_000;
+/// The rows one core draws before it takes the next ones. A page is not
+/// equally full everywhere, so they are far fewer than its share.
+const HIGH: usize = 32;
+/// The most cores a page is drawn on; the memory they share is no faster.
+const CORES: usize = 8;
+
 /// Draws the parts of `items` inside `areas`. Where two areas overlap it is
 /// drawn twice, which shows only if nothing opaque lies under it all.
 pub fn draw(items: &[Item], pixels: &mut Pixels, areas: &[Area]) {
     // Some items have many points to look at, and each area asks again.
     let bounds: Vec<Area> = items.iter().map(Item::bounds).collect();
-    for &area in areas {
-        for (item, bounds) in items.iter().zip(&bounds) {
-            if !bounds.and(area).is_empty() {
-                item.draw(pixels, area);
+    let part = |rows: &mut Rows<'_>| {
+        let own = rows.area();
+        for area in areas.iter().map(|area| area.and(own)) {
+            if area.is_empty() {
+                continue;
+            }
+            for (item, bounds) in items.iter().zip(&bounds) {
+                if !bounds.and(area).is_empty() {
+                    item.draw(rows, area);
+                }
             }
         }
+    };
+    let many = areas.iter().map(|area| area.size()).sum::<i64>() >= MANY;
+    let cores = if many { cores() } else { 1 };
+    if cores == 1 {
+        return part(&mut pixels.rows());
     }
+    let parts = Mutex::new(pixels.parts(HIGH));
+    let work = || loop {
+        let next = parts.lock().unwrap_or_else(PoisonError::into_inner).next();
+        let Some(mut rows) = next else { return };
+        part(&mut rows);
+    };
+    std::thread::scope(|threads| {
+        for _ in 1..cores {
+            // Without another one, this one draws it all.
+            let _ = std::thread::Builder::new().spawn_scoped(threads, work);
+        }
+        work();
+    });
+}
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, |cores| cores.get().min(CORES))
 }
 
 /// How far the two lists are searched for where they are the same again.
@@ -315,6 +359,112 @@ mod tests {
             draw(&new, &mut fresh, &[whole]);
             assert!(patched.data == fresh.data, "step {step}");
             old = new;
+        }
+    }
+
+    #[test]
+    fn a_page_drawn_on_several_cores_is_the_page_drawn_on_one() {
+        let round = |left, top, right, bottom, radius| Round {
+            left,
+            top,
+            right,
+            bottom,
+            radius,
+        };
+        let photo = |width: usize, height: usize, least: u8| {
+            let pixels = (0..width * height * 4).map(|i| {
+                let value = (i * 31 % 251) as u8;
+                value.max(if i % 4 == 3 { least } else { 0 })
+            });
+            Arc::new(Picture::new(width, height, pixels.collect()))
+        };
+        let part = View::part;
+        let all = part([0.0, 0.0, 1.0, 1.0]);
+        let turned = View {
+            from: (0.0, 1.0),
+            across: (0.0, -1.0),
+            down: (1.0, 0.0),
+        };
+        let corner = |x, y, on| super::super::facets::Corner {
+            at: (x, y),
+            paint: [200, y as u8, 90, 255],
+            on: (on, on),
+        };
+        let facets = |picture| {
+            Shape::Facets(Arc::new(Facets {
+                corners: vec![
+                    corner(300.0, 20.0, 1.0),
+                    corner(590.0, 180.0, 40.0),
+                    corner(310.0, 390.0, 9.0),
+                ],
+                triangles: vec![[0, 1, 2]],
+                picture,
+                bounds: Area::new(299, 19, 591, 391),
+            }))
+        };
+        let words = Mask {
+            width: 90,
+            height: 70,
+            cover: (0..90 * 70).map(|i| (i % 256) as u8).collect(),
+            own: None,
+        };
+        let zigzag: Vec<_> = (0..40)
+            .map(|i| (15.0 * i as f32, if i % 2 == 0 { 30.5 } else { 370.0 }))
+            .collect();
+        let shapes = vec![
+            Shape::Fill(round(0.0, 0.0, 600.0, 400.0, 0.0)),
+            Shape::Fill(round(10.3, 12.7, 580.2, 390.1, 60.0)),
+            Shape::Picture(
+                photo(300, 200, 255),
+                round(20.0, 30.0, 320.0, 230.0, 0.0),
+                all,
+            ),
+            Shape::Picture(photo(97, 61, 0), round(200.0, 9.0, 590.0, 399.0, 50.0), all),
+            Shape::Picture(
+                photo(97, 61, 255),
+                round(9.0, 90.0, 390.0, 399.0, 0.0),
+                turned,
+            ),
+            Shape::Picture(
+                photo(400, 300, 255),
+                round(150.0, 60.0, 350.0, 210.0, 0.0),
+                part([0.25, 0.25, 0.75, 0.75]),
+            ),
+            Shape::Edge(round(5.5, 6.5, 595.0, 395.0, 40.0), 3.0),
+            Shape::Line((3.0, 390.0), (597.0, 8.0), 5.5),
+            Shape::Path(zigzag, true, 2.5),
+            Shape::Convex(vec![
+                (300.0, 5.0),
+                (420.0, 200.0),
+                (280.0, 398.0),
+                (100.0, 150.0),
+            ]),
+            Shape::Triangles(vec![
+                [(50.0, 40.0), (550.0, 100.0), (60.0, 380.0)],
+                [(550.0, 100.0), (60.0, 380.0), (540.0, 370.0)],
+            ]),
+            facets(None),
+            facets(Some(photo(64, 64, 100))),
+            Shape::Text(Arc::new(words), (111, 77), "".into()),
+        ];
+        let whole = Area::new(0, 0, 600, 400);
+        assert!(whole.size() >= MANY);
+        let items = shapes.into_iter().zip(0_u8..).map(|(shape, i)| Item {
+            layer: 0,
+            clip: whole,
+            paint: [i * 17, 255 - i * 9, i * 5, if i == 0 { 255 } else { 180 }],
+            shape,
+        });
+        let items: Vec<Item> = items.collect();
+        for count in 1..=items.len() {
+            let page = &items[..count];
+            let (mut one, mut several) = (Pixels::new(600, 400), Pixels::new(600, 400));
+            for item in page {
+                item.draw(&mut one.rows(), whole);
+            }
+            draw(page, &mut several, &[whole]);
+            let shape = &page[count - 1].shape;
+            assert!(one.data == several.data, "item {count}: {shape:?}");
         }
     }
 

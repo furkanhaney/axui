@@ -569,21 +569,9 @@ impl Parts for Pane<'_> {
     fn quantity(&mut self, quantity: Quantity<'_>, value: &mut f64) -> bool {
         numbers::quantity(self, &quantity, value)
     }
-    /// It has no graphics device to show one from: [`Start::gpu`] answers None,
-    /// so an app never has such a picture to give.
-    ///
-    /// [`Start::gpu`]: crate::app::hosted::backend::Start::gpu
     #[cfg(feature = "wgpu")]
-    fn gpu_image_at(&mut self, rect: Rect, _: &crate::app::hosted::GpuImage) {
-        let words = "This picture needs a graphics device.";
-        figures::text_at(
-            self,
-            rect,
-            Token::Caption,
-            words,
-            palette::current().fg_dim,
-            (2, true),
-        );
+    fn gpu_image_at(&mut self, rect: Rect, image: &crate::app::hosted::GpuImage) {
+        self.brush().scene(rect, image.id);
     }
     fn stops(&mut self, label: &str, stops: &[(f64, &str)], chosen: usize) -> Option<usize> {
         sliders::stops(self, label, stops, chosen)

@@ -34,6 +34,11 @@ impl Start for Starting<'_> {
     fn saved(&self, key: &str) -> Option<String> {
         self.values.get_string(key)
     }
+    #[cfg(feature = "wgpu")]
+    fn gpu(&self) -> Option<crate::app::hosted::Gpu> {
+        self.core
+            .with(|s| s.scenes.as_ref().map(|scenes| scenes.gpu.clone()))
+    }
     fn set_theme(&self, theme: Theme) {
         palette::set_current_theme(theme.id());
     }
@@ -54,7 +59,11 @@ impl Starting<'_> {
         args: Vec<OsString>,
     ) -> Result<Lodger, String> {
         let spec = registration.spec;
-        if spec.renderer == Renderer::Wgpu {
+        #[cfg(feature = "wgpu")]
+        let device = self.core.with(|s| s.scenes.is_some());
+        #[cfg(not(feature = "wgpu"))]
+        let device = false;
+        if spec.renderer == Renderer::Wgpu && !device {
             return Err(format!("{} requires a Wgpu host", spec.name));
         }
         for face in spec.fonts {

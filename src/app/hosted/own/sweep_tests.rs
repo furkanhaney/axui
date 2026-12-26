@@ -5,10 +5,10 @@ use super::tests::Bench;
 use crate::app::hosted::{Edge, Place};
 use crate::design::typography::Token;
 use crate::surface::{Ink, Pictures as _, Rect};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// The text drawn with these words.
-fn mask(bench: &Bench, words: &str) -> Rc<Mask> {
+fn mask(bench: &Bench, words: &str) -> Arc<Mask> {
     let items = bench.items();
     let found = items.iter().find_map(|item| match &item.shape {
         Shape::Text(mask, _, said) if **said == *words => Some(mask.clone()),

@@ -102,6 +102,14 @@ pub fn run<A: App + 'static>(
             s.text.add_face(face.family, face.bytes.to_vec());
         }
     });
+    #[cfg(feature = "wgpu")]
+    if spec.renderer == crate::app::runtime::Renderer::Wgpu {
+        // An app that finds none says so on its own page.
+        match super::scenes::Scenes::open() {
+            Ok(scenes) => core.with(|s| s.scenes = Some(scenes)),
+            Err(error) => eprintln!("{}: no graphics device: {error}", spec.name),
+        }
+    }
     let fleet = crate::design::theme::open_fleet_store();
     // A harness run leaves nothing behind and finds nothing.
     let path = saved::path(spec.app_id).filter(|_| !harness.is_harness);
@@ -260,7 +268,17 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
             title.clone_into(&mut self.title);
         }
         let described = Instant::now();
-        let items = self.core.with(|s| std::mem::take(&mut s.items));
+        #[cfg_attr(
+            not(feature = "wgpu"),
+            allow(unused_mut, reason = "only scenes change them")
+        )]
+        let mut items = self.core.with(|s| std::mem::take(&mut s.items));
+        #[cfg(feature = "wgpu")]
+        self.core.with(|s| {
+            if let Some(scenes) = &mut s.scenes {
+                scenes.develop(&mut items);
+            }
+        });
         let count = items.len();
         let Some(view) = &mut self.view else { return };
         let areas = view.draw(items);

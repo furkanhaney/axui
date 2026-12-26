@@ -16,6 +16,7 @@ use crate::surface::{Point, Rect, Side};
 use crate::text::unicode::{word_segments, Layout, LayoutOptions, Look, Presentation, Row};
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How tall the pieces it is drawn in are, in pixels.
@@ -56,7 +57,7 @@ pub struct Passage {
     layout: Layout,
     /// Its size in pixels.
     size: [f32; 2],
-    slabs: Vec<Option<Rc<Mask>>>,
+    slabs: Vec<Option<Arc<Mask>>>,
     /// Its rows, once somebody listened.
     heard: Option<Rc<Vec<Row>>>,
 }
@@ -103,14 +104,14 @@ impl Passage {
             heard: None,
         }
     }
-    fn slab(&mut self, text: &mut Text, at: usize) -> Rc<Mask> {
+    fn slab(&mut self, text: &mut Text, at: usize) -> Arc<Mask> {
         if let Some(mask) = &self.slabs[at] {
             return mask.clone();
         }
         let from = at as f32 * SLAB;
         let height = (self.size[1] - from).min(SLAB);
         self.layout.viewport(text.system(), height, from);
-        let mask = Rc::new(text.painted(&self.layout, self.made.light));
+        let mask = Arc::new(text.painted(&self.layout, self.made.light));
         self.slabs[at] = Some(mask.clone());
         mask
     }
@@ -370,7 +371,7 @@ fn letters(pane: &Pane<'_>, passage: &mut Passage, face: Face, rect: Rect) {
             break;
         }
         let mask = pane.core.with(|s| passage.slab(&mut s.text, at));
-        let words: Rc<str> = if at == 0 {
+        let words: Arc<str> = if at == 0 {
             passage.made.words.as_str().into()
         } else {
             "".into()

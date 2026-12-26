@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// The most the layout engine takes, in physical pixels.
 pub const WIDEST: f32 = 4096.0;
@@ -76,8 +77,8 @@ pub struct Setting<'a> {
 /// A run of text, laid out and drawn once.
 #[derive(Debug)]
 pub struct Run {
-    pub mask: Rc<Mask>,
-    pub words: Rc<str>,
+    pub mask: Arc<Mask>,
+    pub words: Arc<str>,
     /// The size of its box in points.
     pub width: f32,
     pub height: f32,
@@ -312,7 +313,7 @@ impl Text {
         // the baseline to whole pixels. The desktop hangs them from the top.
         let drawn = ((line - natural) / 2.0 + up * size).trunc() as i32;
         let run = Rc::new(Run {
-            mask: Rc::new(mask(
+            mask: Arc::new(mask(
                 (image.raster.width, image.raster.height),
                 &image.raster.pixels,
                 asked(light),
@@ -415,7 +416,7 @@ impl Text {
         chosen: &Range<usize>,
         light: bool,
         inked: bool,
-    ) -> (Option<Rc<Mask>>, Rc<Mask>) {
+    ) -> (Option<Arc<Mask>>, Arc<Mask>) {
         let letters = asked(light);
         let mut draw = |chosen: Range<usize>| {
             let image = layout.raster(&mut self.system, chosen, None, letters, letters);
@@ -430,14 +431,14 @@ impl Text {
                 *cover = if letters < *cover { *cover } else { 0 };
             }
             both.own = None;
-            Rc::new(both)
+            Arc::new(both)
         });
         let ink = if inked {
             self.painted(layout, light)
         } else {
             ink
         };
-        (ground, Rc::new(ink))
+        (ground, Arc::new(ink))
     }
 
     /// Adds the system's Chinese face, once and only when something needs it:

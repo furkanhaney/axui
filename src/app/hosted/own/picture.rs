@@ -200,6 +200,8 @@ pub struct Spread<'a> {
     /// The same for each row, from the first.
     rows: Vec<Between>,
     squares: bool,
+    /// Each pixel of a row is one of the picture's, and they lie side by side.
+    own_size: bool,
 }
 impl<'a> Spread<'a> {
     /// `view` of `picture` over a place `size` large, of which only `columns`
@@ -233,6 +235,9 @@ impl<'a> Spread<'a> {
             at.map(|at| place(at, count, apart)).collect()
         };
         let (width, height) = (picture.width, picture.height);
+        let inside = from.0 >= 0.0 && from.0 as usize + columns.end.max(0) as usize <= width;
+        let own_size =
+            across == (1.0, 0.0) && from.0.fract() == 0.0 && inside && columns.start >= 0;
         // On its side, a row of the place goes down the picture.
         let (along, rows) = if across.1 == 0.0 {
             (
@@ -250,11 +255,20 @@ impl<'a> Spread<'a> {
             along,
             rows,
             squares,
+            own_size,
         }
     }
     /// Reads a row, each pixel as in [`Picture::whole`].
     pub fn read(&self, row: usize, line: &mut [u32]) {
         let down = self.rows[row];
+        let sides = self.along.first().zip(self.along.last());
+        if let Some((first, last)) = sides.filter(|_| self.own_size && down.fine == 0) {
+            let row = &self.pixels[down.near[0]..];
+            for (own, pixel) in line.iter_mut().zip(&row[first.near[0]..=last.near[0]]) {
+                *own = u32::from_le_bytes(*pixel);
+            }
+            return;
+        }
         if self.squares {
             for (own, across) in line.iter_mut().zip(&self.along) {
                 *own = u32::from_le_bytes(self.pixels[across.near[0] + down.near[0]]);
@@ -304,6 +318,30 @@ mod tests {
         let mask = [0x80_1020_30; 4];
         assert_eq!(mix(mask, 9, 99), Some(mask[0]));
         assert_eq!(mix_any(mask, 0.3, 0.7), mask[0]);
+    }
+
+    #[test]
+    fn a_part_shown_in_its_own_size_is_its_own_pixels() {
+        let pixels: Vec<u8> = (0..16 * 8 * 4).map(|i| (i % 253) as u8).collect();
+        let picture = Picture::new(16, 8, pixels);
+        // 8 by 4 pixels from the one at 4, 2 on, less the first column and row.
+        let view = View::part([0.25, 0.25, 0.75, 0.75]);
+        let spread = Spread::new(&picture, view, (8.0, 4.0), 1..8, 1..4);
+        assert!(spread.own_size);
+        let mut line = [0; 7];
+        for y in 0..3 {
+            spread.read(y, &mut line);
+            let start = (3 + y) * 16 + 5;
+            let own = picture.whole()[start..start + 7].iter();
+            assert_eq!(
+                line,
+                *own.map(|p| u32::from_le_bytes(*p)).collect::<Vec<_>>()
+            );
+        }
+        // Half a pixel on, or in another size, it is mixed.
+        let between = View::part([0.28125, 0.25, 0.78125, 0.75]);
+        assert!(!Spread::new(&picture, between, (8.0, 4.0), 0..8, 0..4).own_size);
+        assert!(!Spread::new(&picture, view, (9.0, 4.0), 0..9, 0..4).own_size);
     }
 
     #[test]

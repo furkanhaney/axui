@@ -164,8 +164,42 @@ impl Pixels {
     pub fn area(&self) -> Area {
         Area::new(0, 0, self.width as i32, self.height as i32)
     }
+    /// All its rows, to draw in.
+    pub fn rows(&mut self) -> Rows<'_> {
+        Rows {
+            width: self.width,
+            top: 0,
+            data: &mut self.data,
+        }
+    }
+    /// The same in parts of `high` rows, which can be drawn at the same time.
+    pub fn parts(&mut self, high: usize) -> impl Iterator<Item = Rows<'_>> {
+        let width = self.width;
+        let parts = self.data.chunks_mut((width * high).max(1)).enumerate();
+        parts.map(move |(i, data)| Rows {
+            width,
+            top: i * high,
+            data,
+        })
+    }
+}
+
+/// Some whole rows of a picture. What is drawn over others is left out.
+pub struct Rows<'a> {
+    width: usize,
+    /// The first one.
+    top: usize,
+    data: &'a mut [u32],
+}
+
+impl Rows<'_> {
+    pub fn area(&self) -> Area {
+        let high = self.data.len().checked_div(self.width).unwrap_or(0);
+        let (top, bottom) = (self.top as i32, (self.top + high) as i32);
+        Area::new(0, top, self.width as i32, bottom)
+    }
     pub fn row(&mut self, y: i32, left: i32, right: i32) -> &mut [u32] {
-        let start = y as usize * self.width;
+        let start = (y as usize - self.top) * self.width;
         &mut self.data[start + left as usize..start + right as usize]
     }
     fn span(&mut self, y: i32, left: i32, right: i32, paint: Paint) {
@@ -599,7 +633,7 @@ mod tests {
 
     #[test]
     fn a_rectangle_on_whole_pixels_has_hard_edges() {
-        let p = drawn(|p, all| p.fill(all, round(3., 4., 13., 9., 0.), WHITE));
+        let p = drawn(|p, all| p.rows().fill(all, round(3., 4., 13., 9., 0.), WHITE));
         assert_eq!(ink(&p), 50.0);
         assert_eq!((at(&p, 3, 4), at(&p, 2, 4), at(&p, 13, 8)), (255, 0, 0));
     }
@@ -609,37 +643,43 @@ mod tests {
         let near = |got: f32, want: f32| assert!((got - want).abs() < want * 0.03, "{got} {want}");
         let pi = std::f32::consts::PI;
         let disc = round(5.3, 5.3, 25.3, 25.3, 10.);
-        near(ink(&drawn(|p, a| p.fill(a, disc, WHITE))), pi * 100.);
+        near(ink(&drawn(|p, a| p.rows().fill(a, disc, WHITE))), pi * 100.);
         let ring = pi * (100. - 64.);
-        near(ink(&drawn(|p, a| p.edge(a, disc, 2., WHITE))), ring);
+        near(ink(&drawn(|p, a| p.rows().edge(a, disc, 2., WHITE))), ring);
         let edge = round(2., 2., 38., 28., 6.);
         let outline = 2. * (36. + 26.) - 8. * 6. + 2. * pi * 5.5;
-        near(ink(&drawn(|p, a| p.edge(a, edge, 1., WHITE))), outline);
+        near(
+            ink(&drawn(|p, a| p.rows().edge(a, edge, 1., WHITE))),
+            outline,
+        );
         let (from, to) = ((4., 5.), (30., 22.));
         let long = 26_f32.hypot(17.);
         near(
-            ink(&drawn(|p, a| p.line(a, from, to, 3., WHITE))),
+            ink(&drawn(|p, a| p.rows().line(a, from, to, 3., WHITE))),
             long * 3.,
         );
         near(
-            ink(&drawn(|p, a| p.line(a, from, to, 0.5, WHITE))),
+            ink(&drawn(|p, a| p.rows().line(a, from, to, 0.5, WHITE))),
             long * 0.5,
         );
         for corners in [
             [(5., 5.), (35., 5.), (5., 25.)],
             [(5., 25.), (35., 5.), (5., 5.)],
         ] {
-            near(ink(&drawn(|p, a| p.convex(a, &corners, WHITE))), 300.);
+            near(
+                ink(&drawn(|p, a| p.rows().convex(a, &corners, WHITE))),
+                300.,
+            );
         }
     }
 
     #[test]
     fn a_path_is_no_darker_where_its_parts_meet() {
         let corner = [(5., 5.), (20., 5.), (20., 20.)];
-        let p = drawn(|p, a| p.path(a, &corner, false, 4., [255, 255, 255, 128]));
+        let p = drawn(|p, a| p.rows().path(a, &corner, false, 4., [255, 255, 255, 128]));
         assert!(p.data.iter().all(|&pixel| pixel & 0xff <= 128));
         assert_eq!(at(&p, 12, 12), 0, "an open path does not close");
-        let p = drawn(|p, a| p.path(a, &corner, true, 4., WHITE));
+        let p = drawn(|p, a| p.rows().path(a, &corner, true, 4., WHITE));
         assert!(at(&p, 12, 12) > 0);
     }
 
@@ -647,7 +687,9 @@ mod tests {
     fn triangles_that_share_an_edge_show_no_seam() {
         let (a, b, c, d) = ((10.0, 10.0), (40.0, 10.0), (40.0, 40.0), (10.0, 40.0));
         let pixels = drawn(|pixels, all| {
-            pixels.triangles(all, &[[a, b, c], [a, c, d]], [255, 255, 255, 128]);
+            pixels
+                .rows()
+                .triangles(all, &[[a, b, c], [a, c, d]], [255, 255, 255, 128]);
         });
         let inner = at(&pixels, 25, 12);
         for i in 11..29 {
@@ -667,7 +709,8 @@ mod tests {
             picture
         };
         let place = round(10.0, 10.0, 30.0, 20.0, 0.0);
-        let show = |crisp| drawn(|p, all| p.picture(all, place, &picture(crisp), WHOLE, 255));
+        let show =
+            |crisp| drawn(|p, all| p.rows().picture(all, place, &picture(crisp), WHOLE, 255));
         let at = |pixels: &Pixels, x: usize, y: usize| pixels.data[y * pixels.width + x];
         let crisp = show(true);
         assert_eq!((at(&crisp, 19, 12), at(&crisp, 20, 12)), (0xff_0000, 0xff));
@@ -695,7 +738,7 @@ mod tests {
             down: (1.0, 0.0),
         };
         let place = round(10.0, 10.0, 30.0, 20.0, 0.0);
-        let p = drawn(|p, all| p.picture(all, place, &picture, view, 255));
+        let p = drawn(|p, all| p.rows().picture(all, place, &picture, view, 255));
         let at = |x: usize, y: usize| p.data[y * p.width + x];
         assert_eq!((at(11, 11), at(29, 11)), (0xff00, 0xff_0000));
         assert_eq!((at(11, 19), at(29, 19)), (0xff_ffff, 0xff));
@@ -712,18 +755,20 @@ mod tests {
             own: None,
         };
         let p = drawn(|p, _| {
-            p.fill(clip, huge, WHITE);
-            p.edge(clip, huge, 200., WHITE);
-            p.line(clip, (-9., 15.), (99., 15.), 9., WHITE);
-            p.path(clip, &[(-9., 15.), (99., 15.)], false, 9., WHITE);
-            p.convex(clip, &[(-9., -9.), (99., -9.), (15., 99.)], WHITE);
-            p.mask(clip, (-10, -10), &mask, WHITE);
+            p.rows().fill(clip, huge, WHITE);
+            p.rows().edge(clip, huge, 200., WHITE);
+            p.rows().line(clip, (-9., 15.), (99., 15.), 9., WHITE);
+            p.rows()
+                .path(clip, &[(-9., 15.), (99., 15.)], false, 9., WHITE);
+            p.rows()
+                .convex(clip, &[(-9., -9.), (99., -9.), (15., 99.)], WHITE);
+            p.rows().mask(clip, (-10, -10), &mask, WHITE);
         });
         assert_eq!(ink(&p), 100.0);
         let everywhere = Area::new(-99, -99, 999, 999);
         let p = drawn(|p, _| {
-            p.fill(everywhere, huge, WHITE);
-            p.mask(everywhere, (30, 20), &mask, WHITE);
+            p.rows().fill(everywhere, huge, WHITE);
+            p.rows().mask(everywhere, (30, 20), &mask, WHITE);
         });
         assert_eq!(ink(&p), 1200.0);
     }
@@ -749,8 +794,10 @@ mod tests {
     #[test]
     fn a_translucent_paint_mixes_with_what_is_under_it() {
         let p = drawn(|p, a| {
-            p.fill(a, round(0., 0., 40., 30., 0.), [200, 100, 0, 255]);
-            p.fill(a, round(0., 0., 40., 30., 0.), [0, 100, 200, 128]);
+            p.rows()
+                .fill(a, round(0., 0., 40., 30., 0.), [200, 100, 0, 255]);
+            p.rows()
+                .fill(a, round(0., 0., 40., 30., 0.), [0, 100, 200, 128]);
         });
         assert_eq!(p.data[0], pack([100, 100, 100, 0]));
     }
@@ -768,7 +815,7 @@ mod tests {
         picture.reduced = true;
         let pixels = drawn(|p, all| {
             let place = round(10.0, 10.0, 18.0, 18.0, 4.0);
-            p.picture(all, place, &picture, WHOLE, 255);
+            p.rows().picture(all, place, &picture, WHOLE, 255);
         });
         for x in 11..17 {
             let value = at(&pixels, x, 14) & 255;

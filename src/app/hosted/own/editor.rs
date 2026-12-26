@@ -17,6 +17,7 @@ use crate::text::unicode::{
 };
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The most bytes of which all is told to who hears the page; of more only
@@ -63,13 +64,13 @@ impl Edited {
 
 /// The masks last drawn, and what they show.
 struct Drawn {
-    words: Rc<str>,
+    words: Arc<str>,
     /// Which layout it was, and how often that has scrolled.
     layout: (u64, u64),
     light: bool,
     chosen: Range<usize>,
-    ground: Option<Rc<Mask>>,
-    ink: Rc<Mask>,
+    ground: Option<Arc<Mask>>,
+    ink: Arc<Mask>,
 }
 
 /// A layout, and which fonts and options it was made with. The number tells
@@ -620,7 +621,7 @@ impl Editor {
         };
         let corner = Point::new(rect.x, rect.y);
         // The words of a secret are nowhere in the picture's list either.
-        let read: Rc<str> = if style.private && !hint {
+        let read: Arc<str> = if style.private && !hint {
             "\u{2022}".repeat(words.chars().count()).into()
         } else {
             drawn.words.clone()

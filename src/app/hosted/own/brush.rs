@@ -144,6 +144,14 @@ impl<'a> Brush<'a> {
         });
     }
 
+    /// What the app drew on the graphics device, stretched over `rect`.
+    #[cfg(feature = "wgpu")]
+    pub fn scene(&self, rect: Rect, id: u64) {
+        self.add(palette::color([255; 3]), |scale| {
+            Shape::Scene(id, snapped(rect, 0.0, scale))
+        });
+    }
+
     /// Triangles with colours of their own, already in pixels.
     pub fn facets(&self, facets: Arc<Facets>) {
         self.add(palette::color([255; 3]), |_| Shape::Facets(facets));
@@ -214,7 +222,7 @@ impl<'a> Brush<'a> {
         });
     }
     /// A mask with its corner at a point, on whole pixels.
-    pub fn stamp(&self, mask: &Rc<Mask>, corner: Point, words: Rc<str>, color: Color) {
+    pub fn stamp(&self, mask: &Arc<Mask>, corner: Point, words: Arc<str>, color: Color) {
         self.add(color, |scale| {
             let (x, y) = pixel(corner, scale);
             Shape::Text(mask.clone(), (x.round() as i32, y.round() as i32), words)

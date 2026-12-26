@@ -287,6 +287,9 @@ pub struct State {
     /// What keeps an app that fails from ending the others, where the machine has it.
     pub guard: Option<Guard>,
     pub text: Text,
+    /// The graphics device, if an app in the window asks for one.
+    #[cfg(feature = "wgpu")]
+    pub scenes: Option<super::scenes::Scenes>,
     /// The screen's pixels in one point.
     pub scale: f32,
     /// How much larger than the system asks for everything is shown.
@@ -450,6 +453,8 @@ impl State {
         Self {
             guard: Some(caught),
             text,
+            #[cfg(feature = "wgpu")]
+            scenes: None,
             scale: 1.0,
             times: 1.0,
             size: (0.0, 0.0),

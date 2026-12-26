@@ -21,6 +21,7 @@
 //!   files of a folder and `tabs` the documents that are open;
 //! - `page`, `panels`, `side`, `sidebar`, `filters`, `sheet`, `menu` and `notices` are
 //!   what a window is divided into and what comes over it;
+//! - `scenes` fetches what an app drew itself on the graphics device;
 //! - `parts`, `surface` and `page` are the interface apps are written to;
 //! - `shell` is the title bar and what else surrounds every page, with `mark`
 //!   and `switcher` for what its mark opens, and `guests` puts other apps in it;
@@ -98,6 +99,8 @@ mod said;
 mod saved;
 #[cfg(test)]
 mod script_tests;
+#[cfg(feature = "wgpu")]
+mod scenes;
 mod scroll;
 mod settings;
 mod sheet;

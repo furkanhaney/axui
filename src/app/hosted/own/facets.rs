@@ -1,7 +1,7 @@
 //! A surface of many triangles with a colour at each corner, in pixels: what a
 //! `Mesh` is prepared to once. Neighbours share an edge exactly, so none of
 //! its pixels is drawn twice or left out, and its edges are not softened.
-use super::raster::{blend, by_255, Area, Paint, Picture, Pixels};
+use super::raster::{blend, by_255, Area, Paint, Picture, Rows};
 use std::sync::Arc;
 
 /// How finely corners are placed within a pixel.
@@ -49,7 +49,7 @@ impl Facets {
         Arc::ptr_eq(a, b) || worn(a) == worn(b) && alike()
     }
 
-    pub fn draw(&self, pixels: &mut Pixels, clip: Area, strength: u8) {
+    pub fn draw(&self, pixels: &mut Rows<'_>, clip: Area, strength: u8) {
         let clip = clip.and(self.bounds).and(pixels.area());
         if clip.is_empty() {
             return;
@@ -60,7 +60,7 @@ impl Facets {
         }
     }
 
-    fn triangle(&self, pixels: &mut Pixels, clip: Area, corners: [Corner; 3], strength: u8) {
+    fn triangle(&self, pixels: &mut Rows<'_>, clip: Area, corners: [Corner; 3], strength: u8) {
         let [mut a, b, mut c] = corners;
         let whole = side(fixed(a.at), fixed(b.at), fixed(c.at));
         if whole == 0 {
@@ -224,6 +224,7 @@ impl Edge {
 #[cfg(test)]
 mod tests {
     use super::super::raster::around;
+    use super::super::raster::Pixels;
     use super::*;
 
     fn drawn(corners: Vec<Corner>, triangles: Vec<[u32; 3]>, worn: Option<Picture>) -> Pixels {
@@ -236,7 +237,7 @@ mod tests {
             bounds: around(&points, 1.0),
         };
         let all = pixels.area();
-        facets.draw(&mut pixels, all, 255);
+        facets.draw(&mut pixels.rows(), all, 255);
         pixels
     }
     fn corner(x: f32, y: f32, paint: Paint) -> Corner {
