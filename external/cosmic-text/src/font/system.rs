@@ -111,7 +111,6 @@ pub struct FontSystem {
     pub(crate) monospace_fallbacks_buffer: BTreeSet<MonospaceFallbackInfo>,
 
     /// Cache for shaped runs
-    #[cfg(any())]
     pub shape_run_cache: crate::text::backend::ShapeRunCache,
 
     /// List of fallbacks
@@ -214,7 +213,6 @@ impl FontSystem {
             font_matches_cache: Default::default(),
             font_codepoint_support_info_cache: Default::default(),
             monospace_fallbacks_buffer: BTreeSet::default(),
-            #[cfg(any())]
             shape_run_cache: crate::text::backend::ShapeRunCache::default(),
             shape_buffer: ShapeBuffer::default(),
             dyn_fallback: Box::new(impl_fallback),

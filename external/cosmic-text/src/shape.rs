@@ -51,7 +51,7 @@ impl Shaping {
         match self {
             #[cfg(all())]
             Self::Basic => shape_skip(font_system, glyphs, line, attrs_list, start_run, end_run),
-            #[cfg(not(any()))]
+            #[cfg(any())]
             Self::Advanced => shape_run(
                 glyphs,
                 font_system,
@@ -61,7 +61,6 @@ impl Shaping {
                 end_run,
                 span_rtl,
             ),
-            #[cfg(any())]
             Self::Advanced => shape_run_cached(
                 glyphs,
                 font_system,
@@ -402,7 +401,6 @@ fn shape_run(
     font_system.shape_buffer.scripts = scripts;
 }
 
-#[cfg(any())]
 fn shape_run_cached(
     glyphs: &mut Vec<ShapeGlyph>,
     font_system: &mut FontSystem,
@@ -417,6 +415,7 @@ fn shape_run_cached(
     let run_range = start_run..end_run;
     let mut key = ShapeRunKey {
         text: line[run_range.clone()].to_string(),
+        rtl: span_rtl,
         default_attrs: AttrsOwned::new(&attrs_list.defaults()),
         attrs_spans: Vec::new(),
     };

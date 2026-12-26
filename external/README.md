@@ -11,6 +11,8 @@ Axui compiles it as a private module, not a separate Cargo package. Adaptations:
 - Omit file mmap promotion: Axui supplies owned in-memory fonts.
 - Disable upstream unit-test modules and render public-crate examples as text.
   Axui's integration tests exercise Unicode conformance and layout instead.
+- Keep shaped words (`shape_run_cache`), told apart by direction too, and let go
+  of those out of use.
 - Remove unused upstream assets, scripts, manifests and integration fixtures.
 
 Preserve upstream license files and source headers. Upstream hashes describe
