@@ -96,6 +96,20 @@ fn ask(pane: &Pane<'_>, own: Id, wanted: bool, response: &Response) {
     }
 }
 
+/// Gives `entry` the keyboard if it wants it, with its words chosen if it says so.
+fn enter(pane: &Pane<'_>, own: Id, entry: &Entry<'_>, response: &Response, words: &str) {
+    ask(pane, own, entry.focus, response);
+    if !entry.replace || response.focused {
+        return;
+    }
+    pane.core.with(|s| {
+        if s.has_focus(own) {
+            let editor = s.fields.entry(own).or_insert_with(|| Editor::new(words));
+            editor.select(0, words.len());
+        }
+    });
+}
+
 /// Lets the wheel with the command key set the size of letters in the room.
 pub fn wheel_sizes(pane: &Pane<'_>, points: &mut f32) {
     /// The smallest and the largest, as on the desktop.
@@ -173,7 +187,7 @@ fn capsule(pane: &mut Pane<'_>, entry: &Entry<'_>, words: &mut String) -> Edited
     const PAD: f32 = 12.0;
     let rect = pane.flow.place(entry.width.max(0.0), HEIGHT);
     let (own, response) = pane.sense(rect, Kind::Field, entry.label, false);
-    ask(pane, own, entry.focus, &response);
+    enter(pane, own, entry, &response, words);
     let brush = pane.brush();
     shell(&brush, rect, response.hover.is_some());
     let mut style = line(entry.hint);
@@ -260,7 +274,7 @@ fn prose(pane: &mut Pane<'_>, entry: &Entry<'_>, lines: usize, words: &mut Strin
     let width = entry.width.min(pane.flow.breadth()).max(0.0);
     let rect = pane.flow.place(width, tall + 2.0 * pad);
     let (own, response) = pane.sense(rect, kind, entry.label, false);
-    ask(pane, own, entry.focus, &response);
+    enter(pane, own, entry, &response, words);
     let pal = palette::current();
     let brush = pane.brush();
     brush.fill(rect, Radius::Surface.pt(), pal.well);
@@ -291,7 +305,7 @@ fn unframed(pane: &mut Pane<'_>, entry: &Entry<'_>, face: Face, words: &mut Stri
     let width = entry.width.min(pane.flow.breadth());
     let rect = pane.flow.place(width, tall + 2.0 * PAD);
     let (own, response) = pane.sense(rect, Kind::Field, entry.label, false);
-    ask(pane, own, entry.focus, &response);
+    enter(pane, own, entry, &response, words);
     let lane = lane(rect, style.face, side, side);
     edit(pane, own, &response, lane, &style, words).on(rect)
 }

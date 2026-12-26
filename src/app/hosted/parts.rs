@@ -3,7 +3,8 @@
 use super::backend::{Amount, Look, Quantity, Reading, Said, Seek, Spot};
 use super::KeyMove;
 use super::{
-    once, Choice, Context, Control, Field, FieldResponse, Image, Laid, Mesh, Nest, Panel, Ui, Words,
+    once, Choice, Context, Control, Field, FieldResponse, Image, Laid, Mesh, Nest, Panel, Touched,
+    Ui, Words,
 };
 use crate::components::chart::ChartSpec;
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -70,6 +71,8 @@ pub struct Entry<'a> {
     pub tabs: bool,
     /// Takes the keyboard, if it does not have it yet.
     pub focus: bool,
+    /// All its words are chosen when it takes the keyboard.
+    pub replace: bool,
     /// Fixed-width, this many times the usual size, and without a frame.
     pub prompt: Option<f32>,
     /// Without a frame, to change words where they stand.
@@ -89,6 +92,7 @@ impl<'a> Entry<'a> {
             lines: None,
             tabs: false,
             focus: false,
+            replace: false,
             prompt: None,
             bare: false,
             title: false,
@@ -106,6 +110,15 @@ impl<'a> Entry<'a> {
     }
     pub fn mono(self) -> Self {
         Self { mono: true, ..self }
+    }
+    /// Takes the keyboard as [`Self::focus`] does, with all its words chosen, so
+    /// that typing replaces them: for a new name in place of an old one.
+    pub fn replace(self) -> Self {
+        Self {
+            focus: true,
+            replace: true,
+            ..self
+        }
     }
     pub fn revealed(self) -> Self {
         Self {
@@ -698,7 +711,24 @@ impl Context<'_> {
         things: &[Thing<'_>],
         empty: &str,
     ) -> Option<usize> {
-        self.0.sidebar_things(app_id, current, things, empty)
+        self.sidebar_touched(app_id, current, things, &[], empty)
+            .filter(|(_, touched)| touched.clicked)
+            .map(|(i, _)| i)
+    }
+    /// [`Self::sidebar_things`] that are more than places to go, such as the
+    /// sheets of a workbook: each opens its own of `menus` with the secondary
+    /// button, and a double click is told from one. Things past the end of
+    /// `menus` have none. Answers the index of the one that was touched, and how.
+    pub fn sidebar_touched(
+        &self,
+        app_id: &str,
+        current: Option<usize>,
+        things: &[Thing<'_>],
+        menus: &[&[Item<'_>]],
+        empty: &str,
+    ) -> Option<(usize, Touched)> {
+        self.0
+            .sidebar_touched(app_id, current, things, menus, empty)
     }
     /// Hide the app's sidebar, or bring it back as it was: for the app's own
     /// command, such as Ctrl+B. Answers whether it now shows.

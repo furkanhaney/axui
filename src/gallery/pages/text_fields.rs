@@ -11,7 +11,8 @@ pub(super) const PAGE: Page = Page {
     icon: Icon::TextDoc,
     summary: "Fields of one line share one capsule, 30 pt high, so they sit in a \
               row beside chips. `entry` is the plain one; `enter` takes an `Entry` that says \
-              more: a password, code, several lines. `find` is a search. `document` is \
+              more: a password, code, several lines, or that typing replaces what it \
+              holds, for a new name. `find` is a search. `document` is \
               a whole text to write in, and `code` one with colors.",
     api: &[
         "Ui::entry",

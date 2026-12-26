@@ -1,4 +1,5 @@
 use crate::app::hosted::{Context, Key, Shortcut, Thing};
+use crate::components::menu::{Item, MenuRow};
 use crate::design::icons::Icon;
 use crate::design::typography::Token;
 use crate::gallery::Run::Window;
@@ -16,6 +17,7 @@ pub(super) const PAGE: Page = Page {
     api: &[
         "Context::sidebar",
         "Context::sidebar_things",
+        "Context::sidebar_touched",
         "app::hosted::Thing",
         "Context::toggle_sidebar",
         "Context::sidebar_file",
@@ -58,6 +60,13 @@ pub(super) const PAGE: Page = Page {
             about: "Notes, feeds or accounts, which share icons and may sit under one another.",
             run: Window(things),
         },
+        Example {
+            id: "touched",
+            title: "Things with a menu",
+            about: "Sheets or notes that are renamed and deleted where they are listed: the \
+                    secondary button opens a menu, and a double click does what is done most.",
+            run: Window(touched),
+        },
     ],
     source: include_str!("sidebar.rs"),
 };
@@ -99,6 +108,42 @@ fn things(ctx: &Context<'_>, state: &mut State) {
     ctx.scroll_column("page", 640.0, |ui| {
         ui.title(notes[*open].label);
         ui.text(Token::Body, "What the note says.");
+    });
+}
+// end
+
+// example: touched
+fn touched(ctx: &Context<'_>, state: &mut State) {
+    let names = ["Budget", "Trips"];
+    let sheets = names.map(|label| Thing {
+        label,
+        icon: Icon::Grid,
+        depth: 0,
+    });
+    let menu = [
+        Item::Row(MenuRow::new("rename", "Rename")),
+        Item::Row(MenuRow::new("delete", "Delete")),
+    ];
+    let menus = [&menu[..]; 2];
+    let open = state.pick("sheets");
+    let touched = ctx.sidebar_touched(APP_ID, Some(*open), &sheets, &menus, "");
+    let mut said = String::new();
+    if let Some((sheet, how)) = touched {
+        *open = sheet;
+        if how.double_clicked {
+            said = format!("Rename {}", names[sheet]);
+        } else if let Some(row) = how.chosen {
+            said = format!("{row}: {}", names[sheet]);
+        }
+    }
+    let title = names[*open];
+    if !said.is_empty() {
+        *state.text("sheet said") = said;
+    }
+    let said = state.text("sheet said").clone();
+    ctx.scroll_column("page", 640.0, |ui| {
+        ui.title(title);
+        ui.text(Token::Body, &said);
     });
 }
 // end

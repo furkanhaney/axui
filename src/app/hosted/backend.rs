@@ -213,14 +213,15 @@ pub trait Page {
         current: Option<usize>,
         places: &[(&str, Icon)],
     ) -> Option<usize>;
-    /// Answers the index of a clicked thing.
-    fn sidebar_things(
+    /// Answers the index of a thing that was touched, and how.
+    fn sidebar_touched(
         &self,
         app_id: &str,
         current: Option<usize>,
         things: &[Thing<'_>],
+        menus: &[&[Item<'_>]],
         empty: &str,
-    ) -> Option<usize>;
+    ) -> Option<(usize, Touched)>;
     fn toggle_sidebar(&self, app_id: &str) -> bool;
     fn sidebar_file(&self, path: &std::path::Path);
     fn document_tabs(

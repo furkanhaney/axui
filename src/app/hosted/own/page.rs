@@ -5,11 +5,12 @@ use super::{explorer, filters, notices, pictures, sheet, sidebar, tabs};
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::hosted::backend::{Draw, Field, Page, Panel};
 use crate::app::hosted::{
-    Find, Held, Image, Input, Key, KeyMove, Notice, OpenTab, Place, Shortcut, Strip, Thing, Typed,
-    Waker,
+    Find, Held, Image, Input, Key, KeyMove, Notice, OpenTab, Place, Shortcut, Strip, Thing,
+    Touched, Typed, Waker,
 };
 use crate::app::runtime::{Film, Harness};
 use crate::components::explorer::{Explorer, ExplorerResponse};
+use crate::components::menu::Item;
 use crate::components::search;
 use crate::components::shell::{Facet, ShellEvent, ShellState};
 use crate::components::tabs::{TabMenu, TabRailResponse};
@@ -268,16 +269,19 @@ impl Page for Core {
                 depth: 0,
             })
             .collect();
-        sidebar::show(self, app_id, current, &things, "")
+        sidebar::show(self, app_id, current, &things, &[], "")
+            .filter(|(_, touched)| touched.clicked)
+            .map(|(i, _)| i)
     }
-    fn sidebar_things(
+    fn sidebar_touched(
         &self,
         app_id: &str,
         current: Option<usize>,
         things: &[Thing<'_>],
+        menus: &[&[Item<'_>]],
         empty: &str,
-    ) -> Option<usize> {
-        sidebar::show(self, app_id, current, things, empty)
+    ) -> Option<(usize, Touched)> {
+        sidebar::show(self, app_id, current, things, menus, empty)
     }
     fn toggle_sidebar(&self, app_id: &str) -> bool {
         self.with(|s| s.again(Duration::ZERO));

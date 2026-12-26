@@ -432,6 +432,23 @@ pub(crate) fn edits(ctx: &egui::Context, id: egui::Id) -> bool {
         || egui::text_edit::TextEditState::load(ctx, id).is_some()
 }
 
+/// Chooses all the words of the field `id`, whichever of the two it is.
+#[cfg(feature = "app")]
+pub(crate) fn choose_all(ctx: &egui::Context, id: egui::Id, text: &str) {
+    let key = id.with("unicode-editor");
+    if let Some(state) = ctx.data(|d| d.get_temp::<Arc<Mutex<EditorState>>>(key)) {
+        if let Ok(mut state) = state.lock() {
+            state.document.select_all();
+        }
+        return;
+    }
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    let ends = [0, text.chars().count()].map(egui::text::CCursor::new);
+    let all = egui::text::CCursorRange::two(ends[0], ends[1]);
+    state.cursor.set_char_range(Some(all));
+    state.store(ctx, id);
+}
+
 pub(super) struct EditorState {
     pub(super) document: Document,
     pub(super) surface: Surface,

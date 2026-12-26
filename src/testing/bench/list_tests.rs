@@ -2,8 +2,9 @@
 //! it back then, on both backends.
 use super::tests::on_each;
 use super::{Bench, Kind, Mouse, Page, Part};
-use crate::app::hosted::{Key, Shortcut, Ui};
+use crate::app::hosted::{Entry, Key, Shortcut, Thing, Touched, Ui};
 use crate::components::menu::{Item, MenuRow};
+use crate::design::icons::Icon;
 
 const PLAIN: Shortcut = Shortcut::Plain;
 const NAMES: [&str; 3] = ["Red", "Green", "Blue"];
@@ -274,5 +275,68 @@ fn a_long_list_follows_the_keyboard() {
         bench.key(PLAIN, Key::Enter);
         let chosen = bench.app().state.expect("one is chosen");
         assert_eq!(there.name, format!("Option {chosen}"));
+    });
+}
+
+#[test]
+fn things_in_the_sidebar_are_double_clicked_and_open_menus_of_their_own() {
+    on_each(|setup| {
+        let heard: Vec<(usize, Touched)> = Vec::new();
+        let mut bench = setup().size(700.0, 600.0).page(heard, |heard, ctx| {
+            let thing = |label| Thing {
+                label,
+                icon: Icon::Grid,
+                depth: 0,
+            };
+            let things = NAMES.map(thing);
+            let menu = |id| [Item::Row(MenuRow::new(id, "Rename"))];
+            let (red, green) = (menu("red"), menu("green"));
+            let menus = [&red[..], &green[..]];
+            heard.extend(ctx.sidebar_touched("touched", Some(0), &things, &menus, ""));
+            ctx.scroll_column("page", 400.0, |ui| ui.label("Page"));
+        });
+        bench.settle();
+        let green = bench.named("Green")[0].rect.center();
+        bench.click(green);
+        let once = std::mem::take(&mut bench.app_mut().state);
+        assert!(matches!(&once[..], [(1, how)] if how.clicked && !how.double_clicked));
+        bench.step_after(1.0);
+        bench.double_click(green);
+        let twice = std::mem::take(&mut bench.app_mut().state);
+        let doubled = twice
+            .iter()
+            .filter(|(i, how)| *i == 1 && how.double_clicked);
+        assert_eq!(doubled.count(), 1, "{twice:?}");
+        bench.step_after(1.0);
+        bench.press_other("Green");
+        bench.settle();
+        assert!(bench
+            .app()
+            .state
+            .iter()
+            .any(|(i, how)| *i == 1 && how.other_clicked));
+        bench.press("Rename");
+        bench.settle();
+        let (at, how) = bench.app_mut().state.pop().expect("a row was chosen");
+        assert_eq!((at, how.chosen.as_deref()), (1, Some("green")));
+        bench.press_other("Blue");
+        bench.settle();
+        assert!(!bench.has("Rename"), "it has no menu");
+    });
+}
+
+#[test]
+fn a_field_for_a_new_name_starts_with_the_old_one_chosen() {
+    on_each(|setup| {
+        let name = String::from("Sheet 1");
+        let mut bench = setup().size(700.0, 600.0).page(name, |name, ctx| {
+            ctx.scroll_column("page", 400.0, |ui| {
+                ui.enter(Entry::new("Name", 200.0).replace(), name);
+            });
+        });
+        bench.settle();
+        bench.type_text("Cos");
+        bench.type_text("ts");
+        assert_eq!(bench.app().state, "Costs");
     });
 }

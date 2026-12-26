@@ -2,11 +2,13 @@
 use super::core::{id, Core, Id, Response};
 use super::flow::Flow;
 use super::lists::{row, Line};
+use super::menu;
 use super::pane::Pane;
 use super::scroll::{self, Bar, Ways};
 use super::side;
 use crate::app::hosted::backend::Words;
-use crate::app::hosted::{Key, Shortcut, Thing};
+use crate::app::hosted::{Key, Shortcut, Thing, Touched};
+use crate::components::menu::Item;
 use crate::components::pane::{toggle_hidden, PaneMode};
 use crate::components::sidebar::SIDEBAR;
 use crate::design::typography::Token;
@@ -27,15 +29,17 @@ pub fn toggle(core: &Core, app_id: &str) -> bool {
 /// How far a thing is set in for each one it is under.
 const STEP: f32 = 18.0;
 
-/// Answers a chosen one. `empty` is said where there are none.
+/// Answers one that was touched. `empty` is said where there are none.
 pub fn show(
     core: &Core,
     app_id: &str,
     current: Option<usize>,
     things: &[Thing<'_>],
+    menus: &[&[Item<'_>]],
     empty: &str,
-) -> Option<usize> {
+) -> Option<(usize, Touched)> {
     let mut rows = Vec::new();
+    let mut chosen = None;
     let mut draw = |pane: &mut Pane<'_>, mode: PaneMode| {
         let folded = mode == PaneMode::Icons;
         let (own, room) = (id(pane.id, "rows"), pane.flow.room);
@@ -54,13 +58,40 @@ pub fn show(
                     folded,
                     fills: false,
                 };
-                rows.push(row(pane, &line));
+                let (own, response) = row(pane, &line);
+                let items = menus.get(i).copied().unwrap_or_default();
+                if let Some(id) = menu::context(core, own, &response, items) {
+                    chosen = Some((i, id));
+                }
+                rows.push((own, response));
             }
         });
     };
     side::show(core, &SIDEBAR, &file(core), app_id, &mut draw);
-    let chosen = rows.iter().position(|(_, response)| response.activated());
-    arrows(core, &rows).or(chosen)
+    let mods = core.with(|s| s.mods);
+    let how = Touched {
+        shift: mods.shift,
+        command: mods.command,
+        ..Touched::default()
+    };
+    if let Some((i, id)) = chosen {
+        let chosen = Some(id);
+        return Some((i, Touched { chosen, ..how }));
+    }
+    if let Some(i) = arrows(core, &rows) {
+        let clicked = true;
+        return Some((i, Touched { clicked, ..how }));
+    }
+    let touched = |(_, r): &(Id, Response)| r.activated() || r.other_click.is_some();
+    let i = rows.iter().position(touched)?;
+    let response = &rows[i].1;
+    let touched = Touched {
+        clicked: response.activated(),
+        double_clicked: response.double,
+        other_clicked: response.other_click.is_some(),
+        ..how
+    };
+    Some((i, touched))
 }
 
 /// A quiet line where the rows would be.

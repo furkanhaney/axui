@@ -1004,25 +1004,55 @@ impl Page for egui::Context {
             .clicked
             .flatten()
     }
-    fn sidebar_things(
+    fn sidebar_touched(
         &self,
         app_id: &str,
         current: Option<usize>,
         things: &[Thing<'_>],
+        menus: &[&[Item<'_>]],
         empty: &str,
-    ) -> Option<usize> {
-        sidebar_of(self, app_id)
+    ) -> Option<(usize, Touched)> {
+        let keys = self.input(|i| i.modifiers);
+        let mut touched = None;
+        let clicked = sidebar_of(self, app_id)
             .show(self, current, |rows| {
                 for (i, thing) in things.iter().enumerate() {
                     let indent = f32::from(thing.depth) * 18.0;
-                    rows.entry(Some(i), thing.label, thing.icon, indent);
+                    let row = rows.entry(Some(i), thing.label, thing.icon, indent);
+                    let Some(r) = row else { continue };
+                    let menu = menus.get(i).filter(|items| !items.is_empty());
+                    let how = Touched {
+                        clicked: r.clicked(),
+                        double_clicked: r.double_clicked(),
+                        other_clicked: r.secondary_clicked(),
+                        chosen: menu.and_then(|items| components::menu::context(&r, items)),
+                        ..Touched::default()
+                    };
+                    if how != Touched::default() {
+                        touched = Some((i, how));
+                    }
                 }
                 if things.is_empty() {
                     rows.empty(empty);
                 }
             })
             .clicked
-            .flatten()
+            .flatten();
+        // The arrow keys choose a row that nobody pressed.
+        let walked = Touched {
+            clicked: true,
+            ..Touched::default()
+        };
+        let (i, how) = touched.or(clicked.map(|i| (i, walked)))?;
+        let (shift, command) = (keys.shift, keys.command);
+        Some((
+            i,
+            Touched {
+                shift,
+                command,
+                ..how
+            },
+        ))
     }
     fn toggle_sidebar(&self, app_id: &str) -> bool {
         self.request_repaint();
@@ -1202,6 +1232,9 @@ fn plain_field(ui: &mut egui::Ui, entry: Entry<'_>, text: &mut String) -> egui::
     // One that the person just left with Tab is not taken back at once.
     if entry.focus && !r.has_focus() && !r.lost_focus() {
         r.request_focus();
+        if entry.replace {
+            crate::text::controls::choose_all(ui.ctx(), r.id, text);
+        }
     }
     r
 }
