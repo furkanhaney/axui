@@ -33,7 +33,7 @@ wgpu = ["app", "eframe?/wgpu", "dep:wgpu"]
 # A second desktop backend for hosted apps, drawn by Axui itself with no egui
 # context. An app that turns it on uses it; with egui built in as well,
 # `AXUI_BACKEND=egui` goes back to that at run time.
-own-backend = ["app", "dep:epaint_default_fonts", "dep:accesskit", "dep:accesskit_winit", "dep:softbuffer", "dep:arboard", "dep:webbrowser", "winit/x11", "winit/wayland", "winit/wayland-dlopen"]
+own-backend = ["app", "dep:epaint_default_fonts", "dep:accesskit", "dep:accesskit_winit", "dep:softbuffer", "dep:arboard", "dep:smithay-clipboard", "dep:webbrowser", "winit/x11", "winit/wayland", "winit/wayland-dlopen"]
 
 # The system's own dialogs for `app::file_dialog`. Without it, and on a system
 # that has none, Axui draws one.
@@ -94,6 +94,10 @@ softbuffer = { version = "0.4", default-features = false, features = ["x11", "x1
 
 # Dialogs come from the XDG portal, so no GTK is linked; "pollster" lets a frame wait.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "pollster"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The version eframe already brings.
+smithay-clipboard = { version = "0.7.2", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 eframe = { version = "0.33.3", default-features = false, features = ["glow", "android-native-activity"], optional = true }

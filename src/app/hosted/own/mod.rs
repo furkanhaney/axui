@@ -27,7 +27,7 @@
 //!   and `switcher` for what its mark opens, and `guests` puts other apps in it;
 //! - `said` is what a part says of itself to who does not see it, `tree` the
 //!   page made of that, and `asks` what is asked back;
-//! - `window`, `view`, `keys` and `saved` are the desktop. Only these name a
+//! - `window`, `view`, `keys`, `wayland` and `saved` are the desktop. Only these name a
 //!   windowing library, so the rest can move to a host without one. `still` runs a page
 //!   on that rest alone, for a test, `unseen` for a stopwatch, and `bare` on a machine without windows.
 use super::{App, Host};
@@ -129,6 +129,8 @@ mod tree_tests;
 pub(super) mod unseen;
 #[cfg(not(target_os = "mosaicos"))]
 mod view;
+#[cfg(target_os = "linux")]
+mod wayland;
 #[cfg(not(target_os = "mosaicos"))]
 mod window;
 mod work;

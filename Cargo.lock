@@ -450,6 +450,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smol_str",
+ "smithay-clipboard",
  "softbuffer",
  "swash",
  "sys-locale",

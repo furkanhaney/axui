@@ -136,7 +136,12 @@ pub fn run<A: App + 'static>(
         finger: None,
         failed: None,
     };
-    running.core.with(|s| s.clipboard.connect());
+    running.core.with(|s| {
+        s.clipboard.connect();
+        #[cfg(target_os = "linux")]
+        s.clipboard
+            .connect_wayland(super::wayland::Wayland::open(events.owned_display_handle()));
+    });
     events.run_app(&mut running).map_err(|e| e.to_string())?;
     running.failed.map_or(Ok(()), Err)
 }

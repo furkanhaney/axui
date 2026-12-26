@@ -1,10 +1,15 @@
 //! What was copied. Off until a window asks for the system's, so a test never
 //! touches what the person has copied.
+#[cfg(target_os = "linux")]
+use super::wayland::Wayland;
 use std::fmt;
 
 #[derive(Default)]
 pub struct Clipboard {
     system: System,
+    /// Where words go on a Wayland desktop. Pictures still take the other way.
+    #[cfg(target_os = "linux")]
+    wayland: Option<Wayland>,
     /// What was copied here last, for when there is no system's.
     own: String,
     /// The same as news, for a bench.
@@ -60,6 +65,10 @@ impl Clipboard {
     pub fn connect(&mut self) {
         self.system = System::Closed;
     }
+    #[cfg(target_os = "linux")]
+    pub fn connect_wayland(&mut self, wayland: Option<Wayland>) {
+        self.wayland = wayland;
+    }
     fn system(&mut self) -> Option<&mut arboard::Clipboard> {
         if matches!(self.system, System::Closed) {
             self.system = match arboard::Clipboard::new() {
@@ -76,11 +85,18 @@ impl Clipboard {
         }
     }
     pub fn copy(&mut self, words: String) {
-        if let Some(Err(error)) = self.system().map(|open| open.set_text(words.as_str())) {
-            complain(&error);
-        }
+        self.give(&words);
         self.news = Some(Copied::Words(words.clone()));
         self.own = words;
+    }
+    fn give(&mut self, words: &str) {
+        #[cfg(target_os = "linux")]
+        if let Some(wayland) = &self.wayland {
+            return wayland.copy(words);
+        }
+        if let Some(Err(error)) = self.system().map(|open| open.set_text(words)) {
+            complain(&error);
+        }
     }
     /// Has `words` there as if another app had copied them.
     #[cfg(feature = "accesskit")]
@@ -107,6 +123,10 @@ impl Clipboard {
     }
     /// What was copied, here or in another app; empty when that is no text.
     pub fn paste(&mut self) -> String {
+        #[cfg(target_os = "linux")]
+        if let Some(wayland) = &self.wayland {
+            return wayland.paste();
+        }
         match self.system() {
             Some(open) => open.get_text().unwrap_or_default(),
             None => self.own.clone(),
