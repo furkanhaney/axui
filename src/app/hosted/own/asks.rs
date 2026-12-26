@@ -29,7 +29,7 @@ pub fn actions(region: &Region) -> Vec<Action> {
     if said.off {
         return can;
     }
-    let pressed = matches!(region.kind, Kind::Button | Kind::Capture);
+    let pressed = matches!(region.kind, Kind::Button | Kind::Capture | Kind::Cells);
     if pressed || region.kind.types() || said.presses {
         can.push(Action::Click);
     }
@@ -102,7 +102,7 @@ impl State {
         };
         let of = region.said.of;
         let (id, types) = (region.id, region.kind.types());
-        let captures = region.kind == Kind::Capture;
+        let captures = matches!(region.kind, Kind::Capture | Kind::Cells);
         match ask.action {
             Action::Focus => {
                 self.bring_focus(of.unwrap_or(id));

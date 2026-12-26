@@ -1360,6 +1360,31 @@ mod desktop {
     }
 
     #[test]
+    fn cells_keep_tab_and_take_the_keyboard_when_asked() {
+        use axui::app::hosted::{Embedded, Given};
+        let ctx = egui::Context::default();
+        axui::design::typography::install_fonts(&ctx);
+        let mut seen: Vec<Embedded> = Vec::new();
+        for (step, events) in [vec![], vec![], key(Key::Tab, true), vec![]]
+            .into_iter()
+            .enumerate()
+        {
+            let draw = |ui: &mut Ui<'_>| {
+                seen.push(ui.cells(AREA, "Cells", step == 0));
+                ui.chip("After", false);
+            };
+            let _ = frame(&ctx, events, draw, true);
+        }
+        assert!(seen[1].focused);
+        assert!(
+            matches!(seen[2].events[..], [Given::Key(k)] if k.down),
+            "{:?}",
+            seen[2]
+        );
+        assert!(seen[3].focused, "Tab stays in it");
+    }
+
+    #[test]
     fn a_device_hears_of_a_new_amount_once() {
         let ctx = egui::Context::default();
         axui::design::typography::install_fonts(&ctx);

@@ -11,6 +11,7 @@ use super::{
     Shelf, Shortcut, Span, Strip, Sweep, Taken, Thing, Touched, Trace, Typed, Ui, Waker, Work,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
+use crate::app::hosted::parts::Hold;
 use crate::app::runtime::hosting::{is_guest, HostContext, HostedApp};
 use crate::app::runtime::{self, Harness, KitApp};
 use crate::components::chart::ChartSpec;
@@ -1311,15 +1312,16 @@ impl Parts for egui::Ui {
     fn work_target(&mut self, r: Rect, name: &str) -> Work {
         work::target(self, r, name)
     }
-    fn embed(&mut self, r: Rect, name: &str) -> Embedded {
+    fn embed(&mut self, r: Rect, name: &str, hold: Hold) -> Embedded {
         let on = self.is_enabled();
         let resp = self.allocate_rect(native(r), egui::Sense::click_and_drag());
         resp.widget_info(|| WidgetInfo::labeled(WidgetType::Other, on, name));
-        if resp.clicked() || resp.drag_started() {
+        let pressed = hold.tab && resp.is_pointer_button_down_on();
+        if resp.clicked() || resp.drag_started() || pressed || hold.take {
             resp.request_focus();
         }
         let filter = egui::EventFilter {
-            tab: false,
+            tab: hold.tab,
             horizontal_arrows: true,
             vertical_arrows: true,
             escape: true,

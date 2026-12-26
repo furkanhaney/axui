@@ -33,6 +33,7 @@ use super::work;
 use crate::app::hosted::backend::{
     Amount, Control, Draw, Field, Nest, Parts, Quantity, Reading, Said, Seek, Spot, Words,
 };
+use crate::app::hosted::parts::Hold;
 use crate::app::hosted::{
     Captured, Caret, Charted, Chip, Choice, Colours, Cursor, Divider, Document, Embedded,
     FieldResponse, Ground, Handled, Image, Laid, Landing, Mesh, Opened, Passage, Piece, Row, Slid,
@@ -105,8 +106,8 @@ impl Parts for Pane<'_> {
     fn work_target(&mut self, rect: Rect, name: &str) -> Work {
         work::target(self, rect, name)
     }
-    fn embed(&mut self, rect: Rect, name: &str) -> Embedded {
-        capture::embed(self, rect, name)
+    fn embed(&mut self, rect: Rect, name: &str, hold: Hold) -> Embedded {
+        capture::embed(self, rect, name, hold)
     }
     fn wheel_sizes(&mut self, points: &mut f32) {
         fields::wheel_sizes(self, points);

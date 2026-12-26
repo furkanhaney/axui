@@ -4,7 +4,8 @@ use super::input::{Button as Side, Event, Mods, Press};
 use super::tests::{at, key, over, Bench, DOWN, ENTER, TAB, UP};
 use super::tree::tree;
 use crate::app::hosted::{
-    By, Context, Divider, Given, Key, Landing, Load, OpenTab, Piece, Sweep, Touched, Ui, Wording,
+    By, Context, Divider, Given, Key, KeyMove, Landing, Load, OpenTab, Piece, Sweep, Touched, Ui,
+    Wording,
 };
 use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::tabs::{HorizontalTabAction as Action, TabCommand, TabMenu};
@@ -420,6 +421,39 @@ fn an_embedded_page_feels_the_pointer_and_then_the_keyboard() {
     let (_, _, events) = give(&[Event::Turn(By::Lines, 0.0, -1.0)]);
     assert!(!events.is_empty());
     assert!(!give(&[key(TAB)]).1 || !give(&[]).1, "Tab leaves it");
+}
+
+#[test]
+fn cells_keep_tab_and_take_the_keyboard_when_asked() {
+    let mut bench = Bench::new();
+    let mut give = |events: &[Event], take: bool| {
+        let mut answer = None;
+        page(&mut bench, events, |ui| {
+            ui.chip("Before", false);
+            answer = Some(ui.cells(THERE, "Cells", take));
+            ui.chip("Beside", false);
+        });
+        answer.unwrap()
+    };
+    give(&[], false);
+    assert!(!give(&[], false).focused);
+    give(&[], true);
+    assert!(give(&[], false).focused);
+    let down = KeyMove {
+        place: TAB,
+        key: TAB,
+        down: true,
+        repeat: false,
+        shift: false,
+        alt: false,
+        command: false,
+        ctrl: false,
+        meta: false,
+    };
+    let given = give(&[key(TAB), Event::Move(down)], false);
+    let tab = |g: &Given| matches!(g, Given::Key(k) if k.key == TAB && k.down);
+    assert!(given.events.iter().any(tab), "{given:?}");
+    assert!(give(&[], false).focused, "Tab stays in it");
 }
 
 #[test]

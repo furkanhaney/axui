@@ -191,7 +191,7 @@ fn role(kind: Kind) -> Role {
         Kind::Picture | Kind::Target => Role::Image,
         Kind::Text | Kind::Value | Kind::Label => Role::Label,
         Kind::Ground => Role::Dialog,
-        Kind::Capture => Role::Canvas,
+        Kind::Capture | Kind::Cells => Role::Canvas,
         Kind::Group => Role::GenericContainer,
     }
 }

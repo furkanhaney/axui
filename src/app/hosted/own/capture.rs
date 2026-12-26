@@ -2,6 +2,7 @@
 //! computer, and a page some other engine draws.
 use super::core::Kind;
 use super::pane::Pane;
+use crate::app::hosted::parts::Hold;
 use crate::app::hosted::{Captured, Embedded, Given, Key, Taken};
 use crate::surface::Rect;
 
@@ -38,9 +39,13 @@ pub fn capture(pane: &mut Pane<'_>, rect: Rect, name: &str) -> Captured {
 }
 
 /// A page some other engine draws. It feels the pointer without the keyboard,
-/// and Tab leaves it.
-pub fn embed(pane: &mut Pane<'_>, rect: Rect, name: &str) -> Embedded {
-    let (_, response) = pane.stand(rect, Kind::Capture, name, false);
+/// and Tab leaves it unless it holds on to that too.
+pub fn embed(pane: &mut Pane<'_>, rect: Rect, name: &str, hold: Hold) -> Embedded {
+    let kind = if hold.tab { Kind::Cells } else { Kind::Capture };
+    let (own, response) = pane.stand(rect, kind, name, false);
+    if hold.take && pane.enabled {
+        pane.core.with(|s| s.focus_on(own));
+    }
     let (hovered, focused) = (response.hover.is_some(), response.focused);
     let felt = |event: &Given| match event {
         Given::Moved(at) | Given::Button { at, .. } | Given::Side { at, .. } => rect.contains(*at),

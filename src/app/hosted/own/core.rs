@@ -72,6 +72,8 @@ pub enum Kind {
     Tree,
     /// What everything the person does goes to once it is pressed.
     Capture,
+    /// A capture in which Tab goes from cell to cell.
+    Cells,
     /// A picture that takes the pointer. The keyboard points at no place in it,
     /// so the page hears every key while it has the focus.
     Target,
@@ -96,7 +98,13 @@ impl Kind {
         self.types()
             || matches!(
                 self,
-                Self::Button | Self::Bar | Self::Slider | Self::Tree | Self::Capture | Self::Target
+                Self::Button
+                    | Self::Bar
+                    | Self::Slider
+                    | Self::Tree
+                    | Self::Capture
+                    | Self::Cells
+                    | Self::Target
             )
     }
 }
@@ -704,7 +712,9 @@ impl State {
                 let Some(at) = self.pointer else { return };
                 let on = self.hit(at);
                 let kind = |id| self.last.iter().find(|region| region.id == id);
-                let takes = |region: &Region| region.kind.types() || region.kind == Kind::Capture;
+                let takes = |region: &Region| {
+                    region.kind.types() || matches!(region.kind, Kind::Capture | Kind::Cells)
+                };
                 // One that has the keyboard already keeps it.
                 let had = |r: &Region| takes(r) || self.focus == Some(r.id);
                 self.focus =
@@ -821,7 +831,7 @@ impl State {
             Event::Button(_, down) => down,
             Event::Key(press) => {
                 let tab = press.key == Key::Tab && !press.mods.command && !press.mods.alt;
-                tab && !self.focus_is(Kind::Document)
+                tab && !self.focus_is(Kind::Document) && !self.focus_is(Kind::Cells)
             }
             _ => false,
         }

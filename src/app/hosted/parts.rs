@@ -403,6 +403,15 @@ pub enum Given {
     Paste(String),
 }
 
+/// How a [`Ui::embed`] part holds the keyboard.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Hold {
+    /// Tab is its own.
+    pub tab: bool,
+    /// It gets the keyboard now.
+    pub take: bool,
+}
+
 /// What a [`Ui::embed`] part was given this frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Embedded {
@@ -1372,7 +1381,15 @@ impl Ui<'_> {
     /// feels the pointer as it passes, and the keyboard once it was clicked.
     /// Tab still leaves it.
     pub fn embed(&mut self, rect: Rect, name: &str) -> Embedded {
-        self.0.embed(rect, name)
+        self.0.embed(rect, name, Hold::default())
+    }
+    /// A grid of cells the page draws in `rect` and lets a person edit, like a
+    /// spreadsheet. It is an [`Ui::embed`] in which Tab goes to the next cell:
+    /// the page hears it with the other keys. So give another way out, such as
+    /// F6 with [`Context::release_keyboard`]. With `take` it has the keyboard
+    /// from now on: ask once, as when a field over the grid is done.
+    pub fn cells(&mut self, rect: Rect, name: &str, take: bool) -> Embedded {
+        self.0.embed(rect, name, Hold { tab: true, take })
     }
     /// All the pointer did this frame, in order, for a drawing that follows a
     /// fast stroke more finely than frames do. It is not tied to a place: ask

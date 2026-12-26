@@ -15,6 +15,7 @@ use super::{
     Strip, Sweep, Thing, Touched, Trace, Typed, Waker, Wording, Work,
 };
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
+use crate::app::hosted::parts::Hold;
 use crate::app::runtime::Harness;
 use crate::components::chart::ChartSpec;
 use crate::components::explorer::{Explorer, ExplorerResponse};
@@ -522,7 +523,7 @@ pub trait Parts: Pictures {
     fn copy_text(&self, value: String);
     fn open_url(&self, url: &str);
     fn capture_input(&mut self, rect: Rect, name: &str) -> Captured;
-    fn embed(&mut self, rect: Rect, name: &str) -> Embedded;
+    fn embed(&mut self, rect: Rect, name: &str, hold: Hold) -> Embedded;
     fn work_target(&mut self, rect: Rect, name: &str) -> Work;
     fn document(
         &mut self,
