@@ -125,6 +125,11 @@ pub trait App {
     fn dirty(&self) -> bool {
         false
     }
+    /// Whether the mark of unsaved work shows. An app that holds no others
+    /// leaves this alone.
+    fn shows_dirty(&self) -> bool {
+        self.dirty()
+    }
     /// The app's own language; None follows the shared one.
     fn language(&self) -> Option<Lang> {
         None

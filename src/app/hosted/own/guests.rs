@@ -180,6 +180,9 @@ impl Resident for Lodger {
     fn dirty(&self) -> bool {
         self.asked(KitApp::dirty)
     }
+    fn shows_dirty(&self) -> bool {
+        self.asked(KitApp::shows_dirty)
+    }
     fn language(&self) -> Option<Lang> {
         self.asked(KitApp::language)
     }

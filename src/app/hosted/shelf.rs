@@ -277,6 +277,13 @@ impl Shelf {
         let store = self.0.store.get();
         store.is_some_and(|store| store.state() != Kept::Saved)
     }
+    /// Whether the person should know of it: a save failed. One under way is
+    /// over in a moment, and a mark that came and went with each would move
+    /// what is beside it.
+    pub fn failed(&self) -> bool {
+        let store = self.0.store.get();
+        store.is_some_and(|store| matches!(store.state(), Kept::Failed(_)))
+    }
     /// Whether the window may close. It may once all is saved; if that fails,
     /// [`Shelf::ask`] asks the person first.
     pub fn may_close(&self) -> bool {

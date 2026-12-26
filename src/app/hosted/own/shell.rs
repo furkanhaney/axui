@@ -125,7 +125,7 @@ impl Shell {
                 .text(at, START, Token::Control, self.spec.name, pal.fg)
                 .right();
         }
-        if app.dirty() || self.shelf.as_ref().is_some_and(Shelf::unsaved) {
+        if app.shows_dirty() || self.shelf.as_ref().is_some_and(Shelf::failed) {
             brush.disc(Point::new(x + 10.0, middle), 4.1, pal.accent);
             x += 15.0;
         }

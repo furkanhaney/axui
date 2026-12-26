@@ -1221,9 +1221,15 @@ pub trait KitApp: eframe::App {
     /// The title-bar query changed, or Enter submitted it.
     fn on_titlebar_search(&mut self, _value: String, _submitted: bool) {}
 
-    /// Unsaved work, for the bar's dot.
+    /// Unsaved work: closing now would lose something.
     fn dirty(&self) -> bool {
         false
+    }
+
+    /// Whether the bar's dot shows. A host leaves out what its store is about
+    /// to save by itself; an app leaves this alone.
+    fn shows_dirty(&self) -> bool {
+        self.dirty()
     }
 
     /// What sits in the mark square. Default: the Rasat mark.
@@ -1601,7 +1607,7 @@ impl Shelled {
             crate::components::titlebar::Titlebar {
                 title: self.name,
                 show_title: !unified && crate::components::chrome::show_app_name(&self.fleet),
-                dirty: self.inner.dirty(),
+                dirty: self.inner.shows_dirty(),
                 mark: self.inner.mark(),
                 app_switcher: Some(crate::components::titlebar::AppSwitcher {
                     entries: &open_apps,

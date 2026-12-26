@@ -84,6 +84,40 @@ fn a_guest_stays_unsaved_while_saving_fails() {
     assert_eq!(store.bytes("pad.txt").as_deref(), Some(&b"x"[..]));
 }
 
+/// A window with one pad in a tab.
+struct Desk(crate::app::hosted::Guest);
+impl App for Desk {
+    fn frame(&mut self, ctx: &Context<'_>) {
+        self.0.show(ctx);
+    }
+    fn guests(&mut self) -> Vec<&mut crate::app::hosted::Guest> {
+        vec![&mut self.0]
+    }
+}
+
+#[test]
+fn a_tab_is_marked_when_a_save_fails_and_not_for_each_one_under_way() {
+    let store = Store::in_memory();
+    let guests = store.clone();
+    let mut desk = Setup::new().start(move |host| {
+        crate::app::hosted::shelf::on_a_bench(Some(guests));
+        let register = Registration::new(SPEC, |host, _, _| Ok(Box::new(Pad::new(host))));
+        Desk(
+            host.admit(register, Harness::default(), Vec::new())
+                .unwrap(),
+        )
+    });
+    desk.press("Write");
+    assert!(desk.app().0.dirty(), "closing now would lose it");
+    assert!(!desk.app().0.shows_dirty(), "it is about to be saved");
+    store.refuse(Some("disk full"));
+    store.finish();
+    assert!(desk.app().0.dirty() && desk.app().0.shows_dirty());
+    store.refuse(None);
+    store.finish();
+    assert!(!desk.app().0.dirty() && !desk.app().0.shows_dirty());
+}
+
 #[test]
 fn a_bench_without_a_store_has_an_empty_one_of_its_own() {
     let mut first = Setup::new().start(Pad::new);

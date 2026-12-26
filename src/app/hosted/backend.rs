@@ -74,6 +74,7 @@ pub trait Window {
 pub trait Resident {
     fn show(&mut self, window: &mut dyn Any);
     fn dirty(&self) -> bool;
+    fn shows_dirty(&self) -> bool;
     fn language(&self) -> Option<Lang>;
     fn menus(&self) -> Vec<Menu<'_>>;
     fn on_menu(&mut self, id: &str);

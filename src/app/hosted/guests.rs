@@ -24,6 +24,11 @@ impl Guest {
     pub fn dirty(&self) -> bool {
         self.resident.dirty()
     }
+    /// Whether its tab has the mark of unsaved work: [`Guest::dirty`], less what
+    /// the store is about to save by itself.
+    pub fn shows_dirty(&self) -> bool {
+        self.resident.shows_dirty()
+    }
     pub fn language(&self) -> Option<Lang> {
         self.resident.language()
     }

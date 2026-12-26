@@ -347,6 +347,9 @@ impl<A: Holds + 'static> KitApp for Hosted<A> {
     fn dirty(&self) -> bool {
         self.0.app().dirty() || self.1.unsaved()
     }
+    fn shows_dirty(&self) -> bool {
+        self.0.app().shows_dirty() || self.1.failed()
+    }
 }
 pub(in crate::app) fn waker_of(ctx: &egui::Context) -> Waker {
     let ctx = ctx.clone();

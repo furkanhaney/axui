@@ -116,6 +116,9 @@ impl Running {
     fn unsaved(&self) -> bool {
         self.app.dirty() || self.shelf.unsaved()
     }
+    fn shows_unsaved(&self) -> bool {
+        self.app.shows_dirty() || self.shelf.failed()
+    }
     fn tell(&mut self, ctx: &Context<'_>) {
         for plain in self.shelf.store().plain() {
             let (what, path) = match plain {
@@ -518,6 +521,9 @@ impl App for Gate {
     }
     fn dirty(&self) -> bool {
         self.running.as_ref().is_some_and(Running::unsaved)
+    }
+    fn shows_dirty(&self) -> bool {
+        self.running.as_ref().is_some_and(Running::shows_unsaved)
     }
     fn language(&self) -> Option<Lang> {
         self.shown()?.language()

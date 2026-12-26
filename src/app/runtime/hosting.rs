@@ -375,6 +375,9 @@ impl KitApp for HostedApp {
     fn dirty(&self) -> bool {
         self.inner.dirty() || self.shelf.unsaved()
     }
+    fn shows_dirty(&self) -> bool {
+        self.inner.shows_dirty() || self.shelf.failed()
+    }
     fn mark(&self) -> crate::components::titlebar::Mark<'_> {
         self.inner.mark()
     }
