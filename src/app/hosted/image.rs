@@ -56,7 +56,8 @@ impl Default for Laid {
 impl Laid {
     /// The point of the image, as fractions of it, that shows `x` across and
     /// `y` down its place, as fractions of that.
-    pub(super) fn shows(&self, (mut x, mut y): (f32, f32)) -> (f32, f32) {
+    #[must_use]
+    pub fn shows(&self, (mut x, mut y): (f32, f32)) -> (f32, f32) {
         if self.mirrored.0 {
             x = 1.0 - x;
         }

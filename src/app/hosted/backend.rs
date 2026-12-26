@@ -145,6 +145,7 @@ pub trait Page {
     fn height(&self) -> f32;
     /// How many pixels an image may have across or down to be shown whole.
     fn image_side(&self) -> usize;
+    fn prepare_image(&self, image: &Image);
     fn focused(&self) -> bool;
     fn menu_open(&self) -> bool;
     fn modal_open(&self) -> bool;

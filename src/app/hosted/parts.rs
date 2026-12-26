@@ -660,6 +660,11 @@ impl Context<'_> {
     pub fn image_side(&self) -> usize {
         self.0.image_side()
     }
+    /// Gets `image` ready now, which else happens when it is first shown: for
+    /// one the page will soon need, such as the next photograph.
+    pub fn prepare_image(&self, image: &Image) {
+        self.0.prepare_image(image);
+    }
     /// The width of the whole page, to choose between layouts.
     pub fn width(&self) -> f32 {
         self.0.width()

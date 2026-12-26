@@ -21,7 +21,7 @@ pub const WHOLE: Rect = Rect {
     height: 1.0,
 };
 
-fn picture_of(image: &Image) -> Arc<Picture> {
+pub fn picture_of(image: &Image) -> Arc<Picture> {
     let mut kept = image.kept();
     let known = kept.as_ref().and_then(|(version, picture)| {
         let picture = picture.downcast_ref::<Arc<Picture>>()?;

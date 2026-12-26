@@ -1,7 +1,7 @@
 //! One window's page: [`Page`] over [`Core`].
 use super::brush::Brush;
 use super::core::{id, layer, Core, Kind, Shot};
-use super::{explorer, filters, notices, sheet, sidebar, tabs};
+use super::{explorer, filters, notices, pictures, sheet, sidebar, tabs};
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
 use crate::app::hosted::backend::{Draw, Field, Page, Panel};
 use crate::app::hosted::{
@@ -29,6 +29,9 @@ impl Page for Core {
     fn image_side(&self) -> usize {
         // There is no card whose memory it has to fit.
         usize::MAX
+    }
+    fn prepare_image(&self, image: &Image) {
+        pictures::picture_of(image);
     }
     fn focused(&self) -> bool {
         self.with(|s| s.front)

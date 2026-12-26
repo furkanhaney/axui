@@ -611,6 +611,9 @@ impl Page for egui::Context {
     fn image_side(&self) -> usize {
         self.input(|i| i.max_texture_side)
     }
+    fn prepare_image(&self, image: &Image) {
+        drop(texture_of(self, image));
+    }
     fn focused(&self) -> bool {
         self.input(|i| i.focused)
     }
