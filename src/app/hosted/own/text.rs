@@ -2,12 +2,13 @@
 //! wrapping are `text::unicode`'s; this keeps what it made and says where the
 //! baseline goes.
 use super::brush::Anchor;
-use super::raster::{Mask, Paint};
+use super::raster::{Area, Mask, Paint};
 use crate::design::palette::Color;
 use crate::design::typography::{FamilyRole, RealWeight, Token};
 use crate::surface::{Point, Rect, Side};
 use crate::text::backend::Align;
 use crate::text::unicode::{Layout, LayoutOptions, Look, Presentation, Row, TextSystem};
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::ops::Range;
@@ -74,19 +75,23 @@ pub struct Setting<'a> {
     pub light: bool,
 }
 
-/// A run of text, laid out and drawn once.
-#[derive(Debug)]
+/// A run of text, laid out once, and drawn once when it is first seen.
 pub struct Run {
-    pub mask: Arc<Mask>,
+    drawn: OnceCell<Letters>,
+    /// What draws it; gone once it has.
+    layout: RefCell<Option<Layout>>,
+    /// The added face it is in, and whether its letters are dark.
+    own: String,
+    light: bool,
+    /// How far up from its first baseline the engine's own corner is.
+    rise: i32,
     pub words: Arc<str>,
     /// The size of its box in points.
     pub width: f32,
     pub height: f32,
     /// The first baseline in physical pixels, down from the box's top.
     baseline: f32,
-    /// The mask's corner from the start of the first baseline.
-    corner: (i32, i32),
-    /// There is more of it than was drawn.
+    /// There is more of it than can be drawn.
     pub cut: bool,
     /// Its face has no picture for some of it.
     pub missing: bool,
@@ -104,14 +109,40 @@ impl Run {
             height: self.height,
         }
     }
-    /// Where the mask goes for a box at this physical point. The baseline
-    /// sits on a whole pixel, so a line's letters are all equally sharp.
-    pub fn place(&self, left: f32, top: f32) -> (i32, i32) {
+    /// Where letters go for a box at this physical point. The baseline sits
+    /// on a whole pixel, so a line's letters are all equally sharp.
+    pub fn place(&self, letters: &Letters, left: f32, top: f32) -> (i32, i32) {
         let baseline = (top + self.baseline).round() as i32;
         (
-            left.round() as i32 + self.corner.0,
-            baseline + self.corner.1,
+            left.round() as i32 + letters.corner.0,
+            baseline + letters.corner.1,
         )
+    }
+    /// All its letters could touch with its box at this physical point, which
+    /// is more than the box: some reach out of theirs.
+    pub fn reach(&self, left: f32, top: f32, scale: f32) -> Area {
+        let spare = 2.0 * self.baseline + 2.0;
+        Area::new(
+            (left - spare) as i32,
+            (top - spare) as i32,
+            (left + self.width * scale + spare) as i32,
+            (top + self.height * scale + spare) as i32,
+        )
+    }
+}
+
+/// A run's letters, drawn.
+pub struct Letters {
+    pub mask: Arc<Mask>,
+    /// The mask's corner from the start of the first baseline.
+    corner: (i32, i32),
+}
+impl Letters {
+    fn none() -> Self {
+        Self {
+            mask: Arc::default(),
+            corner: (0, 0),
+        }
     }
 }
 
@@ -307,23 +338,21 @@ impl Text {
             let rows = layout.rows(0.0, usize::MAX).into_iter();
             Rc::new(rows.map(|row| row.in_points(scale)).collect())
         });
-        let image = layout.text_image(system, asked(light));
         let missing = !unknown.is_empty();
         // The engine centres letters in a line taller than they are and cuts
         // the baseline to whole pixels. The desktop hangs them from the top.
         let drawn = ((line - natural) / 2.0 + up * size).trunc() as i32;
         let run = Rc::new(Run {
-            mask: Arc::new(mask(
-                (image.raster.width, image.raster.height),
-                &image.raster.pixels,
-                asked(light),
-            )),
+            drawn: OnceCell::new(),
+            layout: RefCell::new(Some(layout)),
+            own: own.to_owned(),
+            light,
+            rise: drawn,
             words: key.words.as_str().into(),
             width: width / scale,
             height: height.max(line) / scale,
             baseline: up * size,
-            corner: (image.origin[0] as i32, image.origin[1] as i32 - drawn),
-            cut: image.clipped || height >= TALLEST,
+            cut: width > WIDEST || height >= TALLEST,
             missing,
             rows,
         });
@@ -334,6 +363,27 @@ impl Text {
         };
         self.runs.insert(key, kept);
         run
+    }
+
+    /// A run's letters, which are drawn the first time.
+    pub fn letters<'r>(&mut self, run: &'r Run) -> &'r Letters {
+        run.drawn.get_or_init(|| {
+            let system = match self.faces.get_mut(&run.own) {
+                Some((system, _)) => system,
+                None => &mut self.system,
+            };
+            let ink = asked(run.light);
+            let layout = run.layout.take();
+            layout.map_or_else(Letters::none, |layout| {
+                let image = layout.text_image(system, ink);
+                let size = (image.raster.width, image.raster.height);
+                let [x, y] = image.origin.map(|v| v as i32);
+                Letters {
+                    mask: Arc::new(mask(size, &image.raster.pixels, ink)),
+                    corner: (x, y - run.rise),
+                }
+            })
+        })
     }
 
     /// The height of a line of `face` where it has none of its own, in points.
@@ -543,13 +593,11 @@ fn weigh(cover: u8, light: bool) -> u8 {
 mod tests {
     use super::*;
 
-    fn inked(run: &Run) -> (usize, usize) {
-        let rows: Vec<usize> = (0..run.mask.height)
+    fn inked(mask: &Mask) -> (usize, usize) {
+        let rows: Vec<usize> = (0..mask.height)
             .filter(|y| {
-                let row = y * run.mask.width;
-                run.mask.cover[row..row + run.mask.width]
-                    .iter()
-                    .any(|&c| c > 128)
+                let row = y * mask.width;
+                mask.cover[row..row + mask.width].iter().any(|&c| c > 128)
             })
             .collect();
         (rows[0], rows[rows.len() - 1])
@@ -565,8 +613,9 @@ mod tests {
                     ..Face::plain(13.0)
                 };
                 let run = text.run("H", face, None, scale, false);
-                let (_, last) = inked(&run);
-                let bottom = run.place(0.0, 0.0).1 + last as i32 + 1;
+                let letters = text.letters(&run);
+                let (_, last) = inked(&letters.mask);
+                let bottom = run.place(letters, 0.0, 0.0).1 + last as i32 + 1;
                 let want = 0.96875 * 13.0 * scale;
                 assert!((bottom as f32 - want).abs() <= 1.0, "{bottom} {want}");
             }
@@ -586,7 +635,28 @@ mod tests {
         // Twice the pixels, the same points.
         let sharp = text.run("word word", face, None, 2.0, false);
         assert!((sharp.width - two.width).abs() < 0.6);
-        assert!(sharp.mask.width > two.mask.width * 3 / 2);
+        let wide = |text: &mut Text, run| text.letters(run).mask.width;
+        assert!(wide(&mut text, &sharp) > wide(&mut text, &two) * 3 / 2);
+    }
+
+    #[test]
+    fn letters_stay_within_the_reach_of_their_run() {
+        let mut text = Text::new();
+        for words in [
+            "fj",
+            "\u{100}\u{301}\u{302}g",
+            "नमस्ते",
+            "a\nb",
+            "",
+            "\u{1F600}",
+        ] {
+            let run = text.run(words, Face::plain(20.0), None, 1.5, false);
+            let reach = run.reach(40.0, 60.0, 1.5);
+            let letters = text.letters(&run);
+            let (x, y) = run.place(letters, 40.0, 60.0);
+            let area = letters.mask.area(x, y);
+            assert_eq!(area.and(reach), area, "{words:?}");
+        }
     }
 
     #[test]
@@ -608,7 +678,8 @@ mod tests {
     fn nothing_and_other_scripts_do_not_panic() {
         let mut text = Text::new();
         for words in ["", " ", "שלום", "مرحبا", "नमस्ते", "a\nb"] {
-            text.run(words, Face::plain(14.0), None, 1.25, true);
+            let run = text.run(words, Face::plain(14.0), None, 1.25, true);
+            text.letters(&run);
         }
     }
 }

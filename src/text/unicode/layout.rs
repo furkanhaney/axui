@@ -700,7 +700,7 @@ pub struct Raster {
 /// letters them. Dark ink, a highlight and a colored glyph stay as they are.
 fn strengthened(drawn: [u8; 4], ink: [u8; 4]) -> [u8; 4] {
     let light = ink[..3].iter().map(|&part| u32::from(part)).sum::<u32>() > 3 * 127;
-    if !light || drawn[..3] != ink[..3] || ink[3] == 0 {
+    if !light || drawn[3] == 0 || drawn[..3] != ink[..3] || ink[3] == 0 {
         return drawn;
     }
     let covered = (f32::from(drawn[3]) / f32::from(ink[3])).min(1.0);
@@ -710,6 +710,14 @@ fn strengthened(drawn: [u8; 4], ink: [u8; 4]) -> [u8; 4] {
 fn over(dst: &mut [u8], src: [u8; 4]) {
     let a = u32::from(src[3]);
     let da = u32::from(dst[3]);
+    // Most pixels of a letter are one of these, and need no sum.
+    if a == 0 {
+        return;
+    }
+    if da == 0 {
+        dst.copy_from_slice(&src);
+        return;
+    }
     let out = a * 255 + da * (255 - a);
     if out == 0 {
         return;

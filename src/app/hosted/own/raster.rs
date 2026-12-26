@@ -484,6 +484,14 @@ pub struct Mask {
     pub own: Option<Vec<Paint>>,
 }
 impl Mask {
+    /// As large as text that is not seen. It must not be drawn.
+    pub fn blank(width: usize, height: usize) -> Self {
+        Self {
+            width,
+            height,
+            ..Self::default()
+        }
+    }
     pub fn area(&self, x: i32, y: i32) -> Area {
         Area::new(x, y, x + self.width as i32, y + self.height as i32)
     }

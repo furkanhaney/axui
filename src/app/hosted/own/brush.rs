@@ -67,10 +67,9 @@ impl<'a> Brush<'a> {
         }
         let clip = self.clip;
         self.core.with(|s| {
-            let px = |v: f32| (v * s.scale).round() as i32;
             let item = Item {
                 layer: s.layer,
-                clip: Area::new(px(clip.x), px(clip.y), px(clip.right()), px(clip.bottom())),
+                clip: around(clip, s.scale),
                 paint,
                 shape: shape(s.scale),
             };
@@ -216,10 +215,20 @@ impl<'a> Brush<'a> {
         (self.lay_out(face, &cut(least), wrap), true)
     }
     pub fn put(&self, run: &Run, corner: Point, color: Color) {
-        self.add(color, |scale| {
-            let at = run.place(corner.x * scale, corner.y * scale);
-            Shape::Text(run.mask.clone(), at, run.words.clone())
+        let clip = self.clip;
+        let (mask, at) = self.core.with(|s| {
+            let (x, y) = (corner.x * s.scale, corner.y * s.scale);
+            let reach = run.reach(x, y, s.scale);
+            if around(clip, s.scale).and(reach).is_empty() {
+                // Nobody sees it, so only its box is known, to a bench.
+                let box_of = |v: f32| (v * s.scale).ceil() as usize;
+                let mask = Mask::blank(box_of(run.width), box_of(run.height));
+                return (Arc::new(mask), (x.round() as i32, y.round() as i32));
+            }
+            let letters = s.text.letters(run);
+            (letters.mask.clone(), run.place(letters, x, y))
         });
+        self.add(color, |_| Shape::Text(mask, at, run.words.clone()));
     }
     /// A mask with its corner at a point, on whole pixels.
     pub fn stamp(&self, mask: &Arc<Mask>, corner: Point, words: Arc<str>, color: Color) {
@@ -244,6 +253,11 @@ impl<'a> Brush<'a> {
     }
 }
 
+/// The whole pixels of a rectangle.
+fn around(rect: Rect, scale: f32) -> Area {
+    let px = |v: f32| (v * scale).round() as i32;
+    Area::new(px(rect.x), px(rect.y), px(rect.right()), px(rect.bottom()))
+}
 fn pixel(p: Point, scale: f32) -> (f32, f32) {
     (p.x * scale, p.y * scale)
 }
