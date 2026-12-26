@@ -708,6 +708,17 @@ include!("token_tests.rs");
 #[path = "render_tests.rs"]
 mod render_tests;
 
+/// Whether `text` has letters of an Indic script the bundled fonts cover, whose
+/// letters join or stack: one of them is no place to cut a word.
+#[must_use]
+pub fn needs_shaping(text: &str) -> bool {
+    let joins = |c: char| {
+        matches!(c as u32,
+            0x0900..=0x097f | 0xa8e0..=0xa8ff | 0x0b80..=0x0bff | 0x0a00..=0x0a7f)
+    };
+    text.chars().any(joins)
+}
+
 /// Opt-in complex-script layout and painting with preserved UTF-8 clusters.
 #[cfg(all(feature = "shaped-text", feature = "egui"))]
 pub mod shaped;

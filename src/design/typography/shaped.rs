@@ -63,10 +63,7 @@ fn script(c: char) -> Option<Face> {
     }
 }
 
-/// Whether this string contains a script handled by this opt-in renderer.
-pub fn needs_shaping(text: &str) -> bool {
-    text.chars().any(|c| script(c).is_some())
-}
+pub use super::needs_shaping;
 
 /// A measured, rasterized run. Painting uses this exact layout and texture.
 ///

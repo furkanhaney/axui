@@ -36,6 +36,7 @@ use std::sync::{Mutex, PoisonError};
 use std::{fmt, io};
 
 use crate::app::cache::{self, Cache};
+use crate::app::hosted::Image;
 use crate::components::partition::Partition;
 #[cfg(feature = "egui")]
 mod drawn;
@@ -267,6 +268,17 @@ pub fn fit_edge(part: &Partition, edge: usize) -> (usize, usize) {
             edge as usize,
         )
     }
+}
+
+/// The standard decode: the prefix [`sites_for_edge`] deserves, soft, long side at `edge`.
+/// `None` if there is nothing to show.
+#[must_use]
+pub fn standard_image(part: &Partition, edge: usize) -> Option<Image> {
+    let (w, h) = fit_edge(part, edge);
+    let k = sites_for_edge(edge).min(part.sites.len());
+    let rgb = part.render_soft_rgb(k, w, h, STANDARD.softness);
+    let pixels = rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]);
+    Image::new(w, h, pixels.collect())
 }
 
 /// One on-disk store of baked partitions, shared by every app on the machine.
