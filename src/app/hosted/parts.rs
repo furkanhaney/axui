@@ -659,6 +659,10 @@ impl Context<'_> {
     pub fn width(&self) -> f32 {
         self.0.width()
     }
+    /// The height of the whole page, for what floats over it and has to fit.
+    pub fn height(&self) -> f32 {
+        self.0.height()
+    }
     /// The app's places, in the shared sidebar. Answers a clicked one.
     pub fn sidebar<T: Copy + PartialEq>(
         &self,

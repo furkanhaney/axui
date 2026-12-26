@@ -23,6 +23,9 @@ impl Page for Core {
     fn width(&self) -> f32 {
         self.with(|s| s.size.0)
     }
+    fn height(&self) -> f32 {
+        self.with(|s| s.size.1)
+    }
     fn image_side(&self) -> usize {
         // There is no card whose memory it has to fit.
         usize::MAX
@@ -152,6 +155,12 @@ impl Page for Core {
     }
     fn wheel(&self) -> f32 {
         self.with(|s| s.rolled)
+    }
+    fn pointer_down(&self) -> bool {
+        self.with(|s| s.buttons[0])
+    }
+    fn touched(&self) -> bool {
+        self.with(|s| s.touched)
     }
     fn set_title(&self, title: &str) {
         self.with(|s| {

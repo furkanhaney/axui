@@ -605,6 +605,9 @@ impl Page for egui::Context {
     fn width(&self) -> f32 {
         self.content_rect().width()
     }
+    fn height(&self) -> f32 {
+        self.content_rect().height()
+    }
     fn image_side(&self) -> usize {
         self.input(|i| i.max_texture_side)
     }
@@ -828,6 +831,12 @@ impl Page for egui::Context {
     }
     fn wheel(&self) -> f32 {
         wheel::turned(self)
+    }
+    fn pointer_down(&self) -> bool {
+        self.input(|i| i.pointer.primary_down())
+    }
+    fn touched(&self) -> bool {
+        self.input(|i| !i.raw.events.is_empty())
     }
     fn set_title(&self, title: &str) {
         let id = egui::Id::new("axui-window-title");

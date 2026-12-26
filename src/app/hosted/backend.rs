@@ -142,6 +142,7 @@ pub enum Panel<'a> {
 /// One window's page.
 pub trait Page {
     fn width(&self) -> f32;
+    fn height(&self) -> f32;
     /// How many pixels an image may have across or down to be shown whole.
     fn image_side(&self) -> usize;
     fn focused(&self) -> bool;
@@ -185,6 +186,8 @@ pub trait Page {
     fn held(&self) -> Held;
     fn key_held(&self, key: Key) -> bool;
     fn wheel(&self) -> f32;
+    fn pointer_down(&self) -> bool;
+    fn touched(&self) -> bool;
     fn set_title(&self, title: &str);
     fn dropped_files(&self) -> Vec<PathBuf>;
     fn files_over(&self) -> usize;

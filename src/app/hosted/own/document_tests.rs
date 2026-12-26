@@ -213,6 +213,24 @@ fn a_page_hears_what_is_held_and_the_wheel_and_asks_for_a_size() {
 }
 
 #[test]
+fn a_page_knows_its_height_whether_it_was_touched_and_the_pointer_held() {
+    let mut bench = Bench::new();
+    let (mut seen, height) = (Vec::new(), bench.size.1);
+    for events in [&[][..], &[at(50.0, 50.0)], &[DOWN], &[], &[UP], &[]] {
+        bench.frame(events, |ctx| {
+            assert_eq!(ctx.height(), height);
+            seen.push((ctx.touched(), ctx.pointer_down()));
+        });
+    }
+    let [still, moved, down, held, up, rest] = seen[..] else {
+        panic!("a frame each: {seen:?}");
+    };
+    assert_eq!((still, moved), ((false, false), (true, false)));
+    assert_eq!((down, held), ((true, true), (false, true)));
+    assert_eq!((up, rest), ((true, false), (false, false)));
+}
+
+#[test]
 fn words_show_in_a_face_that_was_added_and_only_there() {
     let mut bench = Bench::new();
     let fonts = crate::text::controls::bundled_fonts();

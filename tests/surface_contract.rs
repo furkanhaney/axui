@@ -1803,6 +1803,8 @@ mod desktop {
                 times.push(page.now());
                 assert_eq!(page.held().shift, shift);
                 assert!(!page.held().command);
+                assert!(page.touched() && !page.pointer_down());
+                assert_eq!(page.height(), ctx.content_rect().height());
                 if turned > 0. {
                     assert!(page.wheel() > 0.);
                 }

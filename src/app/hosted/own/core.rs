@@ -328,6 +328,8 @@ pub struct State {
     pub wheel: (f32, f32),
     /// How far it turned down, whoever has taken it.
     pub rolled: f32,
+    /// Whether the person did anything since the last frame.
+    pub touched: bool,
     pub zoom: f32,
     /// How far the pointer went since the last frame.
     pub moved: (f32, f32),
@@ -476,6 +478,7 @@ impl State {
             tip_shows: None,
             wheel: (0.0, 0.0),
             rolled: 0.0,
+            touched: false,
             zoom: 1.0,
             moved: (0.0, 0.0),
             trail: Vec::new(),
@@ -638,6 +641,7 @@ impl State {
                 break;
             }
         }
+        self.touched = taken > 0;
         self.queue.drain(..taken);
         self.stay_put();
         self.moved = match (from, self.pointer) {

@@ -540,6 +540,16 @@ impl Context<'_> {
     pub fn wheel(&self) -> f32 {
         self.0.wheel()
     }
+    /// Whether the pointer is held down, wherever it is and whoever has it, for
+    /// something that waits until a drag is over, such as saving.
+    pub fn pointer_down(&self) -> bool {
+        self.0.pointer_down()
+    }
+    /// Whether the person did anything at all since the last frame, for work
+    /// that only runs while they are idle.
+    pub fn touched(&self) -> bool {
+        self.0.touched()
+    }
     /// Names the app's own window, as the desktop lists it. A host keeps its
     /// own name.
     pub fn set_title(&self, title: &str) {
