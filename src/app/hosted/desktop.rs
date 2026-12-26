@@ -2235,6 +2235,8 @@ impl Parts for egui::Ui {
         };
         let scroll = egui::ScrollArea::new([!shown.wrap, true])
             .id_salt(id)
+            // In a low room it is low too, such as a formula's one line.
+            .min_scrolled_height(0.0)
             .auto_shrink([false, false]);
         scrolled(self, scroll, |ui| {
             let width = if shown.wrap {
