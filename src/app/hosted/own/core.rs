@@ -943,6 +943,10 @@ impl State {
         let has = |region: &Region| Some(region.id) == self.focus && region.kind == kind;
         self.last.iter().any(has)
     }
+    pub fn focus_within(&self, rect: Rect) -> bool {
+        let within = |r: &Region| Some(r.id) == self.focus && rect.contains(r.rect.center());
+        self.last.iter().any(within)
+    }
     fn is_field(&self, id: Id) -> bool {
         let field = |region: &Region| region.kind.types() && region.focusable;
         self.last

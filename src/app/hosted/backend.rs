@@ -155,6 +155,7 @@ pub trait Page {
     /// Whether the keyboard's focus is on a control that has a use for Enter
     /// and Space and is not a text field.
     fn control_focused(&self) -> bool;
+    fn focus_within(&self, rect: Rect) -> bool;
     fn release_keyboard(&self);
     fn consume(&self, modifier: Shortcut, key: Key) -> bool;
     fn input(&self) -> Vec<Input>;

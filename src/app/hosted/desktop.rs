@@ -645,6 +645,11 @@ impl Page for egui::Context {
         let focused = self.memory(egui::Memory::focused).is_some();
         focused && !Page::typing(self) && !target::focused(self)
     }
+    fn focus_within(&self, rect: Rect) -> bool {
+        let held = self.memory(egui::Memory::focused);
+        held.and_then(|id| self.read_response(id))
+            .is_some_and(|held| native(rect).contains(held.rect.center()))
+    }
     fn consume(&self, modifier: Shortcut, key: Key) -> bool {
         use egui::Modifiers as M;
         let m = match modifier {

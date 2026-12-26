@@ -60,6 +60,9 @@ impl Page for Core {
     fn control_focused(&self) -> bool {
         self.with(|s| s.focused() && !s.typing() && !s.focus_is(Kind::Target))
     }
+    fn focus_within(&self, rect: Rect) -> bool {
+        self.with(|s| s.focus_within(rect))
+    }
     fn key_moves(&self) -> Vec<KeyMove> {
         self.with(|s| s.key_moves.clone())
     }

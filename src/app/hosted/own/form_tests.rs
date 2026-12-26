@@ -82,6 +82,14 @@ impl Form {
         go(bench, events, |ctx| {
             typing = ctx.typing();
             assert!(!(typing && ctx.control_focused()));
+            let page = Rect {
+                width: ctx.width(),
+                height: ctx.height(),
+                ..Rect::default()
+            };
+            let focused = typing || ctx.control_focused();
+            assert_eq!(ctx.focus_within(page), focused);
+            assert!(!ctx.focus_within(Rect::default()));
             heard.extend(ctx.input());
             ctx.body(false, |ui| {
                 let mut entry = Entry::new("Name", 200.0).hint("Who");

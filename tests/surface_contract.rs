@@ -3313,6 +3313,15 @@ mod desktop {
             let _ = frame(&ctx, events, draw, true);
             let page = Context::from(&ctx);
             seen.push((page.typing(), page.control_focused()));
+            let part = |x: f32| axui::surface::Rect {
+                x,
+                y: 0.0,
+                width: 400.0,
+                height: 400.0,
+            };
+            let focused = page.typing() || page.control_focused();
+            assert_eq!(page.focus_within(part(0.0)), focused);
+            assert!(!page.focus_within(part(4_000.0)));
         }
         assert_eq!(seen[0], (false, false));
         assert_eq!(seen[3], (false, true), "{seen:?}");

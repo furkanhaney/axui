@@ -629,6 +629,11 @@ impl Context<'_> {
     pub fn control_focused(&self) -> bool {
         self.0.control_focused()
     }
+    /// Whether what has the keyboard's focus stands within `rect`: for a page
+    /// that must know which of its controls the focus is on.
+    pub fn focus_within(&self, rect: Rect) -> bool {
+        self.0.focus_within(rect)
+    }
     /// Takes the keyboard from whatever has it, so that the page's own keys
     /// work again.
     pub fn release_keyboard(&self) {
