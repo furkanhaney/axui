@@ -48,6 +48,9 @@ impl App for Inner {
     fn on_activate(&mut self, _: &Context<'_>) {
         WOKEN.set(WOKEN.get() + 1);
     }
+    fn on_close(&mut self) {
+        self.words.clear();
+    }
     /// A guest would keep the window, were it asked.
     fn may_close(&mut self) -> bool {
         false
@@ -109,6 +112,17 @@ fn registered(name: &'static str, app_id: &'static str) -> AppRegistration {
         create: inner,
         legacy_keys: &[],
     }
+}
+
+#[test]
+fn a_guest_hears_that_its_tab_was_closed() {
+    let mut played = housed(&BTreeMap::new());
+    played.click("Words");
+    played.go(&[Event::Text('h')]);
+    let guest = &mut played.game.guests[0];
+    assert!(guest.dirty());
+    guest.on_close();
+    assert!(!guest.dirty());
 }
 
 #[test]

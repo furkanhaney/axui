@@ -192,8 +192,9 @@ impl Resident for Lodger {
     fn on_activate(&mut self) {
         self.visit(|core, app| app.on_activate(&Context(core, None)));
     }
-    /// An app here has nothing to let go of then: `App` does not hear of it.
-    fn on_close(&mut self) {}
+    fn on_close(&mut self) {
+        self.visit(|_, app| app.on_close());
+    }
     fn background(&mut self) {
         self.visit(|core, app| app.background(&Context(core, None)));
     }

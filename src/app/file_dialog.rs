@@ -58,6 +58,7 @@ pub struct FileDialog {
     folder: Option<PathBuf>,
     name: String,
     only: Option<(String, Vec<String>)>,
+    title: Option<String>,
     seen: Option<Seen>,
     /// The person was told that this name is taken.
     taken: Option<PathBuf>,
@@ -92,6 +93,7 @@ impl FileDialog {
             folder: None,
             name: String::new(),
             only: None,
+            title: None,
             seen: None,
             taken: None,
             held: 0,
@@ -150,6 +152,16 @@ impl FileDialog {
         Self { only, ..self }
     }
 
+    /// Says what the file or folder is for, in place of plain words such as
+    /// "Choose a folder".
+    #[must_use]
+    pub fn titled(self, title: impl Into<String>) -> Self {
+        Self {
+            title: Some(title.into()),
+            ..self
+        }
+    }
+
     /// Shows the dialog in `kept`, if there is one, and takes it away with the answer.
     /// Call it on each frame, after the page.
     pub fn answer(kept: &mut Option<Self>, ctx: &Context<'_>) -> Option<Answer> {
@@ -182,6 +194,9 @@ impl FileDialog {
         if let Some((label, extensions)) = &self.only {
             dialog = dialog.add_filter(label, extensions);
         }
+        if let Some(title) = &self.title {
+            dialog = dialog.set_title(title);
+        }
         let path = match self.wanted {
             Wanted::File => dialog.pick_file(),
             Wanted::Folder => dialog.pick_folder(),
@@ -199,8 +214,12 @@ impl FileDialog {
             Wanted::Folder => Word::ChooseFolder,
             Wanted::Place => Word::SaveAs,
         };
-        let left = ctx.dialog("axui.file", title.text(), WIDTH, |ui| {
-            step = self.page(ui, title, &folder, &seen);
+        let title = self
+            .title
+            .clone()
+            .unwrap_or_else(|| title.text().to_owned());
+        let left = ctx.dialog("axui.file", &title, WIDTH, |ui| {
+            step = self.page(ui, &title, &folder, &seen);
         });
         if left {
             step = Some(Step::Cancel);
@@ -240,9 +259,9 @@ impl FileDialog {
         answer
     }
 
-    fn page(&mut self, ui: &mut Ui<'_>, title: Word, folder: &Path, seen: &Seen) -> Option<Step> {
+    fn page(&mut self, ui: &mut Ui<'_>, title: &str, folder: &Path, seen: &Seen) -> Option<Step> {
         let mut step = None;
-        ui.heading(title.text());
+        ui.heading(title);
         ui.row(|ui| {
             let word = Word::ParentFolder.text();
             if ui.icon_button(Icon::ArrowUp, word, word) {

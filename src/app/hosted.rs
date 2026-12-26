@@ -49,7 +49,7 @@ use backend::{Control, Field, Keep, Nest, Page, Panel, Parts, Start, Window, Wor
 pub(crate) use desktop::paint_fitted;
 #[cfg(target_os = "android")]
 pub use desktop::run_android;
-pub use desktop::{host, run, run_with_args, run_with_host, Hosted};
+pub use desktop::{host, run, run_with_args, run_with_host, Hosted, Unseen};
 pub(in crate::app) use desktop::{listed, waker_of};
 pub use gate::run_private;
 pub(in crate::app) use gate::started;
@@ -135,6 +135,10 @@ pub trait App {
     fn may_close(&mut self) -> bool {
         true
     }
+    /// Its tab in a host was closed. The host keeps the app, and may show it
+    /// again, so let go of what another program may want and be ready to start
+    /// over.
+    fn on_close(&mut self) {}
     /// Another app opened this one on these things, such as documents.
     fn open_args(&mut self, _args: Vec<OsString>) {}
     /// Work that goes on while the page is hidden behind another tab. Draw

@@ -62,10 +62,12 @@ mod scene;
 mod seeking;
 mod strip;
 mod target;
+mod unseen;
 mod wheel;
 mod work;
 use layout::with_tabs;
 use lodger::Lodger;
+pub use unseen::Unseen;
 
 /// How far a drawing may reach past its room, for a border around it.
 const BLEED: f32 = 2.;
@@ -275,6 +277,9 @@ impl<A: Holds + 'static> KitApp for Hosted<A> {
     }
     fn on_activate(&mut self, ctx: &egui::Context) {
         self.0.app_mut().on_activate(&Context(ctx, None));
+    }
+    fn on_close(&mut self, _: &egui::Context) {
+        self.0.app_mut().on_close();
     }
     fn open_args(&mut self, args: Vec<OsString>) {
         self.0.app_mut().open_args(args);
