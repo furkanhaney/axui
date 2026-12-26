@@ -644,6 +644,22 @@ fn an_idle_page_asks_for_nothing_and_the_soonest_request_wins() {
 }
 
 #[test]
+fn a_theme_that_is_set_every_frame_asks_for_one_more_only_when_it_changes() {
+    let before = crate::design::palette::current_theme();
+    let other = u8::from(before == 0);
+    let mut bench = Bench::new();
+    let mut set = |id| {
+        bench.frame(&[], |ctx| ctx.set_palette(id));
+        bench.out.again
+    };
+    set(before);
+    assert_eq!(set(before), None);
+    assert_eq!(set(other), Some(Duration::ZERO));
+    assert_eq!(set(other), None);
+    crate::design::palette::set_current_theme(before);
+}
+
+#[test]
 fn a_key_is_heard_once_with_the_modifiers_it_was_asked_for() {
     let press = |key, command, shift| {
         Event::Key(KeyPress {

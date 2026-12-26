@@ -21,6 +21,7 @@ use crate::app::hosted::{
     Given, Input, Key, KeyMove, Load, Pull, Shortcut, Taken, Trace, Typed, Waker,
 };
 use crate::components::pane::PaneDrag;
+use crate::design::palette;
 use crate::surface::{Point, Rect};
 use accesskit::ActionRequest;
 use std::cell::RefCell;
@@ -403,6 +404,8 @@ pub struct State {
     pub heard_out: bool,
     /// Words that cannot be seen stay in the list, for a test to read.
     pub keeps_unseen: bool,
+    /// The theme the last frame ended in.
+    theme: u8,
     /// What assistive technology asks for, in order, and what of it this frame
     /// is to answer.
     pub asked: VecDeque<ActionRequest>,
@@ -524,6 +527,7 @@ impl State {
             title: None,
             heard_out: false,
             keeps_unseen: false,
+            theme: palette::current_theme(),
             asked: VecDeque::new(),
             asking: None,
             asked_choice: None,
@@ -1382,6 +1386,12 @@ impl State {
         }
         // A stable sort: within a layer, later still covers earlier.
         self.items.sort_by_key(|item| item.layer);
+        // What was drawn before the theme changed has the old one. Most apps
+        // set theirs every frame, which by itself is no reason for another.
+        let theme = palette::current_theme();
+        if std::mem::replace(&mut self.theme, theme) != theme {
+            self.again(Duration::ZERO);
+        }
         // What a sheet covered answers the pointer again, or no longer does.
         if Self::front_layer(&self.regions) != Self::front_layer(&self.last) {
             self.again(Duration::ZERO);

@@ -85,12 +85,11 @@ impl Page for Core {
         self.waker.clone()
     }
     fn set_theme(&self, theme: Theme) {
+        // The end of the frame sees whether this changed anything.
         palette::set_current_theme(theme.id());
-        self.with(|s| s.again(Duration::ZERO));
     }
     fn set_palette(&self, id: u8) {
         palette::set_current_theme(id);
-        self.with(|s| s.again(Duration::ZERO));
     }
     fn zoom(&self) -> f32 {
         self.with(|s| s.times)
