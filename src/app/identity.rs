@@ -257,9 +257,9 @@ pub const APPLICATIONS: &[Application] = &[
         aliases: &["io.gitlab.furkanhaney.RasatMusic", "music", "RasatMusic"],
     },
     Application {
-        name: "Pages",
+        name: "PDF",
         icon: Icon::Paste,
-        aliases: &["io.gitlab.furkanhaney.RasatPages", "pages", "RasatPages"],
+        aliases: &["io.gitlab.furkanhaney.RasatPages", "pdf", "RasatPages"],
     },
     Application {
         name: "Paint",
@@ -457,7 +457,7 @@ mod tests {
         }
         assert_eq!(
             resolve("io.gitlab.furkanhaney.RasatPages"),
-            Some(("Pages", Icon::Paste))
+            Some(("PDF", Icon::Paste))
         );
         assert!(!prefers_vector("io.gitlab.furkanhaney.RasatPages"));
         assert_eq!(resolve("org.other.Pages"), None);
