@@ -30,6 +30,42 @@ pub(crate) const SPLIT_GAP: f32 = 9.0;
 /// second height in that lane is a defect by definition, so there is no second constant.
 pub const BAND_CONTROL_H: f32 = crate::design::geometry::Height::Control.pt();
 
+/// The measures of a search field, the same on both backends.
+#[derive(Clone, Copy)]
+pub(crate) struct SearchSize {
+    pub height: f32,
+    pub icon: f32,
+    /// Before the magnifier, and between it and the words.
+    pub left: f32,
+    pub gap: f32,
+    pub right: f32,
+    /// The room of the button that empties it.
+    pub clear: f32,
+    pub token: crate::design::typography::Token,
+}
+impl SearchSize {
+    /// In a bar, beside other controls.
+    pub const BAND: Self = Self {
+        height: BAND_CONTROL_H,
+        icon: 15.0,
+        left: 9.0,
+        gap: 8.0,
+        right: 8.0,
+        clear: 24.0,
+        token: crate::design::typography::Token::Body,
+    };
+    /// By itself, as the main thing on a page.
+    pub const LARGE: Self = Self {
+        height: 44.0,
+        icon: 20.0,
+        left: 15.0,
+        gap: 11.0,
+        right: 10.0,
+        clear: 32.0,
+        token: crate::design::typography::Token::CardTitle,
+    };
+}
+
 /// A plugin as a CARD: icon, name, wrapped description, and the switch — sized to the shared
 /// dashboard grid so Plugins reads like Tasks, Entities and Projects rather than a settings
 /// list.

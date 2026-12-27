@@ -19,24 +19,32 @@ pub fn search_field(
     // rather than an invitation, and the placeholder is what says it is ready.
     placeholder: crate::components::labels::Placeholder<'_>,
 ) -> egui::Response {
+    let size = SearchSize::BAND;
+    search_field_sized(ui, query, width, size, accessible_label, clear_label, placeholder)
+}
+
+/// [`search_field`] of either size.
+pub(crate) fn search_field_sized(
+    ui: &mut egui::Ui,
+    query: &mut String,
+    width: f32,
+    size: SearchSize,
+    accessible_label: crate::components::labels::A11y<'_>,
+    clear_label: crate::components::labels::ClearLabel<'_>,
+    placeholder: crate::components::labels::Placeholder<'_>,
+) -> egui::Response {
     // Unwrapped once here; the body below is unchanged.
     let (accessible_label, clear_label, placeholder) =
         (accessible_label.0, clear_label.0, placeholder.0);
-    const HEIGHT: f32 = BAND_CONTROL_H;
-    const ICON: f32 = 15.0;
-    const LEFT_PAD: f32 = 9.0;
-    const ICON_GAP: f32 = 8.0;
-    const RIGHT_PAD: f32 = 8.0;
-    const CLEAR_W: f32 = 24.0;
 
-    let (rect, shell) = ui.allocate_exact_size(Vec2::new(width.max(0.0), HEIGHT), Sense::hover());
+    let (rect, shell) = ui.allocate_exact_size(Vec2::new(width.max(0.0), size.height), Sense::hover());
     let pal = crate::design::palette::current();
     ui.painter()
-        .rect_filled(rect, crate::design::geometry::pill(HEIGHT), pal.panel);
+        .rect_filled(rect, crate::design::geometry::pill(size.height), pal.panel);
 
-    let clear_w = if query.is_empty() { 0.0 } else { CLEAR_W };
-    let editor_left = rect.left() + LEFT_PAD + ICON + ICON_GAP;
-    let editor_right = (rect.right() - RIGHT_PAD - clear_w).max(editor_left);
+    let clear_w = if query.is_empty() { 0.0 } else { size.clear };
+    let editor_left = rect.left() + size.left + size.icon + size.gap;
+    let editor_right = (rect.right() - size.right - clear_w).max(editor_left);
     // The editor lane is the capsule's FULL height and the text centers inside it
     // explicitly. A shaved lane plus a fixed top margin anchored the galley to the lane's
     // top, which left the text riding visibly low in the capsule and let descenders clip
@@ -50,7 +58,7 @@ pub fn search_field(
         &mut inside(ui, rect),
         query,
         editor_rect,
-        Token::Body,
+        size.token,
         crate::components::labels::A11y(accessible_label),
         placeholder,
         false,
@@ -64,7 +72,7 @@ pub fn search_field(
     // A focus ring is semantic; hover remains a restrained neutral tone.
     ui.painter().rect_stroke(
         rect,
-        crate::design::geometry::pill(HEIGHT),
+        crate::design::geometry::pill(size.height),
         Stroke::new(1.0, if hovered { pal.hover_edge() } else { pal.edge }),
         egui::StrokeKind::Inside,
     );
@@ -72,13 +80,13 @@ pub fn search_field(
         ui.painter(),
         rect,
         active,
-        crate::design::geometry::pill(HEIGHT),
+        crate::design::geometry::pill(size.height),
     );
     crate::design::icons::draw_icon(
         ui.painter(),
         Rect::from_center_size(
-            Pos2::new(rect.left() + LEFT_PAD + ICON * 0.5, rect.center().y),
-            Vec2::splat(ICON),
+            Pos2::new(rect.left() + size.left + size.icon * 0.5, rect.center().y),
+            Vec2::splat(size.icon),
         ),
         crate::design::icons::Icon::Search,
         if active {
@@ -90,8 +98,8 @@ pub fn search_field(
 
     if !query.is_empty() {
         let clear_rect = Rect::from_center_size(
-            Pos2::new(rect.right() - RIGHT_PAD - CLEAR_W * 0.5, rect.center().y),
-            Vec2::new(CLEAR_W, HEIGHT - 6.0),
+            Pos2::new(rect.right() - size.right - size.clear * 0.5, rect.center().y),
+            Vec2::new(size.clear, size.height - 6.0),
         );
         let clear = ui.interact(clear_rect, shell.id.with("clear"), Sense::click());
         let clear_t = crate::components::hover_t(ui, &clear);

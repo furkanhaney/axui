@@ -495,6 +495,27 @@ fn a_search_of_the_pages_own_has_its_words_and_hangs_a_list_under_itself() {
     });
 }
 
+#[test]
+fn a_large_search_is_taller_and_works_as_the_small_one() {
+    on_each(|setup| {
+        let mut bench = setup().page(Finder::default(), |finder, ctx| {
+            ctx.body(false, |ui| {
+                let find = Find::new("Search apps");
+                finder.field = ui.find_large(400.0, find, &mut finder.words).rect;
+            });
+        });
+        bench.settle();
+        let field = bench.app().state.field;
+        assert_eq!((field.width, field.height), (400.0, 44.0));
+        bench.fill("Search apps", "ta");
+        bench.settle();
+        assert_eq!(bench.app().state.words, "ta");
+        bench.press("Clear search");
+        bench.settle();
+        assert!(bench.app().state.words.is_empty());
+    });
+}
+
 /// A colour, a switch that may refuse, and buttons that wrap.
 #[derive(Default)]
 struct Tools {

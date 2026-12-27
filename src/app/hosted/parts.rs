@@ -1731,13 +1731,32 @@ impl Ui<'_> {
             focus,
             ..Find::new(label)
         };
-        self.0.field(Field::Search { find, width: None }, text)
+        let search = Field::Search {
+            find,
+            width: None,
+            large: false,
+        };
+        self.0.field(search, text)
     }
     /// [`Ui::search`] of the page's own width and words, such as one with what
     /// it found in a [`Context::floating`] part under it.
     pub fn find(&mut self, width: f32, find: Find<'_>, text: &mut String) -> FieldResponse {
-        let width = Some(width);
-        self.0.field(Field::Search { find, width }, text)
+        let search = Field::Search {
+            find,
+            width: Some(width),
+            large: false,
+        };
+        self.0.field(search, text)
+    }
+    /// [`Ui::find`], taller and with larger words, for a page that is mostly
+    /// its search, such as a home screen. In a bar, use [`Ui::search`].
+    pub fn find_large(&mut self, width: f32, find: Find<'_>, text: &mut String) -> FieldResponse {
+        let search = Field::Search {
+            find,
+            width: Some(width),
+            large: true,
+        };
+        self.0.field(search, text)
     }
     /// A choice from a list too long for [`Ui::segments`]. `missing` stands in
     /// while none is chosen. Answers the index of a newly chosen one.

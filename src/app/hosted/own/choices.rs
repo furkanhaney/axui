@@ -11,6 +11,7 @@ use super::said::Role;
 use super::scroll::{self, Bar, Ways};
 use crate::app::hosted::Choice;
 use crate::app::hosted::Find;
+use crate::components::controls::SearchSize;
 use crate::components::BAND_CONTROL_H;
 use crate::design::geometry::{Height, Pad, Radius};
 use crate::design::{palette, typography::Token};
@@ -129,7 +130,7 @@ fn list(pane: &Pane<'_>, own: Id, field: Rect, choice: &Choice<'_>) -> Picked {
             hint: "Search\u{2026}",
             ..Find::new("Filter choices")
         };
-        search(&mut top, inside.width, &find, &mut filter);
+        search(&mut top, inside.width, SearchSize::BAND, &find, &mut filter);
         core.with(|s| s.filter = filter);
     }
     let room = Rect {

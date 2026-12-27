@@ -466,7 +466,12 @@ pub enum Field<'a> {
     /// It shows its hint while empty; its label is only its accessible name.
     Plain(Entry<'a>),
     /// A search, as wide as an action bar gives one when no width is said.
-    Search { find: Find<'a>, width: Option<f32> },
+    Search {
+        find: Find<'a>,
+        width: Option<f32>,
+        /// By itself on a page, not in a bar.
+        large: bool,
+    },
 }
 
 /// A line of `of` equal cells, one of which it is `at`, counted from 0.

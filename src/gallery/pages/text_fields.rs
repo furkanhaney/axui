@@ -12,7 +12,7 @@ pub(super) const PAGE: Page = Page {
     summary: "Fields of one line share one capsule, 30 pt high, so they sit in a \
               row beside chips. `entry` is the plain one; `enter` takes an `Entry` that says \
               more: a password, code, several lines, or that typing replaces what it \
-              holds, for a new name. `find` is a search. `document` is \
+              holds, for a new name. `find` is a search, and `find_large` one that stands by itself, 44 pt high. `document` is \
               a whole text to write in, and `code` one with colors.",
     api: &[
         "Ui::entry",
@@ -22,6 +22,7 @@ pub(super) const PAGE: Page = Page {
         "Ui::field",
         "Ui::search",
         "Ui::find",
+        "Ui::find_large",
         "app::hosted::Find",
         "Ui::document",
         "Ui::code",
@@ -65,6 +66,12 @@ pub(super) const PAGE: Page = Page {
             title: "Search",
             about: "A magnifier, and a clear button once there is something to clear.",
             run: Part(search),
+        },
+        Example {
+            id: "search_large",
+            title: "Large search",
+            about: "For a page that is mostly its search, such as a home screen.",
+            run: Part(search_large),
         },
         Example {
             id: "code_name",
@@ -113,6 +120,13 @@ fn search(ui: &mut Ui<'_>, state: &mut State) {
         ..Find::new("Search apps")
     };
     ui.find(320.0, find, state.text("query"));
+}
+// end
+
+// example: search_large
+fn search_large(ui: &mut Ui<'_>, state: &mut State) {
+    let find = Find::new("Search apps");
+    ui.find_large(480.0, find, state.text("large query"));
 }
 // end
 

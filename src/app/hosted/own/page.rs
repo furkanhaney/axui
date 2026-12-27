@@ -249,7 +249,12 @@ impl Page for Core {
                 focus,
                 ..Find::new(label)
             };
-            parts.field(Field::Search { find, width: None }, query);
+            let search = Field::Search {
+                find,
+                width: None,
+                large: false,
+            };
+            parts.field(search, query);
         });
     }
     fn dialog(&self, id: &str, title: &str, width: f32, draw: Draw<'_>) -> bool {

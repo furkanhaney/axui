@@ -12,6 +12,7 @@ use super::text::Face;
 use crate::app::hosted::backend::{Field, Parts as _, Words};
 use crate::app::hosted::{Entry, FieldResponse, Find};
 use crate::components::action_bar::{SEARCH_MAX_WIDTH, SEARCH_MIN_WIDTH};
+use crate::components::controls::SearchSize;
 use crate::components::BAND_CONTROL_H;
 use crate::design::geometry::{Pad, Radius};
 use crate::design::icons::Icon;
@@ -57,15 +58,25 @@ pub fn field(pane: &mut Pane<'_>, field: Field<'_>, words: &mut String) -> Field
         Field::Search {
             find,
             width: Some(width),
-        } => search(pane, width, &find, words),
-        Field::Search { find, width: None } => {
+            large,
+        } => {
+            let size = if large {
+                SearchSize::LARGE
+            } else {
+                SearchSize::BAND
+            };
+            search(pane, width, size, &find, words)
+        }
+        Field::Search {
+            find, width: None, ..
+        } => {
             // In a narrow window it gives way to what follows it.
             let part = id(pane.id, SEARCHED);
             let rest = pane.core.with(|s| s.measured(part).map(|rest| rest[0]));
             let width = pane.flow.breadth() - rest.unwrap_or(0.0);
             let width = width.clamp(SEARCH_MIN_WIDTH, SEARCH_MAX_WIDTH);
             let end = pane.flow.left().x + width;
-            let edited = search(pane, width, &find, words);
+            let edited = search(pane, width, SearchSize::BAND, &find, words);
             pane.core.with(|s| s.kept.insert(part, end));
             edited
         }
@@ -176,11 +187,13 @@ fn lane(rect: Rect, face: Face, left: f32, right: f32) -> Rect {
     }
 }
 
+/// The capsule, round at its ends whatever its height.
 fn shell(brush: &Brush<'_>, rect: Rect, hovered: bool) {
+    let radius = rect.height / 2.0;
     let pal = palette::current();
     let edge = if hovered { pal.hover_edge() } else { pal.edge };
-    brush.fill(rect, RADIUS, pal.panel);
-    brush.outline(rect, RADIUS, 1.0, edge);
+    brush.fill(rect, radius, pal.panel);
+    brush.outline(rect, radius, 1.0, edge);
 }
 
 fn capsule(pane: &mut Pane<'_>, entry: &Entry<'_>, words: &mut String) -> Edited {
@@ -204,31 +217,38 @@ fn capsule(pane: &mut Pane<'_>, entry: &Entry<'_>, words: &mut String) -> Edited
 }
 
 /// A search, with a cross that empties it.
-pub fn search(pane: &mut Pane<'_>, width: f32, find: &Find<'_>, words: &mut String) -> Edited {
-    const ICON: f32 = 15.0;
-    const LEFT: f32 = 9.0;
-    const RIGHT: f32 = 8.0;
-    const CLEAR: f32 = 24.0;
-    let rect = pane.flow.place(width, HEIGHT);
+pub fn search(
+    pane: &mut Pane<'_>,
+    width: f32,
+    size: SearchSize,
+    find: &Find<'_>,
+    words: &mut String,
+) -> Edited {
+    let rect = pane.flow.place(width, size.height);
     let (own, response) = pane.sense(rect, Kind::Field, find.label, false);
     ask(pane, own, find.focus, &response);
     let pal = palette::current();
     let brush = pane.brush();
     shell(&brush, rect, response.hover.is_some());
     let middle = rect.center().y;
-    let glass = Point::new(rect.x + LEFT + ICON / 2.0, middle);
+    let glass = Point::new(rect.x + size.left + size.icon / 2.0, middle);
     let ink = if response.focused {
         pal.accent
     } else {
         pal.fg_faint
     };
-    icons::draw(&brush, Rect::centered(glass, ICON, ICON), Icon::Search, ink);
+    icons::draw(
+        &brush,
+        Rect::centered(glass, size.icon, size.icon),
+        Icon::Search,
+        ink,
+    );
     // Before the words, so that they are drawn as it leaves them.
     let filled = !words.is_empty();
     let mut cleared = false;
     if filled {
-        let place = Point::new(rect.right() - RIGHT - CLEAR / 2.0, middle);
-        let cross = Rect::centered(place, CLEAR, HEIGHT - 6.0);
+        let place = Point::new(rect.right() - size.right - size.clear / 2.0, middle);
+        let cross = Rect::centered(place, size.clear, size.height - 6.0);
         let part = id(own, "clear");
         let label = find.clear.unwrap_or(Word::ClearSearch.text());
         let over = pane.sense_as(part, cross, Kind::Button, label, false);
@@ -246,12 +266,15 @@ pub fn search(pane: &mut Pane<'_>, width: f32, find: &Find<'_>, words: &mut Stri
             pane.core.with(|s| s.focus_on(own));
         }
     }
-    let style = line(find.hint);
-    let right = RIGHT + if filled { CLEAR } else { 0.0 };
-    let lane = lane(rect, style.face, LEFT + ICON + 8.0, right);
+    let style = Style {
+        face: size.token.into(),
+        ..line(find.hint)
+    };
+    let right = size.right + if filled { size.clear } else { 0.0 };
+    let lane = lane(rect, style.face, size.left + size.icon + size.gap, right);
     let mut edited = edit(pane, own, &response, lane, &style, words);
     edited.changed |= cleared;
-    focus_ring(&brush, rect, RADIUS, &response);
+    focus_ring(&brush, rect, size.height / 2.0, &response);
     edited.on(rect)
 }
 

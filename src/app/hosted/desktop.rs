@@ -15,7 +15,7 @@ use crate::app::hosted::parts::Hold;
 use crate::app::runtime::hosting::{is_guest, HostContext, HostedApp};
 use crate::app::runtime::{self, Harness, KitApp};
 use crate::components::chart::ChartSpec;
-use crate::components::controls::ToolbarSplitSegment;
+use crate::components::controls::{SearchSize, ToolbarSplitSegment};
 use crate::components::explorer::{Explorer, ExplorerResponse};
 use crate::components::labels::{
     A11y, ClearLabel, Desc, Id, Placeholder, Primary, Secondary, Tooltip,
@@ -2140,14 +2140,21 @@ impl Parts for egui::Ui {
                 r
             }
             Field::Plain(entry) => plain_field(self, entry, text),
-            Field::Search { find, width } => {
+            Field::Search { find, width, large } => {
                 let in_bar = width.is_none();
                 let width = width.unwrap_or_else(|| components::action_bar::search_width(self));
                 let clear = find.clear;
                 let clear = clear.unwrap_or(crate::text::strings::Word::ClearSearch.text());
                 let (name, clear) = (A11y(find.label), ClearLabel(clear));
                 let hint = Placeholder(find.hint);
-                let r = components::search_field(self, text, width, name, clear, hint);
+                let size = if large {
+                    SearchSize::LARGE
+                } else {
+                    SearchSize::BAND
+                };
+                let r = components::controls::search_field_sized(
+                    self, text, width, size, name, clear, hint,
+                );
                 // The editor inside can leave the cursor short of the field's edge.
                 // Down a column there is nothing beside it to keep clear.
                 if self.layout().is_horizontal() {
