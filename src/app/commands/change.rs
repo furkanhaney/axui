@@ -25,7 +25,8 @@ const TRIES: u32 = 10;
 const PAUSE: Duration = Duration::from_millis(200);
 
 /// Has `change` made: by the app of this spec if it is open, or else by `apply`
-/// in its store. It is done, and saved, when this answers `Ok`.
+/// in its store. It is done, and saved, when this answers `Ok`, with what the app
+/// says of it: the id of the row, for an [`Edit`](super::Edit).
 ///
 /// # Errors
 ///
@@ -33,8 +34,8 @@ const PAUSE: Duration = Duration::from_millis(200);
 pub fn deliver<T: Serialize>(
     spec: &AppSpec,
     change: &T,
-    apply: impl FnOnce(&Store, &T) -> Result<(), Refusal>,
-) -> Result<(), Refusal> {
+    apply: impl FnOnce(&Store, &T) -> Result<String, Refusal>,
+) -> Result<String, Refusal> {
     if spec.private.is_some() {
         let why = format!("{} is private, and takes no changes yet", spec.name);
         return Err(Refusal::because(Reason::Locked, why));
@@ -47,8 +48,8 @@ pub(super) fn deliver_in<T: Serialize>(
     name: &str,
     folder: &Path,
     change: &T,
-    apply: impl FnOnce(&Store, &T) -> Result<(), Refusal>,
-) -> Result<(), Refusal> {
+    apply: impl FnOnce(&Store, &T) -> Result<String, Refusal>,
+) -> Result<String, Refusal> {
     let line = serde_json::to_string(change).map_err(|why| Refusal::new(why.to_string()))?;
     for _ in 0..TRIES {
         if let Some(answer) = line::ask(name, folder, &line) {
@@ -57,10 +58,10 @@ pub(super) fn deliver_in<T: Serialize>(
         let store = Store::in_folder(folder);
         match store.barred() {
             Some(Barred::InUse) => std::thread::sleep(PAUSE),
-            Some(barred) => return saved(&Kept::ReadOnly(barred)),
+            Some(barred) => return saved(&Kept::ReadOnly(barred), String::new()),
             None => {
-                apply(&store, change)?;
-                return saved(&store.finish());
+                let answer = apply(&store, change)?;
+                return saved(&store.finish(), answer);
             }
         }
     }
@@ -68,9 +69,9 @@ pub(super) fn deliver_in<T: Serialize>(
     Err(Refusal::because(Reason::Unreachable, why))
 }
 
-fn saved(kept: &Kept) -> Result<(), Refusal> {
+fn saved(kept: &Kept, answer: String) -> Result<String, Refusal> {
     match kept {
-        Kept::Saved => Ok(()),
+        Kept::Saved => Ok(answer),
         Kept::Saving => Err(Refusal::new("it is not saved yet")),
         kept => Err(Refusal::new(kept.trouble().unwrap_or_default())),
     }
@@ -121,19 +122,20 @@ impl<T: DeserializeOwned> Changes<T> {
 /// A command that waits. Left without an answer, it hears that nothing was done.
 pub struct Asked {
     line: String,
-    answer: Option<Sender<Result<(), Refusal>>>,
+    answer: Option<Sender<Result<String, Refusal>>>,
 }
 impl Asked {
     /// The change is made, and this is how it was kept: what
     /// [`Document::save_now`](crate::app::store::Document::save_now) says.
-    pub fn made(self, kept: &Kept) {
-        self.reply(saved(kept));
+    /// `answer` is what [`deliver`] gives the command.
+    pub fn made(self, kept: &Kept, answer: impl Into<String>) {
+        self.reply(saved(kept, answer.into()));
     }
     /// The app does not make it.
     pub fn refuse(self, why: &Refusal) {
         self.reply(Err(why.clone()));
     }
-    fn reply(mut self, answer: Result<(), Refusal>) {
+    fn reply(mut self, answer: Result<String, Refusal>) {
         if let Some(waits) = self.answer.take() {
             let _ = waits.send(answer);
         }
@@ -209,32 +211,33 @@ mod line {
         wake();
         let ignored = || Err(Refusal::new("the app let it go"));
         let answer = answer.recv().unwrap_or_else(|_| ignored());
-        let said = match answer {
-            Ok(()) => "ok\n".to_owned(),
-            Err(why) => format!("{why}\n"),
-        };
+        let answer = answer.map_err(|why| why.to_string());
+        let said = serde_json::to_string(&answer).unwrap_or_default() + "\n";
         let _ = (&stream).write_all(said.as_bytes());
         true
     }
 
     /// None if nobody listens.
-    pub fn ask(name: &str, folder: &Path, line: &str) -> Option<Result<(), Refusal>> {
+    pub fn ask(name: &str, folder: &Path, line: &str) -> Option<Result<String, Refusal>> {
         let mut stream = UnixStream::connect(socket(folder)?).ok()?;
         let _ = stream.set_read_timeout(Some(PATIENCE));
         stream.write_all(format!("{line}\n").as_bytes()).ok()?;
         let mut said = String::new();
         let read = BufReader::new(&stream).read_line(&mut said);
-        Some(match said.trim_end() {
-            "ok" => Ok(()),
-            "" => {
-                let why = match read {
-                    Ok(_) => format!("{name} closed before it answered"),
-                    Err(_) => format!("{name} is open but does not answer; it may still do this"),
-                };
-                Err(Refusal::because(Reason::Unreachable, why))
-            }
-            why => Err(Refusal::new(why)),
-        })
+        Some(
+            match serde_json::from_str::<Result<String, String>>(&said) {
+                Ok(answer) => answer.map_err(Refusal::new),
+                Err(_) => {
+                    let why = match read {
+                        Ok(_) => format!("{name} closed before it answered"),
+                        Err(_) => {
+                            format!("{name} is open but does not answer; it may still do this")
+                        }
+                    };
+                    Err(Refusal::because(Reason::Unreachable, why))
+                }
+            },
+        )
     }
 }
 
@@ -249,7 +252,7 @@ mod line {
     pub fn listen(_: &Path, _: Sender<Asked>, _: impl Fn() + Send + 'static) -> Option<Listening> {
         None
     }
-    pub fn ask(_: &str, _: &Path, _: &str) -> Option<Result<(), Refusal>> {
+    pub fn ask(_: &str, _: &Path, _: &str) -> Option<Result<String, Refusal>> {
         None
     }
 }

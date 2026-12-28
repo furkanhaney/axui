@@ -52,7 +52,7 @@ impl Verb {
 pub(super) const LIST: &str = "list";
 pub(super) const SHOW: &str = "show";
 /// What can be done with a thing. Those after the first two change it, or move
-/// it in and out, and are not there yet.
+/// it in and out; the last two are not there yet.
 pub(super) const THING_VERBS: [&str; 8] = [
     LIST, SHOW, "add", "set", "remove", "restore", "import", "export",
 ];
@@ -79,7 +79,7 @@ pub(super) const REFUSED_VERBS: [(&str, &str); 17] = [
 ];
 
 /// Names of fields nobody may use, each with the one that says it here.
-pub(super) const REFUSED_FIELDS: [(&str, &str); 12] = [
+pub(super) const REFUSED_FIELDS: [(&str, &str); 19] = [
     ("day", "date"),
     ("on", "date"),
     ("when", "date"),
@@ -92,6 +92,13 @@ pub(super) const REFUSED_FIELDS: [(&str, &str); 12] = [
     ("tel", "phone"),
     ("desc", "about"),
     ("description", "about"),
+    ("bytes", "size"),
+    ("timestamp", "time"),
+    ("duration", "seconds"),
+    ("type", "kind"),
+    ("directory", "folder"),
+    ("dir", "folder"),
+    ("why", "reason"),
 ];
 
 /// The options Axui answers itself. No field may be called one of these.

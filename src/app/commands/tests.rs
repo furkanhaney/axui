@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::store::Store;
 
 const PEOPLE: Thing = Thing {
     name: "people",
@@ -27,6 +28,7 @@ const PEOPLE: Thing = Thing {
             row("3", "Cy", Some(7), "home", true),
         ])
     },
+    edits: &[],
 };
 const CHECK: Action = Action {
     verb: Verb::Check,
@@ -59,6 +61,7 @@ fn book() -> AppSpec {
             name: "book",
             things: &[PEOPLE],
             actions: &[CHECK],
+            edit: no_edits,
         },
         ..AppSpec::default()
     }
@@ -158,8 +161,8 @@ fn show_has_the_details_a_list_leaves_out() {
 #[test]
 fn a_command_written_wrong_says_what_is_right() {
     assert!(wrong("book people ls").contains("ls is called list"));
-    assert!(wrong("book people delete 1").contains("only be read"));
-    assert!(wrong("book people add").contains("only be read"));
+    assert!(wrong("book people delete 1").contains("it has list, show"));
+    assert!(wrong("book people add").contains("it has list, show"));
     assert!(wrong("book people dance").contains("no verb dance"));
     assert!(wrong("book persons list").contains("it has people, check"));
     assert!(wrong("nowhere people list").contains("host apps list"));
@@ -349,9 +352,12 @@ impl crate::app::store::Written for Sum {
         text.parse().map(Self).map_err(damaged)
     }
 }
-fn add(store: &crate::app::store::Store, more: &i64) -> Result<(), Refusal> {
+fn add(store: &crate::app::store::Store, more: &i64) -> Result<String, Refusal> {
     store.document::<Sum>("sum").edit(|sum| sum.0 += more);
-    Ok(())
+    Ok(sum_id())
+}
+fn sum_id() -> String {
+    "sum".to_owned()
 }
 fn sum(folder: &std::path::Path) -> String {
     std::fs::read_to_string(folder.join("sum")).unwrap_or_default()
@@ -361,7 +367,7 @@ fn sum(folder: &std::path::Path) -> String {
 fn a_change_is_saved_while_the_app_is_closed() {
     let dir = tempfile::tempdir().expect("a folder");
     for _ in 0..2 {
-        assert_eq!(change::deliver_in("Sum", dir.path(), &3, add), Ok(()));
+        assert_eq!(change::deliver_in("Sum", dir.path(), &3, add), Ok(sum_id()));
     }
     assert_eq!(sum(dir.path()), "6");
     let no = |_: &_, _: &i64| Err(Refusal::new("too much"));
@@ -375,7 +381,6 @@ fn a_change_is_saved_while_the_app_is_closed() {
 #[cfg(unix)]
 #[test]
 fn an_open_app_makes_the_change_itself() {
-    use crate::app::store::Store;
     if std::env::var_os("XDG_RUNTIME_DIR").is_none() {
         return;
     }
@@ -398,8 +403,8 @@ fn an_open_app_makes_the_change_itself() {
     wakes.recv().expect("woken");
     let (more, asked) = changes.take().expect("a change");
     document.edit(|sum| sum.0 += more);
-    asked.made(&document.save_now());
-    assert_eq!(done.join().expect("an answer"), Ok(()));
+    asked.made(&document.save_now(), "row 1");
+    assert_eq!(done.join().expect("an answer"), Ok("row 1".to_owned()));
     assert_eq!(sum(&folder), "4");
 
     // One the app does not make, one it cannot read and one it lets go.
@@ -423,6 +428,120 @@ fn an_open_app_makes_the_change_itself() {
     let deaf = change::deliver_in("Sum", &folder, &7, untouched);
     assert_eq!(deaf.expect_err("unreachable").reason, Reason::Unreachable);
     drop((document, store));
-    assert_eq!(change::deliver_in("Sum", &folder, &7, add), Ok(()));
+    assert_eq!(change::deliver_in("Sum", &folder, &7, add), Ok(sum_id()));
     assert_eq!(sum(&folder), "11");
+}
+
+/// A shelf of books in a folder of its own: one line each, `!` before one that is
+/// archived.
+#[derive(Default, Clone)]
+struct Shelf(Vec<(String, bool)>);
+impl crate::app::store::Written for Shelf {
+    fn written(&self) -> Vec<u8> {
+        serde_json::to_vec(&self.0).unwrap_or_default()
+    }
+    fn read(bytes: &[u8]) -> Result<Self, crate::app::store::Unread> {
+        let damaged = |why: serde_json::Error| crate::app::store::Unread::Damaged(why.to_string());
+        serde_json::from_slice(bytes).map(Self).map_err(damaged)
+    }
+}
+fn shelve(store: &Store, edit: &Edit) -> Result<String, Refusal> {
+    let mut shelf = store.document::<Shelf>("shelf");
+    let mut books = shelf.get().clone();
+    let place = |id: &String| id.parse::<usize>().unwrap_or_default();
+    let id = match &edit.does {
+        Does::Add(given) => {
+            books
+                .0
+                .push((given.text("title").unwrap_or_default().to_owned(), false));
+            (books.0.len() - 1).to_string()
+        }
+        Does::Set(id, given) => {
+            given.put("title", &mut books.0[place(id)].0);
+            id.clone()
+        }
+        Does::Remove(id) | Does::Restore(id) => {
+            books.0[place(id)].1 = matches!(edit.does, Does::Remove(_));
+            id.clone()
+        }
+    };
+    shelf.set(books);
+    Ok(id)
+}
+
+#[test]
+fn a_thing_is_changed_one_row_at_a_time() {
+    fn spec() -> AppSpec {
+        const BOOKS: Thing = Thing {
+            name: "books",
+            about: "on the shelf",
+            fields: &[
+                Field::new("title", Kind::Text, "its title").needed(),
+                Field::new("archived", Kind::YesNo, "put away").fixed(),
+            ],
+            rows: || {
+                let shelf = Store::of(&spec()).document::<Shelf>("shelf").get().clone();
+                let row = |(i, (title, archived)): (usize, (String, bool))| {
+                    Row::new(i.to_string(), [title.into(), archived.into()])
+                };
+                Ok(shelf.0.into_iter().enumerate().map(row).collect())
+            },
+            edits: &[
+                Editing::Add,
+                Editing::Set,
+                Editing::Remove,
+                Editing::Restore,
+            ],
+        };
+        AppSpec {
+            name: "Shelf",
+            app_id: "org.rasat.test.Shelf",
+            commands: Commands {
+                name: "shelf",
+                things: &[BOOKS],
+                actions: &[],
+                edit: shelve,
+            },
+            ..AppSpec::default()
+        }
+    }
+    let _folders = crate::testing::Folders::new();
+    assert_eq!(faults(&[spec()]), Vec::<String>::new());
+    let ask = |line: &str| answer("shelf", &spec(), &words(line));
+    let row = |line: &str| {
+        let reply = ask(&format!("{line} --json"));
+        assert_eq!(reply.code, 0, "{reply:?}");
+        let read: serde_json::Value = serde_json::from_str(&reply.out).expect("JSON");
+        let row = &read["rows"][0];
+        format!("{} {} {}", row["id"], row["title"], row["archived"])
+    };
+    assert_eq!(
+        row("books add --title Emma --dry-run"),
+        "\"new\" \"Emma\" null"
+    );
+    assert_eq!(ask("books list").err, "nothing found\n");
+    assert_eq!(row("books add --title Emma"), "\"0\" \"Emma\" false");
+    assert_eq!(
+        row("books set 0 --title Dune --dry-run"),
+        "\"0\" \"Dune\" false"
+    );
+    assert_eq!(row("books show 0"), "\"0\" \"Emma\" false");
+    assert_eq!(row("books set 0 --title Dune"), "\"0\" \"Dune\" false");
+    assert_eq!(row("books remove 0"), "\"0\" \"Dune\" true");
+    assert_eq!(row("books restore 0"), "\"0\" \"Dune\" false");
+
+    let err = |line: &str| ask(line).err;
+    assert!(err("books add").contains("--title: this is needed"));
+    let empty = ["books", "set", "0", "--title", ""].map(str::to_owned);
+    assert!(answer("shelf", &spec(), &empty)
+        .err
+        .contains("--title: this is needed"));
+    assert!(err("books add --title A --archived yes").contains("nothing here is called"));
+    assert!(err("books set 0").contains("--field value"));
+    assert!(err("books set").contains("set <id>"));
+    assert!(err("books remove 7").contains("no 7 in books"));
+    assert!(err("books remove 0 --title A").contains("nothing here is called"));
+    assert!(err("books delete 0").contains("delete is called remove"));
+    let help = ask("books --help").out;
+    assert!(help.contains("books set <id> --field value") && help.contains("itself: archived"));
 }

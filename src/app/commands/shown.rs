@@ -1,6 +1,6 @@
 //! How an answer looks: to a person, and as JSON.
 use super::words::{LIST, OPTIONS, SHOW};
-use super::{Action, Field, Kind, Refusal, Row, Value};
+use super::{Action, Editing, Field, Kind, Refusal, Row, Value};
 use crate::app::runtime::AppSpec;
 
 /// What a command came to.
@@ -250,7 +250,7 @@ fn field_rows(fields: &[Field], dashes: &str) -> Vec<(String, String)> {
 pub(super) fn app_help(line: &str, spec: &AppSpec) -> String {
     let mut out = format!("{}: {}\n", spec.name, spec.about);
     if !spec.commands.things.is_empty() {
-        out.push_str(&format!("\nUsage: {line} <thing> {LIST}|{SHOW} [--help]\n"));
+        out.push_str(&format!("\nUsage: {line} <thing> <verb> [--help]\n"));
     }
     if !spec.commands.actions.is_empty() {
         out.push_str(&format!("\nUsage: {line} <action> [--help]\n"));
@@ -268,14 +268,30 @@ pub(super) fn app_help(line: &str, spec: &AppSpec) -> String {
     out
 }
 
-pub(super) fn thing_help(line: &str, about: &str, fields: &[Field]) -> String {
-    let usage = [
+pub(super) fn thing_help(line: &str, about: &str, fields: &[Field], edits: &[Editing]) -> String {
+    let mut usage = vec![
         format!("{line} {LIST} [options]"),
         format!("{line} {SHOW} <id>"),
     ];
+    usage.extend(edits.iter().map(|edit| match edit {
+        Editing::Add => format!("{line} add --field value ..."),
+        Editing::Set => format!("{line} set <id> --field value ..."),
+        Editing::Remove | Editing::Restore => format!("{line} {} <id>", edit.word()),
+    }));
     let mut out = format!("{line}: {about}\n\nUsage: {}\n", usage.join("\n       "));
     out.push_str(&section("Fields", &field_rows(fields, "")));
-    out.push_str(&options(&["where", "match", "sort", "limit", "json"]));
+    if !edits.is_empty() && fields.iter().any(|field| field.fixed) {
+        let fixed = fields.iter().filter(|field| field.fixed);
+        let fixed: Vec<&str> = fixed.map(|field| field.name).collect();
+        out.push_str(&format!(
+            "\nThe app sets these itself: {}\n",
+            fixed.join(", ")
+        ));
+    }
+    out.push_str(&options(match edits.is_empty() {
+        true => &["where", "match", "sort", "limit", "json"],
+        false => &["where", "match", "sort", "limit", "dry-run", "json"],
+    }));
     out
 }
 

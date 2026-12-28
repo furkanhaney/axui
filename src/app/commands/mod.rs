@@ -9,6 +9,7 @@
 //! ```text
 //! <app> <thing> list [--where FIELD=VALUE] [--match TEXT] [--sort FIELD] [--limit N]
 //! <app> <thing> show <id>
+//! <app> <thing> add --field value …       and set <id>, remove <id>, restore <id>
 //! <app> <action> [--field value]
 //! ```
 //!
@@ -23,8 +24,13 @@
 //! cannot make up another.
 //!
 //! A command that changes something [`deliver`]s it, to the app if it is open.
-//! Things can only be listed and shown so far; an [`Action`] can change them.
+//! A thing that says so in [`Thing::edits`] is also changed one row at a time, with
+//! `add`, `set`, `remove` and `restore`. Each reaches the app as an [`Edit`]: closed,
+//! through [`Commands::edit`]; open, from its [`Changes`]. Both call one function on
+//! the app's model.
 use super::runtime::AppSpec;
+use super::store::Store;
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 mod asked;
@@ -50,6 +56,18 @@ pub struct Commands {
     pub name: &'static str,
     pub things: &'static [Thing],
     pub actions: &'static [Action],
+    /// Makes a change to one of [`Self::things`] in the app's store, and answers
+    /// with the id of its row. [`no_edits`] if none can be changed.
+    pub edit: fn(&Store, &Edit) -> Result<String, Refusal>,
+}
+
+/// For [`Commands::edit`], where nothing can be changed.
+///
+/// # Errors
+///
+/// Always.
+pub fn no_edits(_: &Store, _: &Edit) -> Result<String, Refusal> {
+    Err(Refusal::new("nothing here can be changed"))
 }
 
 impl Commands {
@@ -57,6 +75,7 @@ impl Commands {
         name: "",
         things: &[],
         actions: &[],
+        edit: no_edits,
     };
     #[must_use]
     pub const fn is_empty(&self) -> bool {
@@ -74,6 +93,46 @@ pub struct Thing {
     pub fields: &'static [Field],
     /// All of them, in the order the app would show them.
     pub rows: fn() -> Result<Vec<Row>, Refusal>,
+    /// How it can be changed.
+    pub edits: &'static [Editing],
+}
+
+/// How a row can be changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Editing {
+    Add,
+    Set,
+    /// Only where the row can be brought back, by [`Editing::Restore`] or in the
+    /// window; or where the app has always let go of it for good.
+    Remove,
+    Restore,
+}
+impl Editing {
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
+            Self::Add => "add",
+            Self::Set => "set",
+            Self::Remove => "remove",
+            Self::Restore => "restore",
+        }
+    }
+}
+
+/// One change to one row, already checked against the thing's fields.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Edit {
+    /// The [`Thing::name`].
+    pub thing: String,
+    pub does: Does,
+}
+
+/// What an [`Edit`] does. The texts are ids of rows that are there.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Does {
+    Add(Given),
+    Set(String, Given),
+    Remove(String),
+    Restore(String),
 }
 
 /// Something the app does.
@@ -99,6 +158,7 @@ pub struct Field {
     pub(crate) help: &'static str,
     pub(crate) needed: bool,
     pub(crate) detail: bool,
+    pub(crate) fixed: bool,
 }
 
 impl Field {
@@ -110,13 +170,22 @@ impl Field {
             help,
             needed: false,
             detail: false,
+            fixed: false,
         }
     }
-    /// An action does not start without it.
+    /// An action does not start without it, and no row is without it.
     #[must_use]
     pub const fn needed(self) -> Self {
         Self {
             needed: true,
+            ..self
+        }
+    }
+    /// The app works it out, so `add` and `set` do not take it.
+    #[must_use]
+    pub const fn fixed(self) -> Self {
+        Self {
+            fixed: true,
             ..self
         }
     }
@@ -144,7 +213,7 @@ pub enum Kind {
 }
 
 /// A value, or none.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Value {
     None,
     Text(String),
@@ -209,13 +278,23 @@ impl Row {
     }
 }
 
-/// What an action was told, already checked against its fields.
-#[derive(Debug, Default)]
+/// What a command was told, already checked against the fields.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Given {
-    values: Vec<(&'static str, Value)>,
+    values: Vec<(String, Value)>,
+    #[serde(skip)]
     dry: bool,
 }
 impl Given {
+    /// These values, for a test of what an app does with them.
+    #[must_use]
+    pub fn of(values: &[(&str, Value)]) -> Self {
+        let value = |(name, value): &(&str, Value)| ((*name).to_owned(), value.clone());
+        Self {
+            values: values.iter().map(value).collect(),
+            dry: false,
+        }
+    }
     /// Answer with what would change, and change nothing.
     #[must_use]
     pub const fn dry(&self) -> bool {
@@ -226,8 +305,21 @@ impl Given {
     pub fn progress(&self, text: &str) {
         eprintln!("{text}");
     }
+    /// Puts the text for `name` in `text`, if there is one: nothing, if it was
+    /// given as nothing.
+    pub fn put(&self, name: &str, text: &mut String) {
+        if self.has(name) {
+            self.text(name).unwrap_or_default().clone_into(text);
+        }
+    }
+    /// Whether `name` was given. It may have been given as nothing, `--name ""`,
+    /// which empties it.
+    #[must_use]
+    pub fn has(&self, name: &str) -> bool {
+        self.value(name).is_some()
+    }
     fn value(&self, name: &str) -> Option<&Value> {
-        let found = self.values.iter().find(|(field, _)| *field == name);
+        let found = self.values.iter().find(|(field, _)| field == name);
         found.map(|(_, value)| value)
     }
     /// A text or a choice.

@@ -1,7 +1,10 @@
 //! Reads a command and has it answered.
 use super::shown::{self, Reply, Said};
 use super::words::{self, instead, LIST, REFUSED_VERBS, SHOW, THING_VERBS};
-use super::{is_verb, Action, Commands, Field, Given, Kind, Reason, Refusal, Row, Thing, Value};
+use super::{
+    deliver, is_verb, Action, Commands, Does, Edit, Editing, Field, Given, Kind, Reason, Refusal,
+    Row, Thing, Value,
+};
 use crate::app::runtime::AppSpec;
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -47,6 +50,7 @@ fn apps(program: &str, specs: &[AppSpec], args: &[String]) -> Result<Said, Refus
             name,
             things,
             actions,
+            ..
         } = spec.commands;
         let things: Vec<&str> = things.iter().map(|thing| thing.name).collect();
         let actions: Vec<&str> = actions.iter().map(|action| action.verb.word()).collect();
@@ -60,7 +64,7 @@ fn apps(program: &str, specs: &[AppSpec], args: &[String]) -> Result<Said, Refus
     }
     rows.sort_by(|a, b| a.id.cmp(&b.id));
     let about = "the apps that answer commands";
-    of_thing(&line, APPS, about, APP_FIELDS, args, || Ok(rows))
+    of_thing(&line, APPS, about, APP_FIELDS, &[], args, || Ok(rows))
 }
 
 /// Answers a command to this app. `line` is what comes before `args`.
@@ -101,8 +105,15 @@ fn said(line: &str, spec: &AppSpec, args: &[String]) -> Result<Said, Refusal> {
             about,
             fields,
             rows,
+            edits,
         } = *thing;
-        return of_thing(&line, name, about, fields, &args[1..], rows);
+        let editing = args
+            .get(1)
+            .and_then(|verb| edits.iter().find(|edit| edit.word() == verb));
+        return match editing {
+            Some(editing) if !asks_help(args) => of_edit(&line, spec, thing, *editing, &args[2..]),
+            _ => of_thing(&line, name, about, fields, edits, &args[1..], rows),
+        };
     }
     if let Some(action) = commands.actions.iter().find(|act| act.verb.word() == first) {
         may(spec, args)?;
@@ -136,12 +147,13 @@ fn of_thing(
     name: &str,
     about: &str,
     fields: &'static [Field],
+    edits: &'static [Editing],
     args: &[String],
     rows: impl FnOnce() -> Result<Vec<Row>, Refusal>,
 ) -> Result<Said, Refusal> {
     let verb = args.first().map(String::as_str);
     if verb.is_none() || asks_help(args) {
-        return Ok(Said::Help(shown::thing_help(line, about, fields)));
+        return Ok(Said::Help(shown::thing_help(line, about, fields, edits)));
     }
     let verb = verb.unwrap_or_default();
     match verb {
@@ -177,49 +189,110 @@ fn of_thing(
             Ok(Said::One(fields, row.ok_or_else(why)?))
         }
         _ => {
-            let word = instead(&REFUSED_VERBS, verb);
-            Err(wrong(match word {
-                Some(yes) if yes == LIST || yes == SHOW => {
-                    format!("{verb} is called {yes}: {line} {yes}")
+            let mut has = vec![LIST, SHOW];
+            has.extend(edits.iter().map(|edit| edit.word()));
+            let all = has.join(", ");
+            Err(wrong(match instead(&REFUSED_VERBS, verb) {
+                Some(yes) if has.contains(&yes) => format!("{verb} is called {yes}: {line} {yes}"),
+                None if !THING_VERBS.contains(&verb) => {
+                    format!("{name} has no verb {verb}; it has {all}")
                 }
-                _ if word.is_some() || THING_VERBS.contains(&verb) => {
-                    format!("{name} can only be read so far: {LIST} or {SHOW}")
-                }
-                _ => format!("{name} has no verb {verb}; it has {LIST} and {SHOW}"),
+                _ => format!("{name} cannot be changed so; it has {all}"),
             }))
         }
     }
+}
+
+/// Changes one row, and answers with it: as it now is, or as it was if it is gone.
+fn of_edit(
+    line: &str,
+    spec: &AppSpec,
+    thing: &Thing,
+    editing: Editing,
+    args: &[String],
+) -> Result<Said, Refusal> {
+    let Thing {
+        name, fields, rows, ..
+    } = *thing;
+    let word = editing.word();
+    let (id, rest) = match (editing, args.first()) {
+        (Editing::Add, _) => (None, args),
+        (_, Some(id)) if !id.starts_with("--") => (Some(id), &args[1..]),
+        _ => return Err(wrong(format!("write {line} {word} <id>"))),
+    };
+    let takes: Vec<&Field> = match editing {
+        Editing::Add | Editing::Set => fields.iter().filter(|field| !field.fixed).collect(),
+        Editing::Remove | Editing::Restore => Vec::new(),
+    };
+    let given = told(line, &takes, true, rest)?;
+    for field in takes.iter().filter(|field| field.needed) {
+        let empty = given
+            .value(field.name)
+            .is_some_and(|value| *value == Value::None);
+        if empty || (id.is_none() && !given.has(field.name)) {
+            return Err(Refusal::of(field.name, "this is needed"));
+        }
+    }
+    if editing == Editing::Set && given.values.is_empty() {
+        return Err(wrong(format!("write {line} {word} <id> --field value")));
+    }
+    let before = match id {
+        None => None,
+        Some(id) => {
+            let row = checked(name, fields, rows()?)?
+                .into_iter()
+                .find(|row| row.id == *id);
+            let why = || Refusal::new(format!("no {id} in {name}; see {line} {LIST}"));
+            Some(row.ok_or_else(why)?)
+        }
+    };
+    if given.dry {
+        let blank = || Row::new("new", vec![Value::None; fields.len()]);
+        let mut row = before.unwrap_or_else(blank);
+        for (field, value) in fields.iter().zip(&mut row.values) {
+            if let Some(given) = given.value(field.name) {
+                value.clone_from(given);
+            }
+        }
+        return Ok(Said::One(fields, row));
+    }
+    let id = id.cloned().unwrap_or_default();
+    let edit = Edit {
+        thing: name.to_owned(),
+        does: match editing {
+            Editing::Add => Does::Add(given),
+            Editing::Set => Does::Set(id, given),
+            Editing::Remove => Does::Remove(id),
+            Editing::Restore => Does::Restore(id),
+        },
+    };
+    let id = deliver(spec, &edit, spec.commands.edit)?;
+    let after = checked(name, fields, rows()?)?
+        .into_iter()
+        .find(|row| row.id == id);
+    let lost = || {
+        Refusal::new(format!(
+            "a fault in the app: {id} is not in {name} afterwards"
+        ))
+    };
+    after
+        .or(before)
+        .ok_or_else(lost)
+        .map(|row| Said::One(fields, row))
 }
 
 fn of_action(line: &str, action: &Action, args: &[String]) -> Result<Said, Refusal> {
     if asks_help(args) {
         return Ok(Said::Help(shown::action_help(line, action)));
     }
-    let mut given = Given::default();
-    let mut words = args.iter();
-    while let Some(word) = words.next() {
-        if word == "--json" {
-            continue;
-        }
-        if word == "--dry-run" && action.changes {
-            given.dry = true;
-            continue;
-        }
-        let named = |field: &&Field| word.strip_prefix("--") == Some(field.name);
-        let Some(field) = action.takes.iter().find(named) else {
-            return Err(wrong(format!(
-                "nothing here is called {word}; see {line} --help"
-            )));
-        };
-        if given.value(field.name).is_some() {
-            return Err(Refusal::of(field.name, "given twice"));
-        }
-        let text = words
-            .next()
-            .ok_or_else(|| Refusal::of(field.name, "its value is missing"))?;
-        given.values.push((field.name, read(field, text)?));
-    }
-    let missing = |field: &&Field| field.needed && given.value(field.name).is_none();
+    let takes: Vec<&Field> = action.takes.iter().collect();
+    let given = told(line, &takes, action.changes, args)?;
+    let missing = |field: &&Field| {
+        field.needed
+            && given
+                .value(field.name)
+                .is_none_or(|value| *value == Value::None)
+    };
     if let Some(field) = action.takes.iter().find(missing) {
         return Err(Refusal::of(field.name, "this is needed"));
     }
@@ -233,9 +306,43 @@ fn of_action(line: &str, action: &Action, args: &[String]) -> Result<Said, Refus
     })
 }
 
-/// A value as it is written on a command line.
+/// The fields that `args` give values to.
+fn told(line: &str, takes: &[&Field], changes: bool, args: &[String]) -> Result<Given, Refusal> {
+    let mut given = Given::default();
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        if word == "--json" {
+            continue;
+        }
+        if word == "--dry-run" && changes {
+            given.dry = true;
+            continue;
+        }
+        let name = word.strip_prefix("--").unwrap_or_default();
+        let Some(field) = takes.iter().find(|field| field.name == name) else {
+            let known = instead(&words::REFUSED_FIELDS, name)
+                .filter(|yes| takes.iter().any(|field| field.name == *yes));
+            return Err(wrong(match known {
+                Some(yes) => format!("{word} is called --{yes}"),
+                None => format!("nothing here is called {word}; see {line} --help"),
+            }));
+        };
+        if given.has(field.name) {
+            return Err(Refusal::of(field.name, "given twice"));
+        }
+        let missing = || Refusal::of(field.name, "its value is missing");
+        let value = read(field, words.next().ok_or_else(missing)?)?;
+        given.values.push((field.name.to_owned(), value));
+    }
+    Ok(given)
+}
+
+/// A value as it is written on a command line. An empty one is none.
 fn read(field: &Field, text: &str) -> Result<Value, Refusal> {
     let no = |what: &str| Refusal::of(field.name, format!("{text:?} is not {what}"));
+    if text.is_empty() {
+        return Ok(Value::None);
+    }
     match field.kind {
         Kind::Text => Ok(text.into()),
         Kind::Whole => text
@@ -376,7 +483,7 @@ fn only(fields: &[Field], text: &str) -> Result<(Place, Value, bool), Refusal> {
     };
     let place = place(fields, "where", name)?;
     let value = match place {
-        _ if value.is_empty() => Value::None,
+        None if value.is_empty() => Value::None,
         None => value.into(),
         Some(i) => read(&fields[i], value)
             .map_err(|no| Refusal::of("where", format!("{name}: {}", no.why)))?,

@@ -30,6 +30,9 @@ use winit::window::{CursorIcon, Fullscreen, Icon, ImePurpose, Window, WindowAttr
 /// The least time between two frames nothing but the page asked for. There is
 /// no display to wait for here, so this is what paces an animation.
 const FRAME: Duration = Duration::from_millis(16);
+/// How long a page that was woken waits for the system to want a frame. Wayland
+/// wants none of a window that is covered or on another workspace.
+const UNSEEN: Duration = Duration::from_millis(500);
 /// Prints how long each frame took, for measuring.
 const TIMES: &str = "AXUI_OWN_TIMES";
 
@@ -67,6 +70,8 @@ struct Running<A, B> {
     proxy: EventLoopProxy<Told>,
     mods: ModifiersState,
     next: Option<Instant>,
+    /// Since when it is to run the page for something other than input.
+    woken: Option<Instant>,
     /// The field an input method is on for.
     typing: Option<Typing>,
     /// What assistive technology knows of the page.
@@ -136,6 +141,7 @@ pub fn run<A: App + 'static>(
         proxy,
         mods: ModifiersState::empty(),
         next: None,
+        woken: None,
         typing: None,
         known: Known::default(),
         times: std::env::var_os(TIMES).is_some(),
@@ -284,10 +290,13 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
             .settled(pixels, screen, now, |core| shell.frame(core, app))
     }
 
-    fn frame(&mut self, events: &ActiveEventLoop) {
+    /// Runs the page. `seen` is false for a window that the system shows nobody:
+    /// it gets no frames, but work that finished must still reach the page.
+    fn frame(&mut self, events: &ActiveEventLoop, seen: bool) {
         if self.app.is_none() {
             return;
         }
+        self.woken = None;
         let start = Instant::now();
         if let Some(at) = self.hover {
             self.core.with(|s| s.push(Event::Moved(at)));
@@ -310,7 +319,10 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
         });
         let count = items.len();
         let Some(view) = &mut self.view else { return };
-        let areas = view.draw(items);
+        let areas = match seen {
+            true => view.draw(items),
+            false => Vec::new(),
+        };
         self.core.with(|s| {
             if s.heard_out {
                 view.tell(|| self.known.news(s, &self.title));
@@ -333,11 +345,13 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> Running<A, B> {
                 areas.len(),
             );
         }
-        self.take_shot(events);
+        if seen {
+            self.take_shot(events);
+        }
         self.obey(&output);
         self.follow(output.typing);
         let waiting = self.core.with(|s| s.waiting());
-        if waiting || output.unsettled {
+        if waiting || output.unsettled || !seen {
             self.redraw();
         }
         self.next = output.again.map(|delay| start + delay.max(FRAME));
@@ -596,7 +610,7 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
             view.pass_on(&event);
         }
         match event {
-            WindowEvent::RedrawRequested => self.frame(events),
+            WindowEvent::RedrawRequested => self.frame(events, true),
             WindowEvent::CloseRequested => {
                 if self.may_close() {
                     events.exit();
@@ -670,18 +684,23 @@ impl<A: App, B: FnOnce(&Host<'_>, Harness, Vec<OsString>) -> A> ApplicationHandl
                 ActionRequested(ask) => s.ask(ask),
             });
         }
+        self.woken.get_or_insert_with(Instant::now);
         self.redraw();
     }
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        if self.woken.is_some_and(|since| since.elapsed() >= UNSEEN) {
+            self.frame(events, false);
+        }
+        let unseen = self.woken.map(|since| since + UNSEEN);
         let flow = match self.next {
             Some(next) if next <= Instant::now() => {
                 self.next = None;
                 self.redraw();
-                ControlFlow::Wait
+                unseen.map_or(ControlFlow::Wait, ControlFlow::WaitUntil)
             }
-            Some(next) => ControlFlow::WaitUntil(next),
-            None => ControlFlow::Wait,
+            Some(next) => ControlFlow::WaitUntil(unseen.map_or(next, |at| at.min(next))),
+            None => unseen.map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
         };
         events.set_control_flow(flow);
     }
