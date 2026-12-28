@@ -22,6 +22,7 @@
 #[cfg(feature = "egui")]
 pub mod hosting;
 
+use crate::app::commands::{self, Commands};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -185,6 +186,9 @@ pub struct AppSpec {
     /// The app's CLI verbs, each run without a window; see [`CliVerb`].
     /// Empty (the default) means the app has none and nothing changes.
     pub verbs: &'static [CliVerb],
+    /// What the app answers from the command line; see
+    /// [`commands`](crate::app::commands). New commands go here, not in `verbs`.
+    pub commands: Commands,
     /// What a positional argument is, if the app takes one; see
     /// [`Positional`]. With `None` (the default) a positional is refused.
     pub positional: Positional,
@@ -224,6 +228,7 @@ impl Default for AppSpec {
             host_palettes: None,
             flags: &[],
             verbs: &[],
+            commands: Commands::NONE,
             positional: Positional::None,
             renderer: Renderer::Glow,
             keeps: Folder::Own,
@@ -415,6 +420,15 @@ pub fn help(spec: &AppSpec, program: &str) -> String {
             .map(|verb| (verb.name, verb.help))
             .collect();
         section(&mut out, "Verbs (act and exit; no window opens)", &rows);
+    }
+    if !spec.commands.is_empty() {
+        let things = spec.commands.things.iter();
+        let things = things.map(|thing| (format!("{} list", thing.name), thing.about.to_owned()));
+        let actions = spec.commands.actions.iter();
+        let actions = actions.map(|act| (act.verb.word().to_owned(), act.about.to_owned()));
+        let rows: Vec<(String, String)> = things.chain(actions).collect();
+        let title = "Commands (no window opens; --help after one says more)";
+        out.push_str(&commands::help_section(title, &rows));
     }
     section(&mut out, "Runner seams (every kit app)", &RUNNER_SEAMS);
     section(
@@ -739,6 +753,13 @@ pub(crate) fn answered(spec: &AppSpec) -> Result<Option<Vec<OsString>>, String> 
     let program = program_name();
     let argv: Vec<OsString> = std::env::args_os().skip(1).collect();
     let name = spec.name;
+    let words: Vec<String> = argv
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    if let Some(reply) = commands::own(&program, spec, &words) {
+        reply.finish();
+    }
     match seam(spec, &argv) {
         Seam::DumpSchema(text) => print!("{text}"),
         Seam::Help => print!("{}", help(spec, &program)),
@@ -905,7 +926,7 @@ struct FrameClock {
 /// The binary's file name for the usage line and the refusals: `text`, not
 /// `/usr/local/bin/text`; `app` when the OS gave nothing.
 #[cfg(not(target_arch = "wasm32"))]
-fn program_name() -> String {
+pub fn program_name() -> String {
     std::env::args_os()
         .next()
         .and_then(|argv0| {

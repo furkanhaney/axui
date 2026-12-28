@@ -46,6 +46,7 @@ const SPEC: AppSpec = AppSpec {
     host_palettes: None,
     flags: &[],
     verbs: &[],
+    commands: crate::app::commands::Commands::NONE,
     positional: crate::app::runtime::Positional::None,
     renderer: crate::app::runtime::Renderer::Glow,
     keeps: Folder::Own,

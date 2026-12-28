@@ -1,0 +1,398 @@
+//! Reads a command and has it answered.
+use super::shown::{self, Reply, Said};
+use super::words::{self, instead, LIST, REFUSED_VERBS, SHOW, THING_VERBS};
+use super::{is_verb, Action, Commands, Field, Given, Kind, Reason, Refusal, Row, Thing, Value};
+use crate::app::runtime::AppSpec;
+use std::cmp::Ordering;
+use std::collections::HashSet;
+
+/// The thing a host itself has: the apps that answer commands.
+pub(super) const APPS: &str = "apps";
+const APP_FIELDS: &[Field] = &[
+    Field::new("name", Kind::Text, "what its window is called"),
+    Field::new("things", Kind::Text, "the things it holds"),
+    Field::new("actions", Kind::Text, "what else it does"),
+    Field::new("about", Kind::Text, "what the app is").detail(),
+];
+
+fn wrong(why: impl Into<String>) -> Refusal {
+    Refusal::because(Reason::Wrong, why)
+}
+
+/// Answers a command to a host with these apps, the first of `args` naming one.
+/// `program` is how the host is started. `None` when `args` ask for no command,
+/// such as when there are none.
+#[must_use]
+pub fn among(program: &str, specs: &[AppSpec], args: &[String]) -> Option<Reply> {
+    let first = args.first().filter(|word| !word.starts_with('-'))?;
+    if first == APPS {
+        let said = apps(program, specs, &args[1..]);
+        return Some(shown::reply(said, args));
+    }
+    let named = |spec: &&AppSpec| !spec.commands.is_empty() && spec.commands.name == first;
+    Some(match specs.iter().find(named) {
+        Some(spec) => answer(&format!("{program} {first}"), spec, &args[1..]),
+        None => {
+            let why = format!("no app called {first} answers commands; see {program} {APPS} list");
+            shown::reply(Err(wrong(why)), args)
+        }
+    })
+}
+
+fn apps(program: &str, specs: &[AppSpec], args: &[String]) -> Result<Said, Refusal> {
+    let line = format!("{program} {APPS}");
+    let mut rows: Vec<Row> = Vec::new();
+    for spec in specs.iter().filter(|spec| !spec.commands.is_empty()) {
+        let Commands {
+            name,
+            things,
+            actions,
+        } = spec.commands;
+        let things: Vec<&str> = things.iter().map(|thing| thing.name).collect();
+        let actions: Vec<&str> = actions.iter().map(|action| action.verb.word()).collect();
+        let values: [Value; 4] = [
+            spec.name.into(),
+            things.join(" ").into(),
+            actions.join(" ").into(),
+            spec.about.into(),
+        ];
+        rows.push(Row::new(name, values));
+    }
+    rows.sort_by(|a, b| a.id.cmp(&b.id));
+    let about = "the apps that answer commands";
+    of_thing(&line, APPS, about, APP_FIELDS, args, || Ok(rows))
+}
+
+/// Answers a command to this app. `line` is what comes before `args`.
+#[must_use]
+pub fn answer(line: &str, spec: &AppSpec, args: &[String]) -> Reply {
+    shown::reply(said(line, spec, args), args)
+}
+
+/// Answers `args` if they are a command to the app itself, rather than a file to
+/// open in its window.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn own(program: &str, spec: &AppSpec, args: &[String]) -> Option<Reply> {
+    let first = args.first()?;
+    let commands = &spec.commands;
+    let known = commands.things.iter().any(|thing| thing.name == first)
+        || commands.actions.iter().any(|act| act.verb.word() == first);
+    // A thing misspelled, or a verb the app does not have, is no file either.
+    let meant = is_verb(first) || args.get(1).is_some_and(|word| is_verb(word));
+    let asked = !commands.is_empty() && !first.starts_with('-') && (known || meant);
+    asked.then(|| answer(program, spec, args))
+}
+
+fn said(line: &str, spec: &AppSpec, args: &[String]) -> Result<Said, Refusal> {
+    let commands = &spec.commands;
+    let Some(first) = args.first().filter(|word| !word.starts_with('-')) else {
+        return match args.iter().find(|word| *word != "--help") {
+            Some(stray) => Err(wrong(format!(
+                "{stray} goes after a command; see {line} --help"
+            ))),
+            None => Ok(Said::Help(shown::app_help(line, spec))),
+        };
+    };
+    let line = format!("{line} {first}");
+    if let Some(thing) = commands.things.iter().find(|thing| thing.name == first) {
+        may(spec, args)?;
+        let Thing {
+            name,
+            about,
+            fields,
+            rows,
+        } = *thing;
+        return of_thing(&line, name, about, fields, &args[1..], rows);
+    }
+    if let Some(action) = commands.actions.iter().find(|act| act.verb.word() == first) {
+        may(spec, args)?;
+        return of_action(&line, action, &args[1..]);
+    }
+    let things = commands.things.iter().map(|thing| thing.name);
+    let actions = commands.actions.iter().map(|action| action.verb.word());
+    let known: Vec<&str> = things.chain(actions).collect();
+    Err(wrong(format!(
+        "{} has no {first}; it has {}",
+        commands.name,
+        known.join(", ")
+    )))
+}
+
+/// A private app's things stay with the person until they can allow commands.
+fn may(spec: &AppSpec, args: &[String]) -> Result<(), Refusal> {
+    if spec.private.is_none() || asks_help(args) {
+        return Ok(());
+    }
+    let why = format!("{} is private, and answers no commands yet", spec.name);
+    Err(Refusal::because(Reason::Locked, why))
+}
+
+fn asks_help(args: &[String]) -> bool {
+    args.iter().any(|word| word == "--help")
+}
+
+fn of_thing(
+    line: &str,
+    name: &str,
+    about: &str,
+    fields: &'static [Field],
+    args: &[String],
+    rows: impl FnOnce() -> Result<Vec<Row>, Refusal>,
+) -> Result<Said, Refusal> {
+    let verb = args.first().map(String::as_str);
+    if verb.is_none() || asks_help(args) {
+        return Ok(Said::Help(shown::thing_help(line, about, fields)));
+    }
+    let verb = verb.unwrap_or_default();
+    match verb {
+        LIST => {
+            let asked = Listing::read(fields, &args[1..])?;
+            let mut rows = checked(name, fields, rows()?)?;
+            rows.retain(|row| asked.keeps(row));
+            if let Some((place, down)) = asked.sort {
+                rows.sort_by(|a, b| order(&cell(a, place), &cell(b, place), down));
+            }
+            let total = rows.len();
+            rows.truncate(asked.limit.unwrap_or(total));
+            Ok(Said::Rows {
+                fields,
+                rows,
+                total,
+                failed: None,
+            })
+        }
+        SHOW => {
+            let rest: Vec<&String> = args[1..].iter().filter(|word| *word != "--json").collect();
+            let [id] = rest[..] else {
+                return Err(wrong(format!("write {line} {SHOW} <id>")));
+            };
+            if id.starts_with("--") {
+                return Err(wrong(format!(
+                    "{SHOW} has no {id}; write {line} {SHOW} <id>"
+                )));
+            }
+            let rows = checked(name, fields, rows()?)?;
+            let row = rows.into_iter().find(|row| row.id == *id);
+            let why = || Refusal::new(format!("no {id} in {name}; see {line} {LIST}"));
+            Ok(Said::One(fields, row.ok_or_else(why)?))
+        }
+        _ => {
+            let word = instead(&REFUSED_VERBS, verb);
+            Err(wrong(match word {
+                Some(yes) if yes == LIST || yes == SHOW => {
+                    format!("{verb} is called {yes}: {line} {yes}")
+                }
+                _ if word.is_some() || THING_VERBS.contains(&verb) => {
+                    format!("{name} can only be read so far: {LIST} or {SHOW}")
+                }
+                _ => format!("{name} has no verb {verb}; it has {LIST} and {SHOW}"),
+            }))
+        }
+    }
+}
+
+fn of_action(line: &str, action: &Action, args: &[String]) -> Result<Said, Refusal> {
+    if asks_help(args) {
+        return Ok(Said::Help(shown::action_help(line, action)));
+    }
+    let mut given = Given::default();
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        if word == "--json" {
+            continue;
+        }
+        let named = |field: &&Field| word.strip_prefix("--") == Some(field.name);
+        let Some(field) = action.takes.iter().find(named) else {
+            return Err(wrong(format!(
+                "nothing here is called {word}; see {line} --help"
+            )));
+        };
+        if given.value(field.name).is_some() {
+            return Err(Refusal::of(field.name, "given twice"));
+        }
+        let text = words
+            .next()
+            .ok_or_else(|| Refusal::of(field.name, "its value is missing"))?;
+        given.0.push((field.name, read(field, text)?));
+    }
+    let missing = |field: &&Field| field.needed && given.value(field.name).is_none();
+    if let Some(field) = action.takes.iter().find(missing) {
+        return Err(Refusal::of(field.name, "this is needed"));
+    }
+    let answer = (action.run)(&given)?;
+    let rows = checked(action.verb.word(), action.gives, answer.rows)?;
+    Ok(Said::Rows {
+        fields: action.gives,
+        total: rows.len(),
+        rows,
+        failed: answer.failed,
+    })
+}
+
+/// A value as it is written on a command line.
+fn read(field: &Field, text: &str) -> Result<Value, Refusal> {
+    let no = |what: &str| Refusal::of(field.name, format!("{text:?} is not {what}"));
+    match field.kind {
+        Kind::Text => Ok(text.into()),
+        Kind::Whole => text
+            .parse()
+            .map(Value::Whole)
+            .map_err(|_| no("a whole number")),
+        Kind::Number => match text.parse::<f64>() {
+            Ok(number) if number.is_finite() => Ok(Value::Number(number)),
+            _ => Err(no("a number")),
+        },
+        Kind::YesNo => match text {
+            "yes" => Ok(Value::YesNo(true)),
+            "no" => Ok(Value::YesNo(false)),
+            _ => Err(no("yes or no")),
+        },
+        Kind::Choice(words) => match words.contains(&text) {
+            true => Ok(text.into()),
+            false => Err(no(&format!("one of {}", words.join(", ")))),
+        },
+    }
+}
+
+/// The rows, if they are what the app said they would be.
+fn checked(of: &str, fields: &[Field], rows: Vec<Row>) -> Result<Vec<Row>, Refusal> {
+    let fits = |(field, value): (&Field, &Value)| match (field.kind, value) {
+        (_, Value::None)
+        | (Kind::Text, Value::Text(_))
+        | (Kind::Whole, Value::Whole(_))
+        | (Kind::YesNo, Value::YesNo(_)) => true,
+        (Kind::Number, Value::Number(number)) => number.is_finite(),
+        (Kind::Choice(words), Value::Text(text)) => words.contains(&text.as_str()),
+        _ => false,
+    };
+    let good =
+        |row: &Row| row.values.len() == fields.len() && fields.iter().zip(&row.values).all(fits);
+    let fault = |row: &Row, what| {
+        let why = format!("a fault in the app: {} in {of} {what}", row.id);
+        Err(Refusal::new(why))
+    };
+    if let Some(row) = rows.iter().find(|row| !good(row)) {
+        return fault(row, "is not made of its fields");
+    }
+    let mut ids = HashSet::new();
+    match rows.iter().find(|row| !ids.insert(row.id.as_str())) {
+        Some(row) => fault(row, "is there twice"),
+        None => Ok(rows),
+    }
+}
+
+/// Where a value is in a row: the id, or a field.
+type Place = Option<usize>;
+
+fn cell(row: &Row, place: Place) -> Value {
+    place.map_or_else(|| row.id.as_str().into(), |i| row.values[i].clone())
+}
+
+/// The options of `list`.
+#[derive(Default)]
+struct Listing {
+    /// A place, the value there, and whether it is to be that.
+    only: Vec<(Place, Value, bool)>,
+    /// In small letters.
+    text: Option<String>,
+    /// A place, and whether the largest comes first.
+    sort: Option<(Place, bool)>,
+    limit: Option<usize>,
+}
+
+impl Listing {
+    fn read(fields: &[Field], args: &[String]) -> Result<Self, Refusal> {
+        let mut asked = Self::default();
+        let mut words = args.iter();
+        while let Some(word) = words.next() {
+            if word == "--json" {
+                continue;
+            }
+            let option = word.strip_prefix("--").unwrap_or_default();
+            if !["where", "match", "sort", "limit"].contains(&option) {
+                let why = format!(
+                    "{LIST} has no {word}; it has --where, --match, --sort, --limit and --json"
+                );
+                return Err(wrong(why));
+            }
+            let missing = || Refusal::of(option, "its value is missing");
+            let text = words.next().ok_or_else(missing)?;
+            match option {
+                "where" => asked.only.push(only(fields, text)?),
+                "match" => asked.text = Some(text.to_lowercase()),
+                "sort" => {
+                    let (name, down) = match text.strip_prefix('-') {
+                        Some(name) => (name, true),
+                        None => (text.as_str(), false),
+                    };
+                    asked.sort = Some((place(fields, option, name)?, down));
+                }
+                _ => {
+                    let limit = text.parse();
+                    let why = |_| Refusal::of(option, format!("{text:?} is not a whole number"));
+                    asked.limit = Some(limit.map_err(why)?);
+                }
+            }
+        }
+        Ok(asked)
+    }
+    fn keeps(&self, row: &Row) -> bool {
+        let is = |(place, value, is): &(Place, Value, bool)| (cell(row, *place) == *value) == *is;
+        let found = |text: &String| {
+            let has = |value: &Value| shown::plain(value).to_lowercase().contains(text);
+            row.id.to_lowercase().contains(text) || row.values.iter().any(has)
+        };
+        self.only.iter().all(is) && self.text.as_ref().is_none_or(found)
+    }
+}
+
+fn place(fields: &[Field], option: &str, name: &str) -> Result<Place, Refusal> {
+    if name == "id" {
+        return Ok(None);
+    }
+    let found = fields.iter().position(|field| field.name == name);
+    let names: Vec<&str> = fields.iter().map(|field| field.name).collect();
+    let why = || {
+        let yes = instead(&words::REFUSED_FIELDS, name);
+        match yes.filter(|yes| names.contains(yes)) {
+            Some(yes) => format!("{name} is called {yes}"),
+            None => format!("no field {name}; there are id, {}", names.join(", ")),
+        }
+    };
+    found.map(Some).ok_or_else(|| Refusal::of(option, why()))
+}
+
+/// `FIELD=VALUE` or `FIELD!=VALUE`. No value is a field that has none.
+fn only(fields: &[Field], text: &str) -> Result<(Place, Value, bool), Refusal> {
+    let why = || Refusal::of("where", format!("{text:?} is not FIELD=VALUE"));
+    let (name, value) = text.split_once('=').ok_or_else(why)?;
+    let (name, is) = match name.strip_suffix('!') {
+        Some(name) => (name, false),
+        None => (name, true),
+    };
+    let place = place(fields, "where", name)?;
+    let value = match place {
+        _ if value.is_empty() => Value::None,
+        None => value.into(),
+        Some(i) => read(&fields[i], value)
+            .map_err(|no| Refusal::of("where", format!("{name}: {}", no.why)))?,
+    };
+    Ok((place, value, is))
+}
+
+/// What has no value comes last, whichever way the others go.
+fn order(a: &Value, b: &Value, down: bool) -> Ordering {
+    let up = match (a, b) {
+        (Value::None, Value::None) => return Ordering::Equal,
+        (Value::None, _) => return Ordering::Greater,
+        (_, Value::None) => return Ordering::Less,
+        (Value::Whole(a), Value::Whole(b)) => a.cmp(b),
+        (Value::Number(a), Value::Number(b)) => a.total_cmp(b),
+        (Value::YesNo(a), Value::YesNo(b)) => a.cmp(b),
+        _ => shown::plain(a).cmp(&shown::plain(b)),
+    };
+    match down {
+        true => up.reverse(),
+        false => up,
+    }
+}

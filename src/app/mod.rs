@@ -10,6 +10,8 @@ pub(crate) mod cache;
 pub mod catalogue;
 pub mod close_guard;
 #[cfg(feature = "app")]
+pub mod commands;
+#[cfg(feature = "app")]
 pub mod dome;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod enabled;
