@@ -231,6 +231,24 @@ fn options(names: &[&str]) -> String {
     section("Options", &rows)
 }
 
+/// What a command takes, on one line: `--job tests|clippy [--app text]`. With
+/// `needs`, a field that is needed stands without brackets.
+pub(super) fn usage(fields: impl Iterator<Item = &'static Field>, needs: bool) -> String {
+    let one = |field: &Field| {
+        let kind = match field.kind {
+            Kind::Text => "text".to_owned(),
+            Kind::Whole | Kind::Number => "number".to_owned(),
+            Kind::YesNo => "yes|no".to_owned(),
+            Kind::Choice(words) => words.join("|"),
+        };
+        match field.needed && needs {
+            true => format!("--{} {kind}", field.name),
+            false => format!("[--{} {kind}]", field.name),
+        }
+    };
+    fields.map(one).collect::<Vec<_>>().join(" ")
+}
+
 fn field_rows(fields: &[Field], dashes: &str) -> Vec<(String, String)> {
     let row = |field: &Field| {
         let kind = match field.kind {

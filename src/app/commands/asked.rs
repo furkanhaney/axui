@@ -9,13 +9,34 @@ use crate::app::runtime::AppSpec;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
-/// The thing a host itself has: the apps that answer commands.
+/// The things a host itself has: the apps that answer commands, and every command.
 pub(super) const APPS: &str = "apps";
+pub(super) const COMMANDS: &str = "commands";
 const APP_FIELDS: &[Field] = &[
     Field::new("name", Kind::Text, "what its window is called"),
     Field::new("things", Kind::Text, "the things it holds"),
     Field::new("actions", Kind::Text, "what else it does"),
+    Field::new(
+        "access",
+        Kind::Choice(&ACCESS),
+        "open to any command, or private: the person allowed it, refused it, or is asked first",
+    ),
+    Field::new("app-id", Kind::Text, "its id, the same for good").detail(),
     Field::new("about", Kind::Text, "what the app is").detail(),
+];
+const ACCESS: [&str; 4] = ["open", "allowed", "refused", "asks"];
+const COMMAND_FIELDS: &[Field] = &[
+    Field::new("app", Kind::Text, "the app it is for"),
+    Field::new("thing", Kind::Text, "what it is about; none for an action").detail(),
+    Field::new("verb", Kind::Text, "what it does").detail(),
+    Field::new("changes", Kind::YesNo, "it changes something"),
+    Field::new("about", Kind::Text, "what the thing is, or the action does"),
+    Field::new(
+        "takes",
+        Kind::Text,
+        "what follows it; [what may be left out]",
+    )
+    .detail(),
 ];
 
 fn wrong(why: impl Into<String>) -> Refusal {
@@ -30,6 +51,21 @@ pub fn among(program: &str, specs: &[AppSpec], args: &[String]) -> Option<Reply>
     let first = args.first().filter(|word| !word.starts_with('-'))?;
     if first == APPS {
         let said = apps(program, specs, &args[1..]);
+        return Some(shown::reply(said, args));
+    }
+    if first == COMMANDS {
+        let about = "every command of every app";
+        let line = format!("{program} {COMMANDS}");
+        let rows = || Ok(every(specs));
+        let said = of_thing(
+            &line,
+            COMMANDS,
+            about,
+            COMMAND_FIELDS,
+            &[],
+            &args[1..],
+            rows,
+        );
         return Some(shown::reply(said, args));
     }
     let named = |spec: &&AppSpec| !spec.commands.is_empty() && spec.commands.name == first;
@@ -54,10 +90,12 @@ fn apps(program: &str, specs: &[AppSpec], args: &[String]) -> Result<Said, Refus
         } = spec.commands;
         let things: Vec<&str> = things.iter().map(|thing| thing.name).collect();
         let actions: Vec<&str> = actions.iter().map(|action| action.verb.word()).collect();
-        let values: [Value; 4] = [
+        let values: [Value; 6] = [
             spec.name.into(),
             things.join(" ").into(),
             actions.join(" ").into(),
+            access(spec).into(),
+            spec.app_id.into(),
             spec.about.into(),
         ];
         rows.push(Row::new(name, values));
@@ -65,6 +103,62 @@ fn apps(program: &str, specs: &[AppSpec], args: &[String]) -> Result<Said, Refus
     rows.sort_by(|a, b| a.id.cmp(&b.id));
     let about = "the apps that answer commands";
     of_thing(&line, APPS, about, APP_FIELDS, &[], args, || Ok(rows))
+}
+
+/// Whether commands may use the app, in one of the words of [`ACCESS`]. None when
+/// the person's answers cannot be read.
+fn access(spec: &AppSpec) -> Option<&'static str> {
+    if spec.private.is_none() {
+        return Some("open");
+    }
+    match consent::allowed(spec.app_id).ok()? {
+        Some(true) => Some("allowed"),
+        Some(false) => Some("refused"),
+        None => Some("asks"),
+    }
+}
+
+/// Every command of these apps, by app. The id is the command as it is written.
+fn every(specs: &[AppSpec]) -> Vec<Row> {
+    let mut all: Vec<&Commands> = specs.iter().map(|spec| &spec.commands).collect();
+    all.retain(|commands| !commands.is_empty());
+    all.sort_by_key(|commands| commands.name);
+    let mut rows = Vec::new();
+    for commands in all {
+        let app = commands.name;
+        let row = |of: Option<&str>, verb: &str, changes: bool, about: &str, takes: String| {
+            let words: Vec<&str> = [Some(app), of, Some(verb)].into_iter().flatten().collect();
+            let values: [Value; 6] = [
+                app.into(),
+                of.into(),
+                verb.into(),
+                changes.into(),
+                about.into(),
+                Some(takes).filter(|takes| !takes.is_empty()).into(),
+            ];
+            Row::new(words.join(" "), values)
+        };
+        for thing in commands.things {
+            let own =
+                |verb, changes, takes| row(Some(thing.name), verb, changes, thing.about, takes);
+            rows.push(own(LIST, false, String::new()));
+            rows.push(own(SHOW, false, "<id>".to_owned()));
+            for edit in thing.edits {
+                let fields = thing.fields.iter().filter(|field| !field.fixed);
+                let takes = match edit {
+                    Editing::Add => shown::usage(fields, true),
+                    Editing::Set => format!("<id> {}", shown::usage(fields, false)),
+                    Editing::Remove | Editing::Restore => "<id>".to_owned(),
+                };
+                rows.push(own(edit.word(), true, takes));
+            }
+        }
+        for act in commands.actions {
+            let takes = shown::usage(act.takes.iter(), true);
+            rows.push(row(None, act.verb.word(), act.changes, act.about, takes));
+        }
+    }
+    rows
 }
 
 /// Answers a command to this app. `line` is what comes before `args`.

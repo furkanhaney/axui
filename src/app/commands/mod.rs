@@ -13,6 +13,9 @@
 //! <app> <action> [--field value]
 //! ```
 //!
+//! A host answers for itself too: `apps list` names the apps that have commands, and
+//! `commands list` every command there is, with what it takes.
+//!
 //! `<app>` is a host such as Mosaic and the app's [`Commands::name`], or the
 //! app's own program. With `--json` the answer is one line:
 //! `{"ok":true,"total":2,"rows":[…]}`, or
@@ -440,7 +443,7 @@ impl fmt::Display for Refusal {
 #[must_use]
 pub fn faults(specs: &[AppSpec]) -> Vec<String> {
     let mut faults = Vec::new();
-    let mut names: Vec<&str> = vec![asked::APPS];
+    let mut names: Vec<&str> = vec![asked::APPS, asked::COMMANDS];
     for spec in specs {
         let commands = &spec.commands;
         if commands.is_empty() {

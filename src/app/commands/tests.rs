@@ -218,9 +218,33 @@ fn help_is_there_at_every_level() {
 #[test]
 fn a_host_lists_only_the_apps_that_answer() {
     assert_eq!(ids("apps list"), "book");
-    assert!(ask("apps show book").out.contains("things   people\n"));
+    let shown = ask("apps show book").out;
+    assert!(shown.contains("things   people\n"), "{shown}");
+    assert!(shown.contains("access   open\n"), "{shown}");
     assert_eq!(among("host", &[book()], &[]), None);
     assert_eq!(among("host", &[book()], &words("--help")), None);
+}
+
+#[test]
+fn a_host_lists_every_command_as_it_is_written() {
+    let all = ask("commands list --json").out;
+    for id in ["book people list", "book people show", "book check"] {
+        assert!(all.contains(&format!("{{\"id\":\"{id}\"")), "{all}");
+    }
+    assert!(all.contains("\"total\":3"), "{all}");
+    let takes = "--fail yes|no [--most number] [--share number] [--name text]";
+    assert!(all.contains(takes), "{all}");
+    let changing = ask("commands list --where changes=yes");
+    assert_eq!((changing.out.as_str(), changing.code), ("", 0));
+    let named = Commands {
+        name: "commands",
+        ..book().commands
+    };
+    let taken = AppSpec {
+        commands: named,
+        ..book()
+    };
+    assert_eq!(faults(&[taken]).len(), 1, "a host has that name");
 }
 
 #[test]
