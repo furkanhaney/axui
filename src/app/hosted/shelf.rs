@@ -3,6 +3,7 @@
 use super::{Context, Waker};
 use crate::app::cache;
 use crate::app::close_guard::{CloseChoice, ClosePrompt};
+use crate::app::commands::Changes;
 use crate::app::prefs::{self, data_dir};
 use crate::app::private::Safe;
 use crate::app::runtime::{AppSpec, Harness};
@@ -271,6 +272,16 @@ impl Shelf {
         match self.0.place {
             Place::Folder(_) | Place::Safe(..) => Shared::of(self.0.app, wanted, self.waker()),
             _ => Shared::none(),
+        }
+    }
+    /// The changes that commands ask for. They go to the page that has the store.
+    pub fn changes<T: DeserializeOwned>(&self) -> Changes<T> {
+        match &self.0.place {
+            Place::Folder(path) if self.store().barred().is_none() => {
+                let waker = self.waker();
+                Changes::listen(path, move || waker.wake())
+            }
+            _ => Changes::none(),
         }
     }
     /// Whether closing now would lose something.

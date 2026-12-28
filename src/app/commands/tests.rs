@@ -38,6 +38,7 @@ const CHECK: Action = Action {
         Field::new("name", Kind::Text, "a text"),
     ],
     gives: &[Field::new("most", Kind::Whole, "what was given")],
+    changes: false,
     run: |given| {
         if given.text("name") == Some("nobody") {
             return Err(Refusal::new("nobody is there"));
@@ -309,4 +310,119 @@ fn no_refused_word_is_used_here() {
     for (_, yes) in words::REFUSED_FIELDS {
         assert_eq!(words::instead(&words::REFUSED_FIELDS, yes), None);
     }
+}
+
+#[test]
+fn only_an_action_that_changes_something_can_run_dry() {
+    const SEND: Action = Action {
+        verb: Verb::Send,
+        changes: true,
+        takes: &[],
+        run: |given| {
+            let failed = given.dry().then(|| "dry".to_owned());
+            Ok(Answer {
+                failed,
+                ..Answer::default()
+            })
+        },
+        ..CHECK
+    };
+    assert!(wrong("book check --fail no --dry-run").contains("--dry-run"));
+    let mut spec = book();
+    spec.commands.actions = &[SEND];
+    let ask = |line: &str| answer("book", &spec, &words(line));
+    assert_eq!(ask("send").code, 0);
+    assert_eq!(ask("send --dry-run").err, "dry\n");
+    assert!(ask("send --help").out.contains("--dry-run"));
+}
+
+/// What the tests below change: a number, kept as text.
+#[derive(Default)]
+struct Sum(i64);
+impl crate::app::store::Written for Sum {
+    fn written(&self) -> Vec<u8> {
+        self.0.to_string().into_bytes()
+    }
+    fn read(bytes: &[u8]) -> Result<Self, crate::app::store::Unread> {
+        let text = String::from_utf8_lossy(bytes);
+        let damaged = |_| crate::app::store::Unread::Damaged(String::new());
+        text.parse().map(Self).map_err(damaged)
+    }
+}
+fn add(store: &crate::app::store::Store, more: &i64) -> Result<(), Refusal> {
+    store.document::<Sum>("sum").edit(|sum| sum.0 += more);
+    Ok(())
+}
+fn sum(folder: &std::path::Path) -> String {
+    std::fs::read_to_string(folder.join("sum")).unwrap_or_default()
+}
+
+#[test]
+fn a_change_is_saved_while_the_app_is_closed() {
+    let dir = tempfile::tempdir().expect("a folder");
+    for _ in 0..2 {
+        assert_eq!(change::deliver_in("Sum", dir.path(), &3, add), Ok(()));
+    }
+    assert_eq!(sum(dir.path()), "6");
+    let no = |_: &_, _: &i64| Err(Refusal::new("too much"));
+    let refused = change::deliver_in("Sum", dir.path(), &3, no);
+    assert_eq!(
+        refused.map_err(|why| why.to_string()),
+        Err("too much".to_owned())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_open_app_makes_the_change_itself() {
+    use crate::app::store::Store;
+    if std::env::var_os("XDG_RUNTIME_DIR").is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("a folder");
+    let folder = dir.path().to_owned();
+    let store = Store::in_folder(&folder);
+    let mut document = store.document::<Sum>("sum");
+    let (woken, wakes) = std::sync::mpsc::channel();
+    let changes = Changes::<i64>::listen(&folder, move || drop(woken.send(())));
+    let untouched = |_: &Store, _: &i64| panic!("the app has the store");
+    let from = |change: serde_json::Value| {
+        let folder = folder.clone();
+        std::thread::spawn(move || {
+            let untouched = |_: &Store, _: &serde_json::Value| panic!("the app has the store");
+            change::deliver_in("Sum", &folder, &change, untouched)
+        })
+    };
+
+    let done = from(4.into());
+    wakes.recv().expect("woken");
+    let (more, asked) = changes.take().expect("a change");
+    document.edit(|sum| sum.0 += more);
+    asked.made(&document.save_now());
+    assert_eq!(done.join().expect("an answer"), Ok(()));
+    assert_eq!(sum(&folder), "4");
+
+    // One the app does not make, one it cannot read and one it lets go.
+    let refused = from(5.into());
+    wakes.recv().expect("woken");
+    let (_, asked) = changes.take().expect("a change");
+    asked.refuse(&Refusal::new("not five"));
+    let refused = refused.join().expect("an answer").expect_err("refused");
+    assert_eq!(refused.to_string(), "not five");
+    let odd = from("words".into());
+    wakes.recv().expect("woken");
+    assert!(changes.take().is_none());
+    assert!(odd.join().expect("an answer").is_err());
+    let dropped = from(6.into());
+    wakes.recv().expect("woken");
+    drop(changes.take());
+    assert!(dropped.join().expect("an answer").is_err());
+
+    // It has the store, and no longer listens.
+    drop(changes);
+    let deaf = change::deliver_in("Sum", &folder, &7, untouched);
+    assert_eq!(deaf.expect_err("unreachable").reason, Reason::Unreachable);
+    drop((document, store));
+    assert_eq!(change::deliver_in("Sum", &folder, &7, add), Ok(()));
+    assert_eq!(sum(&folder), "11");
 }

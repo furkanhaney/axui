@@ -283,6 +283,9 @@ pub(super) fn action_help(line: &str, action: &Action) -> String {
     let mut out = format!("{line}: {}\n\nUsage: {line} [options]\n", action.about);
     out.push_str(&section("Takes", &field_rows(action.takes, "--")));
     out.push_str(&section("Answers with", &field_rows(action.gives, "")));
-    out.push_str(&options(&["json"]));
+    out.push_str(&options(match action.changes {
+        true => &["dry-run", "json"],
+        false => &["json"],
+    }));
     out
 }

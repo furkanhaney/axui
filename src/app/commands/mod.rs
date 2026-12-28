@@ -18,15 +18,17 @@
 //! `{"ok":false,"error":{"kind":"wrong","why":"…"}}`.
 //!
 //! The process ends with 0 when it is done, 1 when the app refused or what it
-//! checked failed, 2 when the command was written wrong and 3 when it is not
-//! allowed. The words are in `words.rs`: a verb is one of [`Verb`], and an app
+//! checked failed, 2 when the command was written wrong, 3 when it is not allowed
+//! and 4 when the app is open but cannot be reached. The words are in `words.rs`: a verb is one of [`Verb`], and an app
 //! cannot make up another.
 //!
-//! Things can only be read so far.
+//! A command that changes something [`deliver`]s it, to the app if it is open.
+//! Things can only be listed and shown so far; an [`Action`] can change them.
 use super::runtime::AppSpec;
 use std::fmt;
 
 mod asked;
+mod change;
 mod shown;
 #[cfg(test)]
 mod tests;
@@ -35,6 +37,7 @@ mod words;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use asked::own;
 pub use asked::{among, answer};
+pub use change::{deliver, Asked, Changes};
 pub(crate) use shown::section as help_section;
 pub use shown::Reply;
 pub use words::Verb;
@@ -83,6 +86,8 @@ pub struct Action {
     pub takes: &'static [Field],
     /// What the rows of its answer have.
     pub gives: &'static [Field],
+    /// It changes something, so it also takes `--dry-run`: see [`Given::dry`].
+    pub changes: bool,
     pub run: fn(&Given) -> Result<Answer, Refusal>,
 }
 
@@ -206,10 +211,23 @@ impl Row {
 
 /// What an action was told, already checked against its fields.
 #[derive(Debug, Default)]
-pub struct Given(Vec<(&'static str, Value)>);
+pub struct Given {
+    values: Vec<(&'static str, Value)>,
+    dry: bool,
+}
 impl Given {
+    /// Answer with what would change, and change nothing.
+    #[must_use]
+    pub const fn dry(&self) -> bool {
+        self.dry
+    }
+    /// Says how far long work is, to who waits for it. It is no part of the
+    /// answer.
+    pub fn progress(&self, text: &str) {
+        eprintln!("{text}");
+    }
     fn value(&self, name: &str) -> Option<&Value> {
-        let found = self.0.iter().find(|(field, _)| *field == name);
+        let found = self.values.iter().find(|(field, _)| *field == name);
         found.map(|(_, value)| value)
     }
     /// A text or a choice.
@@ -267,6 +285,8 @@ enum Reason {
     Wrong,
     /// The person has not allowed it.
     Locked,
+    /// The app is open and does not answer.
+    Unreachable,
 }
 impl Reason {
     const fn word(self) -> &'static str {
@@ -274,6 +294,7 @@ impl Reason {
             Self::Refused => "refused",
             Self::Wrong => "wrong",
             Self::Locked => "locked",
+            Self::Unreachable => "unreachable",
         }
     }
     const fn code(self) -> u8 {
@@ -281,6 +302,7 @@ impl Reason {
             Self::Refused => 1,
             Self::Wrong => 2,
             Self::Locked => 3,
+            Self::Unreachable => 4,
         }
     }
 }

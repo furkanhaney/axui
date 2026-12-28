@@ -201,6 +201,10 @@ fn of_action(line: &str, action: &Action, args: &[String]) -> Result<Said, Refus
         if word == "--json" {
             continue;
         }
+        if word == "--dry-run" && action.changes {
+            given.dry = true;
+            continue;
+        }
         let named = |field: &&Field| word.strip_prefix("--") == Some(field.name);
         let Some(field) = action.takes.iter().find(named) else {
             return Err(wrong(format!(
@@ -213,7 +217,7 @@ fn of_action(line: &str, action: &Action, args: &[String]) -> Result<Said, Refus
         let text = words
             .next()
             .ok_or_else(|| Refusal::of(field.name, "its value is missing"))?;
-        given.0.push((field.name, read(field, text)?));
+        given.values.push((field.name, read(field, text)?));
     }
     let missing = |field: &&Field| field.needed && given.value(field.name).is_none();
     if let Some(field) = action.takes.iter().find(missing) {

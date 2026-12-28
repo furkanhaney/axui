@@ -306,6 +306,11 @@ impl Store {
         }
     }
 
+    /// Why it can only be read, if that is so.
+    pub(crate) fn barred(&self) -> Option<Barred> {
+        self.0.barred.clone()
+    }
+
     /// Whom to wake when [`Store::state`] has changed.
     pub(crate) fn wakes(&self, wake: Arc<dyn Fn() + Send + Sync>) {
         self.0.lock().wake = Some(wake);

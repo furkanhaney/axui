@@ -224,6 +224,12 @@ impl<'a> Host<'a> {
     {
         self.1.wants(wanted)
     }
+    /// The changes that commands ask for while the app is open: see
+    /// [`commands::deliver`](crate::app::commands::deliver). In a test, and on a page
+    /// of made-up things, none come.
+    pub fn changes<T: serde::de::DeserializeOwned>(&self) -> crate::app::commands::Changes<T> {
+        self.1.changes()
+    }
     /// Locks the person's safe, for an app that offers it. Only an app that is
     /// private has one.
     pub fn locker(&self) -> Option<Locker> {
