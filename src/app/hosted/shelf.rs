@@ -61,12 +61,16 @@ impl Cache {
 
 impl Store {
     /// The store [`Host::store`] gives the app, for a command of its that opens
-    /// no window. While the app is open it can only be read. A private app's
-    /// is not there.
+    /// no window. While the app is open it can only be read. A private app's is
+    /// in the person's safe: in a command it is opened only once they allowed it.
     ///
     /// [`Host::store`]: super::Host::store
     pub fn of(spec: &AppSpec) -> Self {
-        Self::in_folder(spec.keeps.path(spec.app_id))
+        let folder = spec.keeps.path(spec.app_id);
+        match spec.private {
+            Some(open) => Self::in_safe(open(spec.app_id), Some(folder)),
+            None => Self::in_folder(folder),
+        }
     }
 }
 
@@ -277,7 +281,7 @@ impl Shelf {
     /// The changes that commands ask for. They go to the page that has the store.
     pub fn changes<T: DeserializeOwned>(&self) -> Changes<T> {
         match &self.0.place {
-            Place::Folder(path) if self.store().barred().is_none() => {
+            Place::Folder(path) | Place::Safe(_, path) if self.store().barred().is_none() => {
                 let waker = self.waker();
                 Changes::listen(path, move || waker.wake())
             }

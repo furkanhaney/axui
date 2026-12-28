@@ -2,8 +2,8 @@
 use super::shown::{self, Reply, Said};
 use super::words::{self, instead, LIST, REFUSED_VERBS, SHOW, THING_VERBS};
 use super::{
-    deliver, is_verb, Action, Commands, Does, Edit, Editing, Field, Given, Kind, Reason, Refusal,
-    Row, Thing, Value,
+    consent, deliver, is_verb, Action, Commands, Does, Edit, Editing, Field, Given, Kind, Reason,
+    Refusal, Row, Thing, Value,
 };
 use crate::app::runtime::AppSpec;
 use std::cmp::Ordering;
@@ -129,13 +129,13 @@ fn said(line: &str, spec: &AppSpec, args: &[String]) -> Result<Said, Refusal> {
     )))
 }
 
-/// A private app's things stay with the person until they can allow commands.
+/// A private app's things stay with the person until they let commands use it. Its
+/// help is for anyone.
 fn may(spec: &AppSpec, args: &[String]) -> Result<(), Refusal> {
-    if spec.private.is_none() || asks_help(args) {
-        return Ok(());
+    match asks_help(args) {
+        true => Ok(()),
+        false => consent::check(spec),
     }
-    let why = format!("{} is private, and answers no commands yet", spec.name);
-    Err(Refusal::because(Reason::Locked, why))
 }
 
 fn asks_help(args: &[String]) -> bool {

@@ -28,6 +28,9 @@
 //! `add`, `set`, `remove` and `restore`. Each reaches the app as an [`Edit`]: closed,
 //! through [`Commands::edit`]; open, from its [`Changes`]. Both call one function on
 //! the app's model.
+//!
+//! A private app's commands are answered once the person allowed it, which they are
+//! asked by the host: see [`consent`].
 use super::runtime::AppSpec;
 use super::store::Store;
 use serde::{Deserialize, Serialize};
@@ -35,6 +38,7 @@ use std::fmt;
 
 mod asked;
 mod change;
+pub mod consent;
 mod shown;
 #[cfg(test)]
 mod tests;

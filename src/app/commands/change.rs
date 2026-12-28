@@ -8,7 +8,7 @@
 //!
 //! The app that has a store listens on a socket named after the store's folder,
 //! in `$XDG_RUNTIME_DIR/rasat-commands`: one line of JSON in, one line back.
-use super::{Reason, Refusal};
+use super::{consent, Reason, Refusal};
 use crate::app::runtime::AppSpec;
 use crate::app::store::{Barred, Kept, Store};
 use serde::de::DeserializeOwned;
@@ -36,26 +36,35 @@ pub fn deliver<T: Serialize>(
     change: &T,
     apply: impl FnOnce(&Store, &T) -> Result<String, Refusal>,
 ) -> Result<String, Refusal> {
-    if spec.private.is_some() {
-        let why = format!("{} is private, and takes no changes yet", spec.name);
-        return Err(Refusal::because(Reason::Locked, why));
-    }
+    consent::check(spec)?;
     let folder = spec.keeps.path(spec.app_id);
-    deliver_in(spec.name, &folder, change, apply)
+    let open = || Store::of(spec);
+    deliver_to(spec.name, &folder, open, change, apply)
 }
 
+#[cfg(test)]
 pub(super) fn deliver_in<T: Serialize>(
     name: &str,
     folder: &Path,
     change: &T,
     apply: impl FnOnce(&Store, &T) -> Result<String, Refusal>,
 ) -> Result<String, Refusal> {
+    deliver_to(name, folder, || Store::in_folder(folder), change, apply)
+}
+
+fn deliver_to<T: Serialize>(
+    name: &str,
+    folder: &Path,
+    open: impl Fn() -> Store,
+    change: &T,
+    apply: impl FnOnce(&Store, &T) -> Result<String, Refusal>,
+) -> Result<String, Refusal> {
     let line = serde_json::to_string(change).map_err(|why| Refusal::new(why.to_string()))?;
     for _ in 0..TRIES {
-        if let Some(answer) = line::ask(name, folder, &line) {
+        if let Some(answer) = ask(name, folder, &line, PATIENCE, "") {
             return answer;
         }
-        let store = Store::in_folder(folder);
+        let store = open();
         match store.barred() {
             Some(Barred::InUse) => std::thread::sleep(PAUSE),
             Some(barred) => return saved(&Kept::ReadOnly(barred), String::new()),
@@ -68,6 +77,8 @@ pub(super) fn deliver_in<T: Serialize>(
     let why = format!("{name} is open, and takes no changes from a command");
     Err(Refusal::because(Reason::Unreachable, why))
 }
+
+pub(super) use line::ask;
 
 fn saved(kept: &Kept, answer: String) -> Result<String, Refusal> {
     match kept {
@@ -95,8 +106,9 @@ impl<T: DeserializeOwned> Changes<T> {
             of: PhantomData,
         }
     }
-    /// Listens for the store in `folder`, which the caller has for itself.
-    pub(in crate::app) fn listen(folder: &Path, wake: impl Fn() + Send + 'static) -> Self {
+    /// Listens for the store in `folder`, which the caller has for itself. An app
+    /// has [`Host::changes`](crate::app::hosted::Host::changes) for this.
+    pub fn listen(folder: &Path, wake: impl Fn() + Send + 'static) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
         Self {
             asked: line::listen(folder, tx, wake).map(|listening| (rx, listening)),
@@ -150,6 +162,7 @@ mod line {
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::{Path, PathBuf};
     use std::sync::mpsc::Sender;
+    use std::time::Duration;
 
     /// The socket's file goes with it.
     pub struct Listening(PathBuf);
@@ -217,10 +230,19 @@ mod line {
         true
     }
 
-    /// None if nobody listens.
-    pub fn ask(name: &str, folder: &Path, line: &str) -> Option<Result<String, Refusal>> {
+    /// None if nobody listens. If somebody does, `meanwhile` is told to who waits.
+    pub fn ask(
+        name: &str,
+        folder: &Path,
+        line: &str,
+        patience: Duration,
+        meanwhile: &str,
+    ) -> Option<Result<String, Refusal>> {
         let mut stream = UnixStream::connect(socket(folder)?).ok()?;
-        let _ = stream.set_read_timeout(Some(PATIENCE));
+        if !meanwhile.is_empty() {
+            eprintln!("{meanwhile}");
+        }
+        let _ = stream.set_read_timeout(Some(patience));
         stream.write_all(format!("{line}\n").as_bytes()).ok()?;
         let mut said = String::new();
         let read = BufReader::new(&stream).read_line(&mut said);
@@ -247,12 +269,19 @@ mod line {
     use super::{Asked, Refusal};
     use std::path::Path;
     use std::sync::mpsc::Sender;
+    use std::time::Duration;
 
     pub struct Listening;
     pub fn listen(_: &Path, _: Sender<Asked>, _: impl Fn() + Send + 'static) -> Option<Listening> {
         None
     }
-    pub fn ask(_: &str, _: &Path, _: &str) -> Option<Result<String, Refusal>> {
+    pub fn ask(
+        _: &str,
+        _: &Path,
+        _: &str,
+        _: Duration,
+        _: &str,
+    ) -> Option<Result<String, Refusal>> {
         None
     }
 }

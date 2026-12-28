@@ -236,18 +236,6 @@ fn an_apps_own_program_tells_a_command_from_a_file() {
 }
 
 #[test]
-fn a_private_app_only_explains_itself() {
-    let spec = AppSpec {
-        private: Some(|_| unreachable!("nothing opens the safe")),
-        ..book()
-    };
-    let ask = |line: &str| answer("book", &spec, &words(line));
-    assert_eq!(ask("people list").code, 3);
-    assert_eq!(ask("check --fail no").code, 3);
-    assert_eq!(ask("people --help").code, 0);
-}
-
-#[test]
 fn rows_that_are_not_what_was_said_are_a_fault() {
     const ODD: Thing = Thing {
         rows: || Ok(vec![Row::new("1", [Value::Whole(3)])]),
@@ -505,7 +493,7 @@ fn a_thing_is_changed_one_row_at_a_time() {
             ..AppSpec::default()
         }
     }
-    let _folders = crate::testing::Folders::new();
+    let _folders = crate::app::folders::alone();
     assert_eq!(faults(&[spec()]), Vec::<String>::new());
     let ask = |line: &str| answer("shelf", &spec(), &words(line));
     let row = |line: &str| {
