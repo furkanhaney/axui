@@ -366,6 +366,17 @@ fn a_change_is_saved_while_the_app_is_closed() {
     );
 }
 
+#[test]
+fn a_document_that_cannot_be_read_is_not_taken_for_an_empty_one() {
+    let store = Store::in_memory().with_bytes("shelf", "{broken");
+    assert!(document::<Shelf>(&store, "shelf").is_err());
+    assert!(document::<Shelf>(&store, "other").is_ok());
+    let dir = tempfile::tempdir().expect("a folder");
+    let _open = Store::in_folder(dir.path());
+    // The open app has the store: this one can only be read, and is.
+    assert!(document::<Shelf>(&Store::in_folder(dir.path()), "shelf").is_ok());
+}
+
 #[cfg(unix)]
 #[test]
 fn an_open_app_makes_the_change_itself() {
@@ -399,9 +410,10 @@ fn an_open_app_makes_the_change_itself() {
     let refused = from(5.into());
     wakes.recv().expect("woken");
     let (_, asked) = changes.take().expect("a change");
-    asked.refuse(&Refusal::new("not five"));
-    let refused = refused.join().expect("an answer").expect_err("refused");
-    assert_eq!(refused.to_string(), "not five");
+    // It arrives whole, so the command ends as it would with the app closed.
+    let why = Refusal::of("most", "not five");
+    asked.refuse(&why);
+    assert_eq!(refused.join().expect("an answer"), Err(why));
     let odd = from("words".into());
     wakes.recv().expect("woken");
     assert!(changes.take().is_none());

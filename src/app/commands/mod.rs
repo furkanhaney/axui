@@ -29,6 +29,9 @@
 //! through [`Commands::edit`]; open, from its [`Changes`]. Both call one function on
 //! the app's model.
 //!
+//! A command opens the app's documents with [`document`], which refuses one that
+//! cannot be read.
+//!
 //! A private app's commands are answered once the person allowed it, which they are
 //! asked by the host: see [`consent`].
 use super::runtime::AppSpec;
@@ -47,7 +50,7 @@ mod words;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use asked::own;
 pub use asked::{among, answer};
-pub use change::{deliver, Asked, Changes};
+pub use change::{deliver, document, Asked, Changes};
 pub(crate) use shown::section as help_section;
 pub use shown::Reply;
 pub use words::Verb;
@@ -366,14 +369,14 @@ pub struct Answer {
 }
 
 /// Why a command was not done.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refusal {
     reason: Reason,
     field: Option<String>,
     why: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Reason {
     /// The app will not, or cannot.
     Refused,

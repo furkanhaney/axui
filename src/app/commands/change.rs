@@ -10,7 +10,7 @@
 //! in `$XDG_RUNTIME_DIR/rasat-commands`: one line of JSON in, one line back.
 use super::{consent, Reason, Refusal};
 use crate::app::runtime::AppSpec;
-use crate::app::store::{Barred, Kept, Store};
+use crate::app::store::{Barred, Document, Kept, Store, Written};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::marker::PhantomData;
@@ -85,6 +85,22 @@ fn saved(kept: &Kept, answer: String) -> Result<String, Refusal> {
         Kept::Saved => Ok(answer),
         Kept::Saving => Err(Refusal::new("it is not saved yet")),
         kept => Err(Refusal::new(kept.trouble().unwrap_or_default())),
+    }
+}
+
+/// Opens a document of the app's store for a command, which must not take one it
+/// cannot read for an empty one, nor a change to it for done.
+///
+/// # Errors
+///
+/// When it is damaged, or a newer version of the app wrote it.
+pub fn document<T: Written + Default>(store: &Store, name: &str) -> Result<Document<T>, Refusal> {
+    let document = store.document(name);
+    match document.state() {
+        // The app is open: its document can be read, and a change goes to the app.
+        Kept::ReadOnly(Barred::InUse) => Ok(document),
+        state @ Kept::ReadOnly(_) => Err(Refusal::new(state.trouble().unwrap_or_default())),
+        _ => Ok(document),
     }
 }
 
@@ -224,7 +240,6 @@ mod line {
         wake();
         let ignored = || Err(Refusal::new("the app let it go"));
         let answer = answer.recv().unwrap_or_else(|_| ignored());
-        let answer = answer.map_err(|why| why.to_string());
         let said = serde_json::to_string(&answer).unwrap_or_default() + "\n";
         let _ = (&stream).write_all(said.as_bytes());
         true
@@ -247,8 +262,8 @@ mod line {
         let mut said = String::new();
         let read = BufReader::new(&stream).read_line(&mut said);
         Some(
-            match serde_json::from_str::<Result<String, String>>(&said) {
-                Ok(answer) => answer.map_err(Refusal::new),
+            match serde_json::from_str::<Result<String, Refusal>>(&said) {
+                Ok(answer) => answer,
                 Err(_) => {
                     let why = match read {
                         Ok(_) => format!("{name} closed before it answered"),
