@@ -35,7 +35,7 @@ pub(super) const PAGE: Page = Page {
         Example {
             id: "sortable",
             title: "Sortable, selectable",
-            about: "Numbers align right and sort largest first; click a row to select it.",
+            about: "Numbers align right and sort largest first; click a row to select it. spread() has the columns share the page's width.",
             run: Part(sortable),
         },
         Example {
@@ -72,7 +72,8 @@ fn sortable(ui: &mut Ui<'_>, state: &mut State) {
         ],
     )
     .sort(1, false)
-    .selected(Some(*picked));
+    .selected(Some(*picked))
+    .spread();
     let value = |row: usize, column: usize| {
         let (name, distance, moons) = PLANETS[row];
         match column {

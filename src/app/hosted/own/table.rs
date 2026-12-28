@@ -65,7 +65,6 @@ pub fn show(
         }
     }
 
-    let wide: f32 = memory.widths.iter().sum();
     // Below what a page shows it still has a few rows' height.
     let least = HEADER + table.row_height * order.len().min(LEAST) as f32;
     let left = pane.left();
@@ -75,6 +74,8 @@ pub fn show(
         left.height.max(least)
     };
     let room = Rect { height, ..left };
+    let (widths, spread) = table.fitted(&memory.widths, room.width);
+    let wide: f32 = widths.iter().sum();
     let ways = Ways {
         across: true,
         down: false,
@@ -89,7 +90,7 @@ pub fn show(
         let titles = id(own, "titles");
         let drags = core.group(titles, Role::Row, "", head, || {
             pane.tell(titles, |said| said.cell = Some((0, None)));
-            header(pane, own, columns, &mut memory, head)
+            header(pane, own, columns, &widths, &mut memory, head)
         });
         let body = Rect {
             y: head.bottom(),
@@ -99,7 +100,7 @@ pub fn show(
         let list = List {
             own,
             columns,
-            widths: &memory.widths,
+            widths: &widths,
             order: &order,
             height: table.row_height,
             selected: out.selected.or(table.selected.flatten()),
@@ -107,8 +108,8 @@ pub fn show(
             reveal,
         };
         list.show(pane, body, &mut out, cell);
-        for (width, (column, by)) in memory.widths.iter_mut().zip(columns.iter().zip(drags)) {
-            *width = (*width + by).max(column.min_width.min(*width));
+        if drags.iter().any(|by| *by != 0.0) {
+            memory.widths = table.dragged(widths.clone(), spread, &drags);
         }
     };
     let group = id(own, "table");
@@ -151,6 +152,7 @@ fn header(
     pane: &mut Pane<'_>,
     own: Id,
     columns: &[Column<'_>],
+    widths: &[f32],
     memory: &mut Memory,
     head: Rect,
 ) -> Vec<f32> {
@@ -161,7 +163,7 @@ fn header(
     for (i, column) in columns.iter().enumerate() {
         let rect = Rect {
             x,
-            width: memory.widths[i],
+            width: widths[i],
             ..head
         };
         x = rect.right();
@@ -197,7 +199,7 @@ fn header(
     for (i, column) in columns.iter().enumerate() {
         let rect = Rect {
             x,
-            width: memory.widths[i],
+            width: widths[i],
             ..head
         };
         x = rect.right();

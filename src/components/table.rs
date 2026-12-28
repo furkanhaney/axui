@@ -18,6 +18,9 @@ use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher, Hash};
 #[cfg(feature = "egui")]
 mod drawn;
 
+/// The room a spread table leaves at its end for the scroll bar.
+const BAR: f32 = 22.0;
+
 /// One column: its title, starting width and behaviour.
 #[derive(Clone, Debug)]
 pub struct Column<'a> {
@@ -189,6 +192,7 @@ pub struct Table<'a> {
     pub(crate) sort: Option<(usize, bool)>,
     pub(crate) selected: Option<Option<usize>>,
     pub(crate) striped: bool,
+    pub(crate) spread: bool,
 }
 
 impl<'a> Table<'a> {
@@ -201,6 +205,7 @@ impl<'a> Table<'a> {
             sort: None,
             selected: None,
             striped: false,
+            spread: false,
         }
     }
 
@@ -227,6 +232,40 @@ impl<'a> Table<'a> {
         self
     }
 
+    /// Columns narrower than the table's room share what is left of it, each in
+    /// proportion to its width. An edge that is dragged then moves between its two
+    /// columns. For a table that is a whole page.
+    #[must_use]
+    pub fn spread(mut self) -> Self {
+        self.spread = true;
+        self
+    }
+
+    /// The widths to draw in this much room, and whether they were spread over it.
+    pub(crate) fn fitted(&self, widths: &[f32], room: f32) -> (Vec<f32>, bool) {
+        let wide: f32 = widths.iter().sum();
+        // The scroll bar stands over the end of the rows.
+        let room = room - BAR;
+        if !self.spread || wide <= 0.0 || wide > room {
+            return (widths.to_vec(), false);
+        }
+        (widths.iter().map(|w| w * room / wide).collect(), true)
+    }
+
+    /// The widths after the edges were dragged by so much, from those drawn.
+    pub(crate) fn dragged(&self, mut widths: Vec<f32>, spread: bool, drags: &[f32]) -> Vec<f32> {
+        for (k, &by) in drags.iter().enumerate() {
+            let least = |k: usize, widths: &[f32]| self.columns[k].min_width.min(widths[k]);
+            let mut by = by.max(least(k, &widths) - widths[k]);
+            if spread && k + 1 < widths.len() {
+                by = by.min(widths[k + 1] - least(k + 1, &widths));
+                widths[k + 1] -= by;
+            }
+            widths[k] += by;
+        }
+        widths
+    }
+
     /// Alternate rows on a faint ground.
     #[must_use]
     pub fn striped(mut self, striped: bool) -> Self {
@@ -246,6 +285,23 @@ mod tests {
         assert_eq!(sorted_rows(5, Some((0, false)), key), vec![2, 4, 0, 3, 1]);
         assert_eq!(sorted_rows(5, Some((0, true)), key), vec![0, 3, 4, 2, 1]);
         assert_eq!(sorted_rows(5, None, key), vec![0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_spread_table_shares_its_room_and_a_drag_stays_inside_it() {
+        let columns = || vec![Column::new("A", 100.0), Column::new("B", 300.0)];
+        let table = Table::new("t", columns()).spread();
+        let (widths, spread) = table.fitted(&[100.0, 300.0], 800.0 + BAR);
+        assert!(spread);
+        assert_eq!(widths, [200.0, 600.0]);
+        let after = table.dragged(widths.clone(), spread, &[50.0, 0.0]);
+        assert_eq!(after, [250.0, 550.0]);
+        let after = table.dragged(widths, spread, &[9000.0, 0.0]);
+        assert_eq!(after, [772.0, 28.0], "the neighbour keeps its least");
+        // Without the room, and without being asked, the widths stand.
+        assert_eq!(table.fitted(&[100.0, 300.0], 200.0).0, [100.0, 300.0]);
+        let plain = Table::new("t", columns());
+        assert_eq!(plain.fitted(&[100.0, 300.0], 800.0).0, [100.0, 300.0]);
     }
 
     #[test]

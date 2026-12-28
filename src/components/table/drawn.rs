@@ -63,7 +63,7 @@ impl<'a> Table<'a> {
         }
         let selected = out.selected.or(self.selected.flatten());
 
-        let widths = mem.widths.clone();
+        let (widths, spread) = self.fitted(&mem.widths, ui.available_width());
         let content_w: f32 = widths.iter().sum();
         let row_w = content_w.max(ui.available_width());
         let header_h = 30.0;
@@ -272,9 +272,10 @@ impl<'a> Table<'a> {
             body(ui);
         }
 
-        for (k, dx) in drags {
-            let min = self.columns[k].min_width;
-            mem.widths[k] = (mem.widths[k] + dx).max(min);
+        if !drags.is_empty() {
+            let mut by = vec![0.0; widths.len()];
+            drags.iter().for_each(|&(k, dx)| by[k] = dx);
+            mem.widths = self.dragged(widths.clone(), spread, &by);
         }
         if let Some(s) = new_sort {
             mem.sort = Some(s);
