@@ -255,8 +255,13 @@ fn of_thing(
             let asked = Listing::read(fields, &args[1..])?;
             let mut rows = checked(name, fields, rows()?)?;
             rows.retain(|row| asked.keeps(row));
+            let (fields, mut rows) = match asked.count {
+                Some(place) => (COUNT_FIELDS, counted(fields, place, &rows)),
+                None => (fields, rows),
+            };
             if let Some((place, down)) = asked.sort {
-                rows.sort_by(|a, b| order(&cell(a, place), &cell(b, place), down));
+                let kind = kind(fields, place);
+                rows.sort_by(|a, b| order(kind, &cell(a, place), &cell(b, place), down));
             }
             let total = rows.len();
             rows.truncate(asked.limit.unwrap_or(total));
@@ -487,36 +492,81 @@ fn checked(of: &str, fields: &[Field], rows: Vec<Row>) -> Result<Vec<Row>, Refus
 }
 
 /// Where a value is in a row: the id, or a field.
-type Place = Option<usize>;
+pub(super) type Place = Option<usize>;
 
 fn cell(row: &Row, place: Place) -> Value {
     place.map_or_else(|| row.id.as_str().into(), |i| row.values[i].clone())
 }
 
+/// What is in a place, the id being text.
+fn kind(fields: &[Field], place: Place) -> Kind {
+    place.map_or(Kind::Text, |i| fields[i].kind)
+}
+
+const COUNT_FIELDS: &[Field] = &[Field::new("count", Kind::Whole, "how many rows have it")];
+
+/// How many rows have each value of a place, in the order of the values. The id is
+/// the value as `--where` takes it: nothing, where there is none.
+fn counted(fields: &[Field], place: Place, rows: &[Row]) -> Vec<Row> {
+    let kind = kind(fields, place);
+    let mut values: Vec<Value> = rows.iter().map(|row| cell(row, place)).collect();
+    values.sort_by(|a, b| order(kind, a, b, false));
+    let same = values.chunk_by(|a, b| a == b);
+    same.map(|same| Row::new(shown::plain(&same[0]), [same.len().into()]))
+        .collect()
+}
+
+/// What `--where` asks of a value.
+pub(super) enum Test {
+    Is(Value),
+    /// From the first to the second, both among them. None is no end.
+    Within(Value, Value),
+}
+impl Test {
+    pub(super) fn holds(&self, value: &Value) -> bool {
+        let (from, to) = match self {
+            Self::Is(wanted) => return value == wanted,
+            Self::Within(from, to) => (from, to),
+        };
+        let up = |a: &Value, b: &Value| order(Kind::Text, a, b, false).is_le();
+        // A day has all its hours in it, and a month its days.
+        let part = |of: &Value| match (value, of) {
+            (Value::Text(value), Value::Text(of)) => value.starts_with(of.as_str()),
+            _ => false,
+        };
+        *value != Value::None
+            && (*from == Value::None || up(from, value))
+            && (*to == Value::None || up(value, to) || part(to))
+    }
+}
+
 /// The options of `list`.
 #[derive(Default)]
 struct Listing {
-    /// A place, the value there, and whether it is to be that.
-    only: Vec<(Place, Value, bool)>,
+    /// A place, what is asked of the value there, and whether it is to be so.
+    only: Vec<(Place, Test, bool)>,
     /// In small letters.
     text: Option<String>,
     /// A place, and whether the largest comes first.
     sort: Option<(Place, bool)>,
     limit: Option<usize>,
+    /// The place whose values are counted, in place of the rows.
+    count: Option<Place>,
 }
 
 impl Listing {
     fn read(fields: &[Field], args: &[String]) -> Result<Self, Refusal> {
         let mut asked = Self::default();
+        let mut sort: Option<&String> = None;
         let mut words = args.iter();
         while let Some(word) = words.next() {
             if word == "--json" {
                 continue;
             }
             let option = word.strip_prefix("--").unwrap_or_default();
-            if !["where", "match", "sort", "limit"].contains(&option) {
+            if !["where", "match", "sort", "limit", "count"].contains(&option) {
                 let why = format!(
-                    "{LIST} has no {word}; it has --where, --match, --sort, --limit and --json"
+                    "{LIST} has no {word}; it has --where, --match, --count, --sort, --limit and --json"
                 );
                 return Err(wrong(why));
             }
@@ -525,13 +575,11 @@ impl Listing {
             match option {
                 "where" => asked.only.push(only(fields, text)?),
                 "match" => asked.text = Some(text.to_lowercase()),
-                "sort" => {
-                    let (name, down) = match text.strip_prefix('-') {
-                        Some(name) => (name, true),
-                        None => (text.as_str(), false),
-                    };
-                    asked.sort = Some((place(fields, option, name)?, down));
+                "sort" => sort = Some(text),
+                "count" if asked.count.is_some() => {
+                    return Err(Refusal::of(option, "given twice"));
                 }
+                "count" => asked.count = Some(place(fields, option, text)?),
                 _ => {
                     let limit = text.parse();
                     let why = |_| Refusal::of(option, format!("{text:?} is not a whole number"));
@@ -539,10 +587,19 @@ impl Listing {
                 }
             }
         }
+        if let Some(text) = sort {
+            let (name, down) = match text.strip_prefix('-') {
+                Some(name) => (name, true),
+                None => (text.as_str(), false),
+            };
+            // Counted values are all that is left to sort.
+            let there = asked.count.map_or(fields, |_| COUNT_FIELDS);
+            asked.sort = Some((place(there, "sort", name)?, down));
+        }
         Ok(asked)
     }
     fn keeps(&self, row: &Row) -> bool {
-        let is = |(place, value, is): &(Place, Value, bool)| (cell(row, *place) == *value) == *is;
+        let is = |(place, test, is): &(Place, Test, bool)| test.holds(&cell(row, *place)) == *is;
         let found = |text: &String| {
             let has = |value: &Value| shown::plain(value).to_lowercase().contains(text);
             row.id.to_lowercase().contains(text) || row.values.iter().any(has)
@@ -567,26 +624,64 @@ fn place(fields: &[Field], option: &str, name: &str) -> Result<Place, Refusal> {
     found.map(Some).ok_or_else(|| Refusal::of(option, why()))
 }
 
-/// `FIELD=VALUE` or `FIELD!=VALUE`. No value is a field that has none.
-fn only(fields: &[Field], text: &str) -> Result<(Place, Value, bool), Refusal> {
+/// `FIELD=VALUE`, `FIELD!=VALUE` or `FIELD=FROM..TO`. No value is a field that has
+/// none.
+pub(super) fn only(fields: &[Field], text: &str) -> Result<(Place, Test, bool), Refusal> {
     let why = || Refusal::of("where", format!("{text:?} is not FIELD=VALUE"));
-    let (name, value) = text.split_once('=').ok_or_else(why)?;
+    let (name, value) = text.split_once(['=', '<', '>']).ok_or_else(why)?;
+    if !text[name.len()..].starts_with('=') {
+        let how = format!("write {name}=12.. for 12 or more, {name}=..12 for 12 or less");
+        return Err(Refusal::of("where", how));
+    }
     let (name, is) = match name.strip_suffix('!') {
         Some(name) => (name, false),
         None => (name, true),
     };
     let place = place(fields, "where", name)?;
-    let value = match place {
-        None if value.is_empty() => Value::None,
-        None => value.into(),
-        Some(i) => read(&fields[i], value)
-            .map_err(|no| Refusal::of("where", format!("{name}: {}", no.why)))?,
+    let Some(i) = place else {
+        return Ok((place, Test::Is(value.into()), is));
     };
-    Ok((place, value, is))
+    let field = &fields[i];
+    let read = |value: &str| {
+        read(field, value).map_err(|no| Refusal::of("where", format!("{name}: {}", no.why)))
+    };
+    let test = match ends(field.kind, value) {
+        Some((from, to)) => {
+            let (from, to) = (read(from)?, read(to)?);
+            let both = from != Value::None && to != Value::None;
+            if both && order(field.kind, &from, &to, false).is_gt() {
+                let why = format!("{name}: {value} has its smaller end last");
+                return Err(Refusal::of("where", why));
+            }
+            Test::Within(from, to)
+        }
+        None => Test::Is(read(value)?),
+    };
+    Ok((place, test, is))
 }
 
-/// What has no value comes last, whichever way the others go.
-fn order(a: &Value, b: &Value, down: bool) -> Ordering {
+/// The two ends of `FROM..TO`, of which one may be left out. Numbers have them, and
+/// texts that are dates or times: any other may have the dots in it.
+fn ends(kind: Kind, value: &str) -> Option<(&str, &str)> {
+    let (from, to) = value.split_once("..")?;
+    let moment = |text: &str| {
+        text.is_empty()
+            || text.starts_with(|c: char| c.is_ascii_digit())
+                && text
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || "-:T".contains(c))
+    };
+    let fits = match kind {
+        Kind::Whole | Kind::Number => true,
+        Kind::Text => moment(from) && moment(to),
+        Kind::YesNo | Kind::Choice(_) => false,
+    };
+    (fits && !(from.is_empty() && to.is_empty())).then_some((from, to))
+}
+
+/// What has no value comes last, whichever way the others go. The words of a choice
+/// go as the app has them, such as from bronze to gold.
+fn order(kind: Kind, a: &Value, b: &Value, down: bool) -> Ordering {
     let up = match (a, b) {
         (Value::None, Value::None) => return Ordering::Equal,
         (Value::None, _) => return Ordering::Greater,
@@ -594,6 +689,13 @@ fn order(a: &Value, b: &Value, down: bool) -> Ordering {
         (Value::Whole(a), Value::Whole(b)) => a.cmp(b),
         (Value::Number(a), Value::Number(b)) => a.total_cmp(b),
         (Value::YesNo(a), Value::YesNo(b)) => a.cmp(b),
+        (Value::Text(a), Value::Text(b)) => match kind {
+            Kind::Choice(words) => {
+                let at = |text: &String| words.iter().position(|word| word == text);
+                at(a).cmp(&at(b))
+            }
+            _ => a.cmp(b),
+        },
         _ => shown::plain(a).cmp(&shown::plain(b)),
     };
     match down {

@@ -8,6 +8,7 @@
 //!
 //! ```text
 //! <app> <thing> list [--where FIELD=VALUE] [--match TEXT] [--sort FIELD] [--limit N]
+//! <app> <thing> list --where FIELD=FROM..TO --count FIELD
 //! <app> <thing> show <id>
 //! <app> <thing> add --field value …       and set <id>, remove <id>, restore <id>
 //! <app> <action> [--field value]

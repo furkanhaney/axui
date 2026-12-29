@@ -102,12 +102,14 @@ pub(super) const REFUSED_FIELDS: [(&str, &str); 19] = [
 ];
 
 /// The options Axui answers itself. No field may be called one of these.
-pub(super) const OPTIONS: [(&str, &str); 7] = [
+pub(super) const OPTIONS: [(&str, &str); 8] = [
     (
         "where",
-        "only rows where FIELD=VALUE, or FIELD!=VALUE; may be repeated",
+        "only rows where FIELD=VALUE, FIELD!=VALUE, or FIELD=FROM..TO for numbers and dates, where \
+         either end may be left out; may be repeated",
     ),
     ("match", "only rows with this text in them"),
+    ("count", "how many rows have each value of FIELD, in place of the rows"),
     ("sort", "in order of FIELD; -FIELD for the largest first"),
     ("limit", "at most this many rows"),
     ("json", "answer as one line of JSON"),

@@ -168,7 +168,11 @@ fn table(fields: &[Field], rows: &[Row]) -> String {
     head.extend(shown.iter().map(|&i| fields[i].name.to_owned()));
     let mut lines = vec![head];
     for row in rows {
-        let mut line = vec![row.id.clone()];
+        // Only a counted value may be nothing.
+        let mut line = vec![cell(&match row.id.as_str() {
+            "" => Value::None,
+            id => id.into(),
+        })];
         line.extend(shown.iter().map(|&i| cell(&row.values[i])));
         lines.push(line);
     }
@@ -307,8 +311,10 @@ pub(super) fn thing_help(line: &str, about: &str, fields: &[Field], edits: &[Edi
         ));
     }
     out.push_str(&options(match edits.is_empty() {
-        true => &["where", "match", "sort", "limit", "json"],
-        false => &["where", "match", "sort", "limit", "dry-run", "json"],
+        true => &["where", "match", "count", "sort", "limit", "json"],
+        false => &[
+            "where", "match", "count", "sort", "limit", "dry-run", "json",
+        ],
     }));
     out
 }

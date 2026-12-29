@@ -120,6 +120,55 @@ fn a_list_can_be_narrowed_sorted_and_cut() {
 }
 
 #[test]
+fn a_range_has_both_its_ends_and_may_lack_one() {
+    assert_eq!(ids("book people list --where age=7..36"), "1 3");
+    assert_eq!(ids("book people list --where age=8.."), "1");
+    assert_eq!(ids("book people list --where age=..35"), "3");
+    // No age is in no range.
+    assert_eq!(ids("book people list --where age!=8.."), "2 3");
+    assert!(wrong("book people list --where age=9..7").contains("smaller end last"));
+    assert!(wrong("book people list --where age=..").contains("a whole number"));
+    assert!(wrong("book people list --where age=7..x").contains("age: \"x\" is not"));
+    assert!(wrong("book people list --where age>=7").contains("age=12.. for 12 or more"));
+    assert!(wrong("book people list --where group=home..work").contains("home, work"));
+}
+
+#[test]
+fn a_range_of_dates_has_the_whole_of_its_last_day() {
+    let fields = [Field::new("date", Kind::Text, "when")];
+    let kept = |text: &str, value: &str| {
+        let (_, test, is) = asked::only(&fields, text).expect("good");
+        test.holds(&value.into()) == is
+    };
+    assert!(kept("date=2026-12-01..2026-12-28", "2026-12-28T14:30"));
+    assert!(kept("date=2026-11..2026-12", "2026-12-28"));
+    assert!(!kept("date=2026-12-01..2026-12-28", "2026-12-29"));
+    assert!(!kept("date=2026-12-28..", "2026-12-27"));
+    // Dots in any other text are its own.
+    assert!(kept("date=../up", "../up"));
+}
+
+#[test]
+fn values_can_be_counted_in_place_of_their_rows() {
+    let count = |line: &str| ask(&format!("book people list --count {line}")).out;
+    assert_eq!(count("group"), "id    count\nhome      2\nwork      1\n");
+    assert_eq!(
+        count("group --where age=1.."),
+        "id    count\nhome      1\nwork      1\n"
+    );
+    // What has no value is counted too, last, and `--where age=` finds it.
+    assert_eq!(count("age"), "id  count\n7       1\n36      1\n-       1\n");
+    assert!(count("age --json").contains("{\"id\":\"\",\"count\":1}"));
+    assert!(count("group --sort -count --limit 1").contains("home"));
+    assert_eq!(
+        ids("book people list --sort count --count group"),
+        "work home"
+    );
+    assert!(wrong("book people list --count group --sort age").contains("there are id, count"));
+    assert!(wrong("book people list --count years").contains("no field years"));
+}
+
+#[test]
 fn json_has_every_field_and_how_many_there_are() {
     let reply = ask("book people list --where id=2 --json");
     let expected = "{\"ok\":true,\"total\":1,\"rows\":[{\"id\":\"2\",\"name\":\"Bo\",\"age\":null,\
