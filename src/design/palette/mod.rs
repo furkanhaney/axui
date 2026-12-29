@@ -394,6 +394,47 @@ pub fn install_host_palettes(palettes: &[(u8, &'static Palette)]) {
     }
 }
 
+/// The first id [`lend`] gives out; the ones below it stay free for apps that
+/// register palettes of their own.
+const LENT_FIRST: u8 = 64;
+
+// Oldest use first, so the front is the one to take back.
+static LENT: std::sync::RwLock<Vec<(u8, &'static Palette)>> = std::sync::RwLock::new(Vec::new());
+
+/// An id for a palette that needs one only while it is worn, for an app with more
+/// palettes than there are ids: Melody has one for each of its painted songs.
+///
+/// The same palette gets the same id for as long as it stays in use. When every id
+/// from 64 up is taken, the one asked for longest ago is given to the new palette, so
+/// ask again each time you wear one and never keep the answer. An id an app has
+/// registered with [`install_host_palettes`] is never lent.
+#[must_use]
+pub fn lend(palette: &'static Palette) -> u8 {
+    let hosts = HOST_PALETTES
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut lent = LENT
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    lent.retain(|(id, _)| !hosts.iter().any(|(host, _)| host == id));
+    let known = lent.iter().position(|(_, p)| std::ptr::eq(*p, palette));
+    let id = if let Some(at) = known {
+        lent.remove(at).0
+    } else {
+        let free = (LENT_FIRST..crate::design::theme::user::USER_FIRST).find(|id| {
+            !lent.iter().any(|(other, _)| other == id)
+                && !hosts.iter().any(|(other, _)| other == id)
+        });
+        match free {
+            Some(id) => id,
+            None if lent.is_empty() => return 0,
+            None => lent.remove(0).0,
+        }
+    };
+    lent.push((id, palette));
+    id
+}
+
 // ---- over-stage --------------------------------------------------------------------
 //
 // The photograph and semantic annotation colours stay unchanged across themes. The chrome
@@ -606,6 +647,12 @@ pub fn palette(theme: u8) -> &'static Palette {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((_, host_palette)) = hosts.iter().find(|(id, _)| *id == theme) {
             return host_palette;
+        }
+        let lent = LENT
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, palette)) = lent.iter().find(|(id, _)| *id == theme) {
+            return palette;
         }
     }
     match theme {

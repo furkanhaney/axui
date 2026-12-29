@@ -390,6 +390,26 @@ fn install_host_palettes_rejects_a_duplicate_id_within_one_batch() {
     install_host_palettes(&DUPLICATE_ID_BATCH);
 }
 
+/// More palettes than ids: each reads back while it is worn, the same one keeps its id,
+/// and the ids registered by an app are left alone.
+#[test]
+fn a_lent_id_names_its_palette_and_the_oldest_comes_back() {
+    install_host_palettes(&SHARED_HOST_SET);
+    let many: &'static [Palette] = Box::leak(vec![SHARED_HOST_2; 200].into_boxed_slice());
+    let first = lend(&many[0]);
+    assert_eq!(first, lend(&many[0]));
+    for one in many {
+        let id = lend(one);
+        assert!((LENT_FIRST..crate::design::theme::user::USER_FIRST).contains(&id));
+        assert!(id != SHARED_HOST_ID && id != SHARED_HOST_ID_2);
+        assert!(std::ptr::eq(palette(id), one));
+        assert_eq!(lend(one), id);
+    }
+    // the first gave its id up long ago, and gets one again when it is worn
+    assert!(std::ptr::eq(palette(lend(&many[0])), &many[0]));
+    assert!(std::ptr::eq(palette(SHARED_HOST_ID), &SHARED_HOST));
+}
+
 /// `visuals` bridges the kit's own surface roles onto egui's stock `Visuals`, starting
 /// from egui's light/dark base per theme id and clearing both shadow layers so the kit's
 /// own fill/edge carries elevation instead of a contradictory stock shadow.
